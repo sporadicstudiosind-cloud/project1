@@ -1,0 +1,27 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // User avatars and backgrounds — owner write, all authenticated read
+    match /users/{uid}/{allPaths=**} {
+      allow read:  if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid
+                   && request.resource.size < 5 * 1024 * 1024; // 5 MB
+    }
+
+    // Message media — authenticated users can upload; path includes channelId
+    match /messages/{channelId}/{fileName} {
+      allow read:  if request.auth != null;
+      allow write: if request.auth != null
+                   && request.resource.size < 25 * 1024 * 1024 // 25 MB
+                   && request.resource.contentType.matches('image/.*|video/.*|audio/.*|application/pdf');
+      allow delete: if request.auth != null; // actual auth check done in Cloud Function
+    }
+
+    // Shop assets — public read, no client writes
+    match /shop/{allPaths=**} {
+      allow read:  if request.auth != null;
+      allow write: if false;
+    }
+  }
+}
