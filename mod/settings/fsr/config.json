@@ -1,0 +1,59 @@
+{
+  "debug": {
+    "ffx_debug_checking": false,
+    "fg_debug_view": false,
+    "fg_pacing_lines": false,
+    "fg_reset_indicators": false,
+    "fg_tear_lines": false,
+    "overlay": false,
+    "upscaler_debug_view": false
+  },
+  "depth": {
+    "infinite_far_plane": false,
+    "inverted": false
+  },
+  "enabled": true,
+  "frame_generation": {
+    "async_compute": true,
+    "mode": "off",
+    "only_present_generated": false,
+    "pacing": {
+      "allow_hybrid_spin": false,
+      "hybrid_spin_time": 2,
+      "safety_margin_ms": 0.1,
+      "variance_factor": 0.1,
+      "wait_for_single_object_on_fence": false
+    }
+  },
+  "hdr": "auto",
+  "logging": {
+    "forward_ffx_messages": true,
+    "level": "info",
+    "mirror_to_debugger": false
+  },
+  "output": {
+    "height": 0,
+    "width": 0
+  },
+  "quality": "quality",
+  "scene_inputs": {
+    "depth_format": "",
+    "enable_discovery": true,
+    "motion_vectors_are_uv_space": true,
+    "velocity_format": ""
+  },
+  "sharpening": {
+    "enabled": false,
+    "strength": 0.5
+  },
+  "tuning": {
+    "accumulation_added_per_frame": 0.333,
+    "enabled": false,
+    "min_disocclusion_accumulation": -0.333,
+    "reactiveness_scale": 1,
+    "shading_change_scale": 1,
+    "velocity_factor": 1
+  },
+  "upscaler": "auto",
+  "view_space_to_meters": 1
+}

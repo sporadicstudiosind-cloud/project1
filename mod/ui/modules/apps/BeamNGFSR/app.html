@@ -1,0 +1,89 @@
+<div class="bngApp fsr-app" style="padding:10px; overflow-y:auto; font-size:12px;">
+  <h3 style="margin-top:0;">AMD FidelityFX Super Resolution</h3>
+
+  <div ng-if="!connected" style="padding:8px; background:rgba(200,80,60,.25); border-radius:4px;">
+    <b>Native module not detected.</b>
+    <div>The in-game part of the mod is running, but <code>dxgi.dll</code> has not published a
+    status file. Check that it is in BeamNG's <code>Bin64</code> folder, that BeamNG is running on
+    Direct3D 12, and read <code>settings/fsr/beamng-fsr.log</code>.</div>
+  </div>
+
+  <div ng-if="connected">
+    <div style="margin-bottom:6px;">
+      <b>{{status.gpu.description}}</b> &mdash; {{status.gpu.vram_mib}} MiB
+      <span ng-if="status.gpu.driver_version"> &mdash; driver {{status.gpu.driver_version}}</span>
+    </div>
+    <div style="margin-bottom:10px; opacity:.85;">
+      {{status.renderer}} &middot; BeamNG {{status.beamng_version}} &middot; {{status.message}}
+    </div>
+
+    <table style="width:100%; margin-bottom:10px;">
+      <tr><td>FSR 3.1 upscaling</td><td><span class="lvl lvl-{{levelOf('upscaling_fsr3')}}">{{levelOf('upscaling_fsr3')}}</span></td></tr>
+      <tr><td>FSR 4 upscaling</td><td><span class="lvl lvl-{{levelOf('upscaling_fsr4')}}">{{levelOf('upscaling_fsr4')}}</span></td></tr>
+      <tr><td>FSR 3 frame generation</td><td><span class="lvl lvl-{{levelOf('frame_generation_fsr3')}}">{{levelOf('frame_generation_fsr3')}}</span></td></tr>
+      <tr><td>FSR 4 frame generation</td><td><span class="lvl lvl-{{levelOf('frame_generation_fsr4')}}">{{levelOf('frame_generation_fsr4')}}</span></td></tr>
+      <tr><td>HDR</td><td><span class="lvl lvl-{{levelOf('hdr')}}">{{levelOf('hdr')}}</span></td></tr>
+    </table>
+
+    <label>Upscaler</label>
+    <select ng-model="config.upscaler" ng-change="set('upscaler', config.upscaler)">
+      <option ng-repeat="o in upscalerOptions" value="{{o.value}}"
+              ng-disabled="optionDisabled('upscaler', o.value)">{{o.label}}</option>
+    </select>
+
+    <label>Quality</label>
+    <select ng-model="config.quality" ng-change="set('quality', config.quality)">
+      <option ng-repeat="o in qualityOptions" value="{{o.value}}">{{o.label}}</option>
+    </select>
+
+    <div style="margin:6px 0; padding:6px; background:rgba(255,255,255,.06); border-radius:4px;">
+      Set BeamNG's resolution to
+      <b>{{status.runtime.recommended_game_resolution.width}} &times;
+         {{status.runtime.recommended_game_resolution.height}}</b>
+      for this quality mode. BeamNG has no separate render-scale setting, so its window resolution
+      <i>is</i> the render resolution.
+      <div>Currently rendering {{status.runtime.render_size.width}}&times;{{status.runtime.render_size.height}},
+           presenting {{status.runtime.output_size.width}}&times;{{status.runtime.output_size.height}}.</div>
+    </div>
+
+    <label>Frame generation</label>
+    <select ng-model="config.frame_generation.mode"
+            ng-change="set('frame_generation.mode', config.frame_generation.mode)">
+      <option ng-repeat="o in frameGenOptions" value="{{o.value}}"
+              ng-disabled="optionDisabled('fg', o.value)">{{o.label}}</option>
+    </select>
+
+    <label>
+      <input type="checkbox" ng-model="config.sharpening.enabled"
+             ng-change="set('sharpening.enabled', config.sharpening.enabled)"> Sharpening
+    </label>
+    <input type="range" min="0" max="1" step="0.05" ng-model="config.sharpening.strength"
+           ng-change="set('sharpening.strength', config.sharpening.strength)"
+           ng-disabled="!config.sharpening.enabled">
+
+    <label>
+      <input type="checkbox" ng-model="config.frame_generation.async_compute"
+             ng-change="set('frame_generation.async_compute', config.frame_generation.async_compute)">
+      Async compute for frame generation
+    </label>
+
+    <h4>Diagnostics</h4>
+    <div>Upscaler: <b>{{status.runtime.upscaler}}</b> ({{status.runtime.upscaler_vram_mib | number:1}} MiB)</div>
+    <div>Frame generation: <b>{{status.runtime.frame_generation}}</b></div>
+    <div>Depth: <b>{{status.runtime.depth_available ? 'found' : 'not found'}}</b> &middot;
+         Motion vectors: <b>{{status.runtime.motion_vectors_available ? 'found' : 'not found'}}</b> &middot;
+         Jitter: <b>{{status.runtime.jitter_available ? 'engine' : 'unavailable'}}</b></div>
+
+    <div ng-if="status.warnings.length" style="margin-top:6px; padding:6px;
+         background:rgba(220,170,40,.2); border-radius:4px;">
+      <div ng-repeat="w in status.warnings">{{w}}</div>
+    </div>
+
+    <label>Log level</label>
+    <select ng-model="config.logging.level" ng-change="set('logging.level', config.logging.level)">
+      <option ng-repeat="l in logLevels" value="{{l}}">{{l}}</option>
+    </select>
+
+    <button ng-click="resetHistory()" style="margin-top:8px;">Reset temporal history</button>
+  </div>
+</div>

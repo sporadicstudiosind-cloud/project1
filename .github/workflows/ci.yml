@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  host-tests:
+    name: Host tests + ABI conformance
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ mingw-w64
+
+      - name: Build and run host tests
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target bfsr_tests
+          ./build/bfsr_tests
+
+      - name: Fetch the AMD FSR SDK (headers only, for the ABI check)
+        run: git clone --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git /tmp/ffx
+
+      # Proves src/fsr/ffx_api_abi.h still describes AMD's real ABI. If AMD
+      # changes a struct, this stops compiling, which is the point. It is built
+      # with the mingw toolchain because AMD's DX12 headers pull in d3d12.h.
+      - name: FidelityFX ABI conformance
+        run: |
+          cmake -B build-abi -G Ninja \
+                -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake \
+                -DCMAKE_BUILD_TYPE=Release -DBFSR_BUILD_TESTS=OFF \
+                -DBFSR_FIDELITYFX_SDK_DIR=/tmp/ffx/Kits/FidelityFX
+          cmake --build build-abi --target bfsr_ffx_abi_conformance
+
+  windows-module:
+    name: Cross-compile dxgi.dll
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install mingw-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build mingw-w64
+
+      - name: Build
+        run: |
+          cmake -B build-win -G Ninja \
+                -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake \
+                -DCMAKE_BUILD_TYPE=Release -DBFSR_BUILD_TESTS=OFF
+          cmake --build build-win
+
+      - name: Check exports
+        run: |
+          x86_64-w64-mingw32-objdump -p build-win/dxgi.dll | grep -q CreateDXGIFactory2
+          # A dxgi.dll replacement that imports dxgi.dll would recurse into itself.
+          ! x86_64-w64-mingw32-objdump -p build-win/dxgi.dll | grep -i "DLL Name: dxgi"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dxgi-dll
+          path: build-win/dxgi.dll
+
+  package:
+    name: Package the BeamNG mod
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/package_mod.py --out dist/beamng-fsr.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beamng-fsr-mod
+          path: dist/beamng-fsr.zip

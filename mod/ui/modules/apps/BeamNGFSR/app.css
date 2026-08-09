@@ -1,0 +1,8 @@
+.fsr-app label { display:block; margin-top:8px; font-weight:600; }
+.fsr-app select, .fsr-app input[type=range] { width:100%; }
+.fsr-app .lvl { padding:1px 6px; border-radius:3px; font-weight:600; text-transform:uppercase;
+                font-size:10px; }
+.fsr-app .lvl-supported    { background:rgba(70,170,90,.35); }
+.fsr-app .lvl-experimental { background:rgba(220,170,40,.35); }
+.fsr-app .lvl-unsupported  { background:rgba(200,80,60,.35); }
+.fsr-app .lvl-unknown      { background:rgba(150,150,150,.35); }

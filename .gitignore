@@ -1,9 +1,23 @@
-node_modules/
+# Build output
+build/
+build-*/
+out/
 dist/
-.env.local
-.env.*.local
-functions/node_modules/
-.firebase/
-*.log
-.DS_Store
-Thumbs.db
+*.o
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+
+# Third-party SDK payload fetched by tools/fetch_fidelityfx.py (never committed:
+# AMD's licence permits binary redistribution only, so we do not vendor it)
+third_party/fidelityfx/
+
+# Packaged mod artefacts
+*.zip
+
+# Editors
+.vscode/
+.idea/
+compile_commands.json
