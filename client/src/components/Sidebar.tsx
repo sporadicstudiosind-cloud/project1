@@ -5,7 +5,11 @@ import { formatListTime } from '../format'
 import { useAppState } from '../hooks'
 import type { Conversation, Dialog, Me } from '../types'
 import { Avatar, PresenceDot } from './Avatar'
+import { AdminButton } from './admin/AdminButton'
 import { Icon, IconButton } from './Icon'
+import { ConvMenu } from './ConvMenu'
+import { FIcon } from './featureIcons'
+import { useDraft } from '../drafts'
 
 const STATUS_LABEL: Record<string, string> = { online: 'Online', away: 'Away', dnd: 'Do not disturb', invisible: 'Invisible' }
 
@@ -19,7 +23,13 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const [filter, setFilter] = useState('')
   const all = useMemo(() => sortConversations(Object.values(state.conversations)), [state.conversations])
   const q = filter.trim().toLowerCase()
-  const visible = q ? all.filter((c) => convTitle(c, me.id).toLowerCase().includes(q)) : all
+  const [showArchived, setShowArchived] = useState(false)
+  const matching = q ? all.filter((c) => convTitle(c, me.id).toLowerCase().includes(q)) : all
+  // Pinned chats float to the top; archived chats sit behind the "Archived (n)" toggle.
+  const regular = matching.filter((c) => !c.archived)
+  const visible = [...regular.filter((c) => c.pinned), ...regular.filter((c) => !c.pinned)]
+  const archivedCount = all.filter((c) => c.archived).length
+  const archivedRows = showArchived ? matching.filter((c) => c.archived) : []
 
   return (
     <aside className="sidebar">
@@ -29,6 +39,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           <span>SillyChat</span>
         </div>
         <div className="head-actions">
+          {me.role === 'admin' && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
           <IconButton label="Search messages" testid="search-button" onClick={() => onDialog({ kind: 'search' })}>
             <Icon name="search" />
           </IconButton>
@@ -56,15 +67,30 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
 
       <div className="conv-list">
         {visible.map((c) => (
-          <ConversationRow key={c.id} conv={c} meId={me.id} active={c.id === state.activeId} />
+          <ConversationRow key={c.id} conv={c} meId={me.id} active={c.id === state.activeId} mentioned={!!state.mentioned[c.id]} />
         ))}
-        {visible.length === 0 && (
+        {visible.length === 0 && archivedCount === 0 && (
           <div className="empty-list">
             {all.length === 0
               ? 'No conversations yet. Start a chat with the buttons above.'
               : 'No conversations match your filter.'}
           </div>
         )}
+        {archivedCount > 0 && (
+          <button
+            type="button"
+            className="archived-toggle"
+            data-testid="archived-toggle"
+            aria-expanded={showArchived}
+            onClick={() => setShowArchived((v) => !v)}
+          >
+            <FIcon name="chevron" size={14} />
+            Archived ({archivedCount})
+          </button>
+        )}
+        {archivedRows.map((c) => (
+          <ConversationRow key={c.id} conv={c} meId={me.id} active={c.id === state.activeId} mentioned={!!state.mentioned[c.id]} />
+        ))}
       </div>
       <button type="button" className="me-card" data-testid="me-card" onClick={() => onDialog({ kind: 'settings' })} title="Profile & settings">
         <span className="me-avatar">
@@ -80,10 +106,21 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   )
 }
 
-function ConversationRow({ conv, meId, active }: { conv: Conversation; meId: number; active: boolean }) {
+function ConversationRow({
+  conv,
+  meId,
+  active,
+  mentioned,
+}: {
+  conv: Conversation
+  meId: number
+  active: boolean
+  mentioned: boolean
+}) {
   const title = convTitle(conv, meId)
   const avatar = convAvatar(conv, meId)
   const other = conv.type === 'dm' ? otherMember(conv, meId) : undefined
+  const draft = useDraft(conv.id).replace(/\s+/g, ' ').trim()
   const open = () => void actions.openConversation(conv.id)
 
   return (
@@ -107,11 +144,28 @@ function ConversationRow({ conv, meId, active }: { conv: Conversation; meId: num
       </div>
       <div className="conv-body">
         <div className="conv-row">
+          {conv.pinned && (
+            <span className="conv-pin-icon" title="Pinned">
+              <FIcon name="pin" size={12} />
+            </span>
+          )}
           <span className="conv-title">{title}</span>
           {conv.lastMessage && <span className="conv-time">{formatListTime(conv.lastMessage.createdAt)}</span>}
+          <ConvMenu conv={conv} />
         </div>
         <div className="conv-row">
-          <span className="conv-preview">{previewText(conv, meId)}</span>
+          {draft && !active ? (
+            <span className="conv-preview draft-preview">
+              <span className="draft-label">Draft:</span> {draft}
+            </span>
+          ) : (
+            <span className="conv-preview">{previewText(conv, meId)}</span>
+          )}
+          {mentioned && (
+            <span className="mention-badge" data-testid="mention-badge" title="You were mentioned">
+              @
+            </span>
+          )}
           {conv.unreadCount > 0 && (
             <span className="unread-badge" data-testid="unread-badge">
               {conv.unreadCount > 99 ? '99+' : conv.unreadCount}

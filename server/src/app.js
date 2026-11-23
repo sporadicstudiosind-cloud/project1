@@ -11,6 +11,8 @@ import usersRouter from './routes/users.js';
 import conversationsRouter from './routes/conversations.js';
 import messagesRouter from './routes/messages.js';
 import uploadsRouter from './routes/uploads.js';
+import featuresRouter from './routes/features.js';
+import adminRouter from './routes/admin.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
@@ -35,6 +37,8 @@ export function createApp({ io } = {}) {
   app.use('/api/conversations/:id/messages', messagesRouter);
   app.use('/api/conversations', conversationsRouter);
   app.use('/api/uploads', uploadsRouter);
+  app.use('/api/admin', adminRouter);
+  app.use(featuresRouter);
   // User uploads are untrusted: sandbox them (no script, no same-origin access) and force download for
   // anything that isn't inert media, so a mislabelled file can never run as a page on our origin.
   const INLINE_OK = /\.(png|jpe?g|gif|webp|avif|bmp|ico|mp4|webm|mov|mp3|wav|ogg|m4a|txt|pdf)$/i;

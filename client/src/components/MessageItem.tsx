@@ -6,6 +6,11 @@ import { renderMarkdown } from '../markdown'
 import type { Attachment, Conversation, Me, Message } from '../types'
 import { Avatar } from './Avatar'
 import { Icon, IconButton } from './Icon'
+import { ReceiptTicks } from './ReceiptTicks'
+import { ReportMessageButton } from './moderation/ReportMessage'
+import { AudioPlayer } from './AudioPlayer'
+import { MessageFeatureActions, MessageTags } from './MessageExtras'
+import { PollCard } from './PollCard'
 
 const REACTION_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🎉']
 
@@ -61,10 +66,13 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
   }
 
   const canChange = mine && !msg.deleted
+  const isAdmin = me.role === 'admin'
+  // Hidden messages: admins see the body with a tag, everyone else sees a notice (the server blanks the body).
+  const hiddenForMe = !!msg.moderation?.hidden && !isAdmin
 
   return (
     <div
-      className={`message${mine ? ' mine' : ''}${first ? ' first' : ' cont'}${msg.deleted ? ' deleted' : ''}`}
+      className={`message${mine ? ' mine' : ''}${first ? ' first' : ' cont'}${msg.deleted ? ' deleted' : ''}${(msg.mentions ?? []).includes(me.id) ? ' mentioned' : ''}`}
       data-testid="message-item"
       data-message-id={msg.id}
     >
@@ -78,9 +86,13 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
         {first && (
           <div className="msg-head">
             <span className="msg-author">{msg.author.displayName}</span>
+            {msg.author.role === 'admin' && <span className="admin-tag">Admin</span>}
             <span className="msg-time">{formatTime(msg.createdAt)}</span>
+            {mine && <ReceiptTicks msg={msg} conv={conv} me={me} />}
           </div>
         )}
+
+        <MessageTags msg={msg} />
 
         {msg.replyTo && (
           <div className="reply-quote">
@@ -108,13 +120,25 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
               <div className="msg-body" data-testid="message-body">
                 <em>Message deleted</em>
               </div>
+            ) : hiddenForMe ? (
+              <div className="msg-body moderated-notice" data-testid="moderated-notice">
+                <em>Message hidden by moderation</em>
+              </div>
             ) : (
-              msg.body && (
-                <div className="msg-body" data-testid="message-body">
-                  {renderMarkdown(msg.body)}
-                </div>
-              )
+              <>
+                {msg.moderation?.hidden && (
+                  <span className="hidden-tag" data-testid="hidden-tag">
+                    Hidden
+                  </span>
+                )}
+                {msg.body && !msg.poll && (
+                  <div className="msg-body" data-testid="message-body">
+                    {renderMarkdown(msg.body, me.username)}
+                  </div>
+                )}
+              </>
             )}
+            {msg.poll && !msg.deleted && <PollCard msg={msg} poll={msg.poll} conv={conv} me={me} />}
             {msg.attachment && !msg.deleted && <AttachmentView attachment={msg.attachment} />}
             {msg.editedAt && !msg.deleted && <span className="edited">edited</span>}
           </div>
@@ -142,6 +166,11 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
         )}
 
         {error && <div className="msg-error">{error}</div>}
+        {mine && !first && (
+          <div className="receipt-cont">
+            <ReceiptTicks msg={msg} conv={conv} me={me} />
+          </div>
+        )}
       </div>
 
       {!msg.deleted && !editing && (
@@ -159,6 +188,8 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
           >
             <Icon name="reply" size={16} />
           </IconButton>
+          <MessageFeatureActions msg={msg} conv={conv} />
+          {!mine && <ReportMessageButton conversationId={conv.id} messageId={msg.id} />}
           {canChange && (
             <IconButton
               label="Edit"
@@ -203,6 +234,9 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
 }
 
 function AttachmentView({ attachment }: { attachment: Attachment }) {
+  if (attachment.type.startsWith('audio/')) {
+    return <AudioPlayer src={attachment.url} name={attachment.name} />
+  }
   if (attachment.type.startsWith('image/')) {
     return (
       <a className="attach-image" href={attachment.url} target="_blank" rel="noopener noreferrer">

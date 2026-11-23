@@ -133,6 +133,7 @@ export function GroupSettings({ conversationId, me, onClose }: GroupSettingsProp
               <div className="result-name">
                 {m.displayName}
                 {m.id === me.id && <span className="muted-text"> (you)</span>}
+                {m.userRole === 'admin' && <span className="admin-tag">Admin</span>}
               </div>
               <div className="muted-text">@{m.username}</div>
             </div>

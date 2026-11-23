@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
-import { requireAuth, requireMember, validate, HttpError } from '../middleware.js';
+import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
 import { serializeConversation, serializeMessageRow } from '../serialize.js';
 import { emitToUser, emitToConversation } from '../socket.js';
 
@@ -100,9 +100,11 @@ router.post('/', validate(createSchema), (req, res) => {
   const body = req.body;
   const t = now();
 
+  assertCanPost(req.user);
   if (body.type === 'dm') {
     if (body.userId === me) throw new HttpError(400, 'Cannot direct message yourself');
     if (!getUser.get(body.userId)) throw new HttpError(404, 'User not found');
+    if (isBlockedBetween(me, body.userId)) throw new HttpError(403, 'You cannot message this user');
     const existing = findDm.get(me, body.userId);
     if (existing) return res.status(200).json({ conversation: serializeConversation(existing.id, me) });
     const convId = tx(() => {
@@ -235,11 +237,17 @@ router.post('/:id/read', validate(readSchema), (req, res) => {
     const m = db.prepare('SELECT conversation_id FROM messages WHERE id = ?').get(messageId);
     if (!m || m.conversation_id !== convId) throw new HttpError(400, 'messageId: not in this conversation');
   }
-  db.prepare('UPDATE conversation_members SET last_read_message_id = MAX(last_read_message_id, ?) WHERE conversation_id = ? AND user_id = ?')
-    .run(messageId, convId, me);
+  // Reading implies delivery.
+  db.prepare('UPDATE conversation_members SET last_read_message_id = MAX(last_read_message_id, ?), last_delivered_message_id = MAX(last_delivered_message_id, ?) WHERE conversation_id = ? AND user_id = ?')
+    .run(messageId, messageId, convId, me);
   const stored = memberRow.get(convId, me).last_read_message_id;
   const io = req.app.get('io');
-  if (io) emitToConversation(io, convId, 'conversation:read', { conversationId: convId, userId: me, messageId: stored });
+  if (io) {
+    // Read receipts off: store the read but don't broadcast it; still sync the reader's own tabs.
+    const sender = db.prepare('SELECT read_receipts FROM users WHERE id = ?').get(me);
+    if (sender?.read_receipts === 0) emitToUser(io, me, 'conversation:read', { conversationId: convId, userId: me, messageId: stored });
+    else emitToConversation(io, convId, 'conversation:read', { conversationId: convId, userId: me, messageId: stored });
+  }
   res.status(204).end();
 });
 

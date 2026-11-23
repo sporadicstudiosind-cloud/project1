@@ -3,6 +3,11 @@ import { actions } from '../actions'
 import { api, errorMessage } from '../api'
 import type { Attachment, Message } from '../types'
 import { Icon, IconButton } from './Icon'
+import { SuspendedBanner, useSuspendedUntil } from './moderation/suspension'
+import { getDraft, saveDraft } from '../drafts'
+import { useMentionAutocomplete } from './MentionPopup'
+import { PollButton } from './PollDialog'
+import { VoiceRecorder } from './VoiceRecorder'
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const TYPING_IDLE_MS = 2500
@@ -16,14 +21,19 @@ interface ComposerProps {
 }
 
 export function Composer({ conversationId, replyTo, onCancelReply, onSent }: ComposerProps) {
-  const [text, setText] = useState('')
+  // Restored from the per-conversation draft; ChatView remounts this when the conversation changes.
+  const [text, setText] = useState(() => getDraft(conversationId))
   const [attachment, setAttachment] = useState<Attachment | null>(null)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const suspendedUntil = useSuspendedUntil()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const typingRef = useRef({ active: false, sentAt: 0 })
   const idleTimer = useRef<number | null>(null)
+  const mention = useMentionAutocomplete(conversationId, taRef, setText)
+  // Every text change is the draft; sending clears the text, which clears the draft.
+  useEffect(() => saveDraft(conversationId, text), [conversationId, text])
 
   const stopTyping = useCallback(() => {
     if (idleTimer.current !== null) {
@@ -54,6 +64,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     const el = e.target
     setText(el.value)
+    mention.onTextChange(el)
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`
     if (el.value.trim()) noteTyping()
@@ -62,7 +73,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
 
   const send = async () => {
     const body = text.trim()
-    if ((!body && !attachment) || uploading) return
+    if ((!body && !attachment) || uploading || suspendedUntil !== null) return
     const sentAttachment = attachment
     const sentReply = replyTo
     // Clear immediately so text typed while the request is in flight is never wiped afterwards.
@@ -87,6 +98,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mention.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void send()
@@ -111,10 +123,11 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
     }
   }
 
-  const canSend = (text.trim().length > 0 || attachment !== null) && !uploading
+  const canSend = (text.trim().length > 0 || attachment !== null) && !uploading && suspendedUntil === null
 
   return (
     <div className="composer-wrap">
+      {suspendedUntil !== null && <SuspendedBanner until={suspendedUntil} />}
       {replyTo && (
         <div className="reply-bar">
           <div className="reply-bar-text">
@@ -136,6 +149,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         </div>
       )}
       {error && <div className="form-error composer-error">{error}</div>}
+      {mention.popup}
       <div className="composer">
         <input
           ref={fileRef}
@@ -143,12 +157,15 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           hidden
           onChange={(e) => void onFile(e.target.files?.[0])}
         />
-        <IconButton label="Attach file" onClick={() => fileRef.current?.click()} disabled={uploading}>
+        <IconButton label="Attach file" onClick={() => fileRef.current?.click()} disabled={uploading || suspendedUntil !== null}>
           <Icon name="paperclip" />
         </IconButton>
+        <PollButton conversationId={conversationId} />
+        <VoiceRecorder conversationId={conversationId} disabled={suspendedUntil !== null} />
         <textarea
           ref={taRef}
           data-testid="message-input"
+          disabled={suspendedUntil !== null}
           rows={1}
           placeholder="Write a message"
           aria-label="Message"

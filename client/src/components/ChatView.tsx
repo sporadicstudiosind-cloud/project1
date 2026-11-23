@@ -9,6 +9,9 @@ import { Avatar, PresenceDot } from './Avatar'
 import { Composer } from './Composer'
 import { Icon, IconButton } from './Icon'
 import { MessageItem } from './MessageItem'
+import { SeenByStack } from './SeenByStack'
+import { BlockedNotice, ChatMenu } from './ChatMenu'
+import { PinnedBar } from './PinnedBar'
 
 const GROUP_GAP_MS = 5 * 60 * 1000
 const NEAR_TOP_PX = 120
@@ -49,7 +52,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   const seenBy =
     lastOwnId === undefined
       ? []
-      : conv.members.filter((m) => m.id !== me.id && m.lastReadMessageId >= lastOwnId).map((m) => m.displayName)
+      : conv.members.filter((m) => m.id !== me.id && m.lastReadMessageId >= lastOwnId)
 
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -102,6 +105,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   const title = convTitle(conv, me.id)
   const avatar = convAvatar(conv, me.id)
   const other = conv.type === 'dm' ? otherMember(conv, me.id) : undefined
+  const blockedOther = other && state.blockedIds.includes(other.id) ? other : undefined
 
   const subtitle = other
     ? presenceLabel(other)
@@ -143,8 +147,10 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
               <Icon name="sliders" />
             </IconButton>
           )}
+          <ChatMenu conv={conv} meId={me.id} />
         </div>
       </header>
+      <PinnedBar conv={conv} />
 
       <div className="messages" ref={scrollRef} onScroll={onScroll}>
         {loadingOlder && <div className="loading-more">Loading earlier messages...</div>}
@@ -160,7 +166,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
             <Fragment key={row.key}>
               <MessageItem msg={row.msg} first={row.first} me={me} conv={conv} onReply={setReplyTo} />
               {row.msg.id === lastOwnId && seenBy.length > 0 && (
-                <div className="seen-by">Seen by {seenBy.join(', ')}</div>
+                <SeenByStack members={seenBy} />
               )}
             </Fragment>
           ),
@@ -173,6 +179,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
         </div>
       )}
 
+      {blockedOther && <BlockedNotice userId={blockedOther.id} name={blockedOther.displayName} />}
       <Composer
         conversationId={conv.id}
         replyTo={replyTo}

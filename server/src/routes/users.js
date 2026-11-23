@@ -23,6 +23,7 @@ const patchMeSchema = z.object({
     .nullable()
     .optional(),
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),
+  readReceipts: z.boolean().optional(),
 });
 
 const PATCH_COLUMNS = {
@@ -31,6 +32,7 @@ const PATCH_COLUMNS = {
   avatarColor: 'avatar_color',
   avatarUrl: 'avatar_url',
   status: 'status',
+  readReceipts: 'read_receipts',
 };
 
 // GET /api/users/search?q=  (registered before /:id so "search" is not treated as an id)
@@ -65,7 +67,7 @@ router.patch('/me', validate(patchMeSchema), (req, res) => {
   for (const [key, col] of Object.entries(PATCH_COLUMNS)) {
     if (req.body[key] !== undefined) {
       sets.push(`${col} = ?`);
-      vals.push(req.body[key]);
+      vals.push(typeof req.body[key] === 'boolean' ? (req.body[key] ? 1 : 0) : req.body[key]);
     }
   }
   if (sets.length) {

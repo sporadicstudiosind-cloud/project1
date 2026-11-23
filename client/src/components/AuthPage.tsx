@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
+import { takeBanNotice } from '../modstate'
 
 export function AuthPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  // Shows "This account has been banned" when a banned session was logged out locally.
+  const [error, setError] = useState<string | null>(() => takeBanNotice())
   const [busy, setBusy] = useState(false)
   const isRegister = mode === 'register'
 
@@ -76,6 +78,11 @@ export function AuthPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
+          {isRegister && (
+            <p className="muted-text moderation-notice" data-testid="moderation-notice">
+              Messages are scanned by automated AI moderation and may be reviewed by administrators.
+            </p>
+          )}
           {error && (
             <div className="form-error" data-testid="auth-error" role="alert">
               {error}

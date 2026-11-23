@@ -13,8 +13,8 @@ export function requireAuth(req, _res, next) {
   const payload = verifyToken(tokenFromReq(req) || '');
   if (!payload) return next(new HttpError(401, 'Not authenticated'));
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
+  if (user?.banned_at) return next(new HttpError(403, 'This account has been banned'));
   if (!tokenMatchesUser(payload, user)) return next(new HttpError(401, 'Not authenticated'));
-  if (user.banned_at) return next(new HttpError(403, 'This account has been banned'));
   req.user = user;
   next();
 }

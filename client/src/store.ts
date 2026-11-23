@@ -22,6 +22,10 @@ export interface State {
   /** Loaded messages per conversation, ascending by id. Absent = not loaded yet. */
   messages: Record<number, MessageBucket>
   typing: Record<number, Record<number, TypingEntry>>
+  /** Conversations holding an unread @mention of me; cleared when opened. */
+  mentioned: Record<number, true>
+  /** Users I have blocked (from GET /api/blocks at startup). */
+  blockedIds: number[]
 }
 
 export const initialState: State = {
@@ -32,6 +36,8 @@ export const initialState: State = {
   conversations: {},
   messages: {},
   typing: {},
+  mentioned: {},
+  blockedIds: [],
 }
 
 type PresenceAction = {
@@ -53,10 +59,19 @@ export type Action =
   | { type: 'messageArrived'; message: Message; myId: number; countUnread: boolean }
   | { type: 'messageUpdated'; message: Message }
   | { type: 'memberRead'; conversationId: number; userId: number; messageId: number }
+  | { type: 'memberDelivered'; conversationId: number; userId: number; messageId: number }
   | { type: 'typing'; conversationId: number; userId: number; displayName: string; isTyping: boolean; at: number }
   | { type: 'expireTyping'; now: number }
   | PresenceAction
   | { type: 'userUpdated'; user: PublicUser }
+  | { type: 'mention'; conversationId: number }
+  | { type: 'blockedIds'; ids: number[] }
+
+function omitKey<T>(record: Record<number, T>, key: number): Record<number, T> {
+  const copy = { ...record }
+  delete copy[key]
+  return copy
+}
 
 function mergeMessages(a: Message[], b: Message[]): Message[] {
   const byId = new Map<number, Message>()
@@ -79,7 +94,7 @@ function updateMembers(conv: Conversation, fn: (m: Member) => Member): Conversat
   return changed ? { ...conv, members } : conv
 }
 
-function applyPresence<T extends PublicUser>(u: T, p: PresenceAction): T {
+function applyPresence<T extends Omit<PublicUser, 'role'>>(u: T, p: PresenceAction): T {
   if (u.id !== p.userId) return u
   return {
     ...u,
@@ -125,11 +140,22 @@ export function reducer(state: State, action: Action): State {
     }
 
     case 'setActive': {
-      if (action.id === null) return state.activeId === null ? state : { ...state, activeId: null }
-      const c = state.conversations[action.id]
-      if (!c || c.unreadCount === 0) return { ...state, activeId: action.id }
-      return { ...setConversation(state, { ...c, unreadCount: 0 }), activeId: action.id }
+      // Opening a conversation also clears its @mention badge.
+      const mentioned = action.id !== null && state.mentioned[action.id] ? omitKey(state.mentioned, action.id) : state.mentioned
+      const base = mentioned === state.mentioned ? state : { ...state, mentioned }
+      if (action.id === null) return base.activeId === null ? base : { ...base, activeId: null }
+      const c = base.conversations[action.id]
+      if (!c || c.unreadCount === 0) return { ...base, activeId: action.id }
+      return { ...setConversation(base, { ...c, unreadCount: 0 }), activeId: action.id }
     }
+
+    case 'mention': {
+      if (state.mentioned[action.conversationId]) return state
+      return { ...state, mentioned: { ...state.mentioned, [action.conversationId]: true } }
+    }
+
+    case 'blockedIds':
+      return { ...state, blockedIds: action.ids }
 
     case 'messagesLoaded': {
       const existing = state.messages[action.conversationId]
@@ -194,12 +220,28 @@ export function reducer(state: State, action: Action): State {
       return next
     }
 
+    case 'memberDelivered': {
+      const c = state.conversations[action.conversationId]
+      if (!c) return state
+      const next = updateMembers(c, (mm) =>
+        mm.id === action.userId && mm.lastDeliveredMessageId < action.messageId
+          ? { ...mm, lastDeliveredMessageId: action.messageId }
+          : mm,
+      )
+      return next === c ? state : setConversation(state, next)
+    }
+
     case 'memberRead': {
       const c = state.conversations[action.conversationId]
       if (!c) return state
       const members = c.members.map((mm) =>
         mm.id === action.userId && mm.lastReadMessageId < action.messageId
-          ? { ...mm, lastReadMessageId: action.messageId }
+          ? {
+              ...mm,
+              lastReadMessageId: action.messageId,
+              // Reading implies delivery.
+              lastDeliveredMessageId: Math.max(mm.lastDeliveredMessageId, action.messageId),
+            }
           : mm,
       )
       const isMe = state.me?.id === action.userId

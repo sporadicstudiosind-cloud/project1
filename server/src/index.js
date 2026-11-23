@@ -2,6 +2,7 @@ import http from 'node:http';
 import { Server } from 'socket.io';
 import { createApp } from './app.js';
 import { attachSocket } from './socket.js';
+import { setModerationIo } from './moderation.js';
 
 const PORT = Number(process.env.PORT || 3001);
 const app = createApp();
@@ -13,6 +14,7 @@ const io = new Server(server, {
 });
 app.set('io', io);
 attachSocket(io);
+setModerationIo(io);
 
 const shutdown = () => { io.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); };
 process.on('SIGTERM', shutdown);

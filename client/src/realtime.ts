@@ -1,6 +1,9 @@
 import { actions } from './actions'
+import { handleMention, type MentionPayload } from './featureActions'
 import { convTitle } from './conv'
 import { notifyMessage } from './notify'
+import { bindModerationRealtime } from './modstate'
+import { reportDelivered } from './receipts'
 import { socket } from './socket'
 import { store, TYPING_TTL_MS } from './store'
 import type { Conversation, Message, PublicUser, UserStatus } from './types'
@@ -38,6 +41,7 @@ export function startRealtime(): () => void {
     const conv = s.conversations[m.conversationId]
     const isActive = s.activeId === m.conversationId
     if (!conv) void actions.fetchConversation(m.conversationId)
+    if (m.userId !== me.id) reportDelivered(m.conversationId, m.id)
 
     store.dispatch({ type: 'messageArrived', message: m, myId: me.id, countUnread: !(isActive && s.focused) })
 
@@ -61,6 +65,9 @@ export function startRealtime(): () => void {
   const onConversationRead = (p: { conversationId: number; userId: number; messageId: number }) =>
     store.dispatch({ type: 'memberRead', conversationId: p.conversationId, userId: p.userId, messageId: p.messageId })
 
+  const onConversationDelivered = (p: { conversationId: number; userId: number; messageId: number }) =>
+    store.dispatch({ type: 'memberDelivered', conversationId: p.conversationId, userId: p.userId, messageId: p.messageId })
+
   const onTyping = (p: TypingPayload) =>
     store.dispatch({
       type: 'typing',
@@ -74,6 +81,8 @@ export function startRealtime(): () => void {
   const onPresence = (p: PresencePayload) => store.dispatch({ type: 'presence', ...p })
 
   const onUserUpdated = (u: PublicUser) => store.dispatch({ type: 'userUpdated', user: u })
+
+  const onMention = (p: MentionPayload) => handleMention(p, () => void actions.openConversation(p.conversationId))
 
   const onFocus = () => {
     store.dispatch({ type: 'focus', focused: true })
@@ -99,12 +108,16 @@ export function startRealtime(): () => void {
   socket.on('conversation:updated', onConversationUpdated)
   socket.on('conversation:removed', onConversationRemoved)
   socket.on('conversation:read', onConversationRead)
+  socket.on('conversation:delivered', onConversationDelivered)
   socket.on('typing', onTyping)
   socket.on('presence', onPresence)
   socket.on('user:updated', onUserUpdated)
+  socket.on('mention', onMention)
+  const unbindModeration = bindModerationRealtime()
   socket.connect()
 
   return () => {
+    unbindModeration()
     socket.off('connect', onConnect)
     socket.off('message:new', onMessageNew)
     socket.off('message:updated', onMessageUpdated)
@@ -112,9 +125,11 @@ export function startRealtime(): () => void {
     socket.off('conversation:updated', onConversationUpdated)
     socket.off('conversation:removed', onConversationRemoved)
     socket.off('conversation:read', onConversationRead)
+    socket.off('conversation:delivered', onConversationDelivered)
     socket.off('typing', onTyping)
     socket.off('presence', onPresence)
     socket.off('user:updated', onUserUpdated)
+    socket.off('mention', onMention)
     socket.disconnect()
     window.clearInterval(expireTimer)
     window.removeEventListener('focus', onFocus)

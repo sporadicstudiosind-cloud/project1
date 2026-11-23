@@ -6,6 +6,7 @@ import type {
   PublicUser,
   UserStatus,
 } from './types'
+import { handleBanned } from './modstate'
 
 export class ApiError extends Error {
   readonly status: number
@@ -21,7 +22,8 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong'
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Shared fetch wrapper (also used by adminApi.ts). Throws ApiError with the server's `error` text. */
+export async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   let payload: BodyInit | undefined
   if (body instanceof FormData) {
@@ -46,6 +48,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
       data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
         ? data.error
         : `Request failed (${res.status})`
+    if (res.status === 403 && message === 'This account has been banned') handleBanned(message)
     throw new ApiError(message, res.status)
   }
   return data as T
@@ -57,6 +60,7 @@ export interface ProfilePatch {
   avatarColor?: string
   avatarUrl?: string | null
   status?: UserStatus
+  readReceipts?: boolean
 }
 
 export const api = {

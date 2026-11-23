@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { initials, presenceLabel, presenceState } from '../conv'
 import type { UserStatus } from '../types'
 
@@ -9,13 +10,16 @@ interface AvatarProps {
 }
 
 export function Avatar({ name, color, url, size = 40 }: AvatarProps) {
+  // Falls back to initials if the photo fails to load; keyed by URL so a new photo gets a fresh try.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const showPhoto = !!url && failedUrl !== url
   return (
     <div
       className="avatar"
       style={{ width: size, height: size, background: color, fontSize: Math.round(size * 0.38) }}
       aria-hidden="true"
     >
-      {url ? <img src={url} alt="" /> : initials(name)}
+      {showPhoto ? <img src={url} alt="" onError={() => setFailedUrl(url)} /> : initials(name)}
     </div>
   )
 }

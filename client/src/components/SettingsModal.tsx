@@ -5,6 +5,9 @@ import { applyTheme, currentTheme, type Theme } from '../theme'
 import type { Me, UserStatus } from '../types'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
+import { ReadReceiptsSetting } from './ReadReceiptsSetting'
+import { AvatarUploader } from './AvatarUploader'
+import { BlockedUsers } from './BlockedUsers'
 
 const STATUSES: { value: UserStatus; label: string }[] = [
   { value: 'online', label: 'Online' },
@@ -93,6 +96,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
     <Modal title="Settings" onClose={onClose}>
       <form className="stack" onSubmit={saveProfile}>
         <div className="section-title">Profile</div>
+        <AvatarUploader me={me} />
         <label className="field">
           <span className="label">Display name</span>
           <input
@@ -175,6 +179,11 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
           </button>
         </div>
       </form>
+
+      <div className="section-title">Privacy</div>
+      <ReadReceiptsSetting me={me} />
+
+      <BlockedUsers />
 
       <div className="section-title">Danger zone</div>
       <div className="stack-tight">

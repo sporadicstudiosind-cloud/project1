@@ -1,0 +1,332 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { db, tx, now } from '../db.js';
+import {
+  requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween,
+} from '../middleware.js';
+import { serializeConversation, serializeMessage, serializeMessageRow, toPublicUser } from '../serialize.js';
+import { emitToUser, emitToConversation } from '../socket.js';
+import { saveMentions, emitMentions } from '../mentions.js';
+
+// Mounted at the app root (paths are complete). Auth is applied per route, never via router.use,
+// so unrelated requests falling through this router are not rejected here.
+const router = Router();
+
+const MAX_PINNED = 3;
+
+function parseId(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Invalid id');
+  return n;
+}
+const io = (req) => req.app.get('io');
+const posId = z.coerce.number().int().positive();
+
+// --- prepared statements ---
+const findMsg = db.prepare('SELECT * FROM messages WHERE id = ? AND conversation_id = ?');
+const findMsgById = db.prepare('SELECT * FROM messages WHERE id = ?');
+const convById = db.prepare('SELECT * FROM conversations WHERE id = ?');
+const memberIds = db.prepare('SELECT user_id, role FROM conversation_members WHERE conversation_id = ? ORDER BY joined_at, user_id');
+const viewersOf = db.prepare(`SELECT u.id AS id, u.role AS role FROM conversation_members cm
+  JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`);
+const touchConv = db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?');
+const setLastRead = db.prepare('UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?');
+const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, forwarded_from_id, kind)
+  VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'user')`);
+const insertPoll = db.prepare('INSERT INTO polls (message_id, question, multiple, anonymous) VALUES (?, ?, ?, ?)');
+const insertOption = db.prepare('INSERT INTO poll_options (message_id, text, position) VALUES (?, ?, ?)');
+const pollOptions = db.prepare('SELECT * FROM poll_options WHERE message_id = ? ORDER BY position');
+const pollRow = db.prepare('SELECT * FROM polls WHERE message_id = ?');
+const setClosed = db.prepare('UPDATE polls SET closed_at = ? WHERE message_id = ?');
+const deleteMyVotes = db.prepare(`DELETE FROM poll_votes WHERE user_id = ? AND option_id IN (
+  SELECT id FROM poll_options WHERE message_id = ?)`);
+const insertVote = db.prepare('INSERT OR IGNORE INTO poll_votes (option_id, user_id, created_at) VALUES (?, ?, ?)');
+const pinnedOthers = db.prepare(`SELECT id FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL
+  AND deleted_at IS NULL AND id != ? ORDER BY pinned_at ASC, id ASC`);
+const setPin = db.prepare('UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?');
+const clearPin = db.prepare('UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = ?');
+const dmOtherMembers = db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?');
+const unarchiveOthers = db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?');
+
+/** Fire-and-forget AI moderation; never blocks or fails the request. */
+function scheduleModeration(messageId) {
+  import('../moderation.js').then((m) => m.moderateMessage?.(messageId)).catch(() => {});
+}
+
+/** Sends message:updated / message:new to each conversation member, serialized for that member (poll `mine`, moderation). */
+function emitMessageToMembers(req, convId, event, messageId) {
+  const i = io(req);
+  if (!i) return;
+  const row = findMsgById.get(messageId);
+  if (!row) return;
+  for (const viewer of viewersOf.all(convId)) {
+    emitToUser(i, viewer.id, event, serializeMessageRow(row, viewer));
+  }
+}
+
+/** Sends viewer-specific conversation:updated to each member. */
+function emitConversationToMembers(req, convId) {
+  const i = io(req);
+  if (!i) return;
+  for (const m of memberIds.all(convId)) {
+    emitToUser(i, m.user_id, 'conversation:updated', serializeConversation(convId, m.user_id));
+  }
+}
+
+/** DMs: either side having blocked the other prevents sending. */
+function assertNotBlockedInDm(conv, me) {
+  if (conv.type !== 'dm') return;
+  for (const o of dmOtherMembers.all(conv.id, me)) {
+    if (isBlockedBetween(me, o.user_id)) throw new HttpError(403, 'You cannot message this user');
+  }
+}
+
+// ============================================================ PINS
+const pinSchema = z.object({ pinned: z.boolean() });
+
+router.post('/api/conversations/:id/messages/:messageId/pin', requireAuth, validate(pinSchema), (req, res) => {
+  const convId = parseId(req.params.id);
+  const mid = parseId(req.params.messageId);
+  const me = req.user.id;
+  const { conv, member } = requireMember(convId, me);
+  if (conv.type === 'group' && !['owner', 'admin'].includes(member.role)) {
+    throw new HttpError(403, 'Owner or admin only');
+  }
+  const row = findMsg.get(mid, convId);
+  if (!row) throw new HttpError(404, 'Message not found');
+  if (row.deleted_at != null) throw new HttpError(400, 'Cannot pin a deleted message');
+
+  const changed = [];
+  tx(() => {
+    if (req.body.pinned) {
+      if (row.pinned_at != null) return;
+      const others = pinnedOthers.all(convId, mid).map((r) => r.id);
+      // The new pin takes one slot, so evict the oldest pins beyond MAX_PINNED - 1 others.
+      const evict = others.length - (MAX_PINNED - 1);
+      for (let k = 0; k < evict; k++) {
+        clearPin.run(others[k]);
+        changed.push(others[k]);
+      }
+      setPin.run(now(), me, mid);
+      changed.push(mid);
+    } else if (row.pinned_at != null) {
+      clearPin.run(mid);
+      changed.push(mid);
+    }
+  });
+
+  if (changed.length > 0) {
+    const i = io(req);
+    if (i) for (const id of changed) emitToConversation(i, convId, 'message:updated', serializeMessage(id, null));
+    emitConversationToMembers(req, convId);
+  }
+  res.json({ message: serializeMessage(mid, req.user) });
+});
+
+// ============================================================ POLLS
+const pollSchema = z.object({
+  question: z.string().trim().min(1).max(200),
+  options: z.array(z.string().trim().min(1).max(100)).min(2).max(10),
+  multiple: z.boolean().optional().default(false),
+  anonymous: z.boolean().optional().default(false),
+}).superRefine((v, ctx) => {
+  const seen = new Set();
+  v.options.forEach((o, idx) => {
+    const key = o.toLowerCase();
+    if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['options', idx], message: 'options must be unique' });
+    seen.add(key);
+  });
+});
+
+router.post('/api/conversations/:id/polls', requireAuth, validate(pollSchema), (req, res) => {
+  assertCanPost(req.user);
+  const convId = parseId(req.params.id);
+  const me = req.user.id;
+  const { conv } = requireMember(convId, me);
+  assertNotBlockedInDm(conv, me);
+  const { question, options, multiple, anonymous } = req.body;
+
+  const t = now();
+  const mid = tx(() => {
+    const info = insertMsg.run(convId, me, question, null, null, null, t, null);
+    const id = Number(info.lastInsertRowid);
+    insertPoll.run(id, question, multiple ? 1 : 0, anonymous ? 1 : 0);
+    options.forEach((text, position) => insertOption.run(id, text, position));
+    touchConv.run(t, convId);
+    setLastRead.run(id, convId, me);
+    return id;
+  });
+
+  emitMessageToMembers(req, convId, 'message:new', mid);
+  emitMentions(io(req), mid, convId, me, saveMentions(mid, convId, question));
+  scheduleModeration(mid);
+  res.status(201).json({ message: serializeMessage(mid, req.user) });
+});
+
+/** Loads a poll message and checks the caller is a member of its conversation. */
+function loadPollForMember(req) {
+  const mid = parseId(req.params.messageId);
+  const row = findMsgById.get(mid);
+  if (!row) throw new HttpError(404, 'Poll not found');
+  const poll = pollRow.get(mid);
+  if (!poll) throw new HttpError(404, 'Poll not found');
+  const { member } = requireMember(row.conversation_id, req.user.id);
+  return { mid, row, poll, member };
+}
+
+const voteSchema = z.object({
+  optionIds: z.array(posId).max(10),
+});
+
+router.post('/api/polls/:messageId/vote', requireAuth, validate(voteSchema), (req, res) => {
+  assertCanPost(req.user);
+  const { mid, row, poll } = loadPollForMember(req);
+  if (row.deleted_at != null) throw new HttpError(400, 'Poll was deleted');
+  if (poll.closed_at != null) throw new HttpError(400, 'Poll is closed');
+
+  const ids = [...new Set(req.body.optionIds)];
+  const valid = new Set(pollOptions.all(mid).map((o) => o.id));
+  for (const id of ids) {
+    if (!valid.has(id)) throw new HttpError(400, 'optionIds: option does not belong to this poll');
+  }
+  if (!poll.multiple && ids.length !== 1) {
+    throw new HttpError(400, 'optionIds: a single-choice poll needs exactly one option');
+  }
+
+  const t = now();
+  tx(() => {
+    deleteMyVotes.run(req.user.id, mid);
+    for (const id of ids) insertVote.run(id, req.user.id, t);
+  });
+
+  emitMessageToMembers(req, row.conversation_id, 'message:updated', mid);
+  res.json({ message: serializeMessage(mid, req.user) });
+});
+
+router.post('/api/polls/:messageId/close', requireAuth, (req, res) => {
+  const { mid, row, poll, member } = loadPollForMember(req);
+  if (row.deleted_at != null) throw new HttpError(400, 'Poll was deleted');
+  const conv = convById.get(row.conversation_id);
+  const isCreator = row.user_id === req.user.id;
+  const isGroupMod = conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  if (!isCreator && !isGroupMod) {
+    throw new HttpError(403, 'Only the poll creator or a group owner/admin can close this poll');
+  }
+
+  if (poll.closed_at == null) {
+    setClosed.run(now(), mid);
+    emitMessageToMembers(req, row.conversation_id, 'message:updated', mid);
+  }
+  res.json({ message: serializeMessage(mid, req.user) });
+});
+
+// ============================================================ FORWARD
+const forwardSchema = z.object({
+  conversationIds: z.array(posId).min(1).max(10),
+}).superRefine((v, ctx) => {
+  if (new Set(v.conversationIds).size !== v.conversationIds.length) {
+    ctx.addIssue({ code: 'custom', path: ['conversationIds'], message: 'conversationIds must be unique' });
+  }
+});
+
+router.post('/api/messages/:messageId/forward', requireAuth, validate(forwardSchema), (req, res) => {
+  assertCanPost(req.user);
+  const mid = parseId(req.params.messageId);
+  const me = req.user.id;
+  const src = findMsgById.get(mid);
+  if (!src) throw new HttpError(404, 'Message not found');
+  requireMember(src.conversation_id, me);
+  if (src.deleted_at != null || src.hidden_at != null) throw new HttpError(400, 'This message cannot be forwarded');
+
+  // Validate every target before writing anything.
+  const targets = req.body.conversationIds.map((cid) => {
+    const { conv } = requireMember(cid, me);
+    assertNotBlockedInDm(conv, me);
+    return conv;
+  });
+
+  const forwardedFrom = src.forwarded_from_id ?? src.id;
+  const srcPoll = pollRow.get(mid);
+  const srcOptions = srcPoll ? pollOptions.all(mid) : [];
+
+  const created = tx(() => {
+    const out = [];
+    for (const conv of targets) {
+      const t = now();
+      const info = insertMsg.run(
+        conv.id, me, src.body, src.attachment_url, src.attachment_name, src.attachment_type, t, forwardedFrom,
+      );
+      const newId = Number(info.lastInsertRowid);
+      if (srcPoll) {
+        insertPoll.run(newId, srcPoll.question, srcPoll.multiple, srcPoll.anonymous);
+        srcOptions.forEach((o, position) => insertOption.run(newId, o.text, position));
+      }
+      touchConv.run(t, conv.id);
+      setLastRead.run(newId, conv.id, me);
+      unarchiveOthers.run(conv.id, me);
+      out.push({ convId: conv.id, id: newId });
+    }
+    return out;
+  });
+
+  const i = io(req);
+  for (const c of created) {
+    if (i) emitToConversation(i, c.convId, 'message:new', serializeMessage(c.id));
+    scheduleModeration(c.id);
+  }
+  res.status(201).json({ messages: created.map((c) => serializeMessage(c.id, req.user)) });
+});
+
+// ============================================================ BLOCKS
+const listBlocks = db.prepare(`SELECT u.* FROM blocks b JOIN users u ON u.id = b.blocked_id
+  WHERE b.blocker_id = ? ORDER BY b.created_at DESC, u.id`);
+const userExists = db.prepare('SELECT id FROM users WHERE id = ?');
+const insertBlock = db.prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)');
+const deleteBlock = db.prepare('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?');
+
+router.get('/api/blocks', requireAuth, (req, res) => {
+  res.json({ users: listBlocks.all(req.user.id).map((u) => toPublicUser(u)) });
+});
+
+router.post('/api/blocks/:userId', requireAuth, (req, res) => {
+  const target = parseId(req.params.userId);
+  const me = req.user.id;
+  if (target === me) throw new HttpError(400, 'You cannot block yourself');
+  if (!userExists.get(target)) throw new HttpError(404, 'User not found');
+  insertBlock.run(me, target, now());
+  res.status(204).end();
+});
+
+router.delete('/api/blocks/:userId', requireAuth, (req, res) => {
+  const target = parseId(req.params.userId);
+  deleteBlock.run(req.user.id, target);
+  res.status(204).end();
+});
+
+// ============================================================ CHAT PREFS (sidebar pin / archive)
+const prefsSchema = z.object({
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+}).refine((v) => v.pinned !== undefined || v.archived !== undefined, { message: 'pinned or archived is required' });
+
+const setPrefs = db.prepare(`UPDATE conversation_members SET
+  pinned = COALESCE(?, pinned), archived = COALESCE(?, archived)
+  WHERE conversation_id = ? AND user_id = ?`);
+
+router.patch('/api/conversations/:id/prefs', requireAuth, validate(prefsSchema), (req, res) => {
+  const convId = parseId(req.params.id);
+  const me = req.user.id;
+  requireMember(convId, me);
+  const { pinned, archived } = req.body;
+  setPrefs.run(
+    pinned === undefined ? null : (pinned ? 1 : 0),
+    archived === undefined ? null : (archived ? 1 : 0),
+    convId, me,
+  );
+  const conversation = serializeConversation(convId, me);
+  const i = io(req);
+  if (i) emitToUser(i, me, 'conversation:updated', conversation);
+  res.json({ conversation });
+});
+
+export default router;

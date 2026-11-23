@@ -1,5 +1,7 @@
 import { api, ApiError } from './api'
 import { requestNotificationPermission } from './notify'
+import { loadBlocks } from './featureActions'
+import { reportDeliveredFor } from './receipts'
 import { socket } from './socket'
 import { store } from './store'
 import type { Attachment, Conversation, Me, Message, PublicUser } from './types'
@@ -9,6 +11,9 @@ const PAGE_SIZE = 50
 async function refreshConversations(): Promise<void> {
   const { conversations } = await api.listConversations()
   store.dispatch({ type: 'conversations', list: conversations })
+  // Initial load, resync and reconnect all pass through here: mark what we just received as delivered.
+  const myId = store.getState().me?.id
+  if (myId !== undefined) reportDeliveredFor(conversations, myId)
 }
 
 async function fetchConversation(id: number): Promise<void> {
@@ -52,6 +57,7 @@ function markRead(conversationId: number, messageId?: number): void {
 }
 
 async function afterAuth(): Promise<void> {
+  void loadBlocks().catch(() => {})
   try {
     await refreshConversations()
   } catch {

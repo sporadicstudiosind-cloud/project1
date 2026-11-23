@@ -101,6 +101,27 @@ export function attachSocket(io) {
       }
     });
 
+    // Delivery receipt: the client tells us it received a message (not authored by it).
+    socket.on('message:delivered', (payload) => {
+      try {
+        const conversationId = Number(payload?.conversationId);
+        const messageId = Number(payload?.messageId);
+        if (!Number.isInteger(conversationId) || conversationId <= 0) return;
+        if (!Number.isInteger(messageId) || messageId <= 0) return;
+        if (!isMember(conversationId, userId)) return;
+        const m = db.prepare('SELECT conversation_id, user_id FROM messages WHERE id = ?').get(messageId);
+        if (!m || m.conversation_id !== conversationId || m.user_id === userId) return;
+        const res = db.prepare(`UPDATE conversation_members SET last_delivered_message_id = MAX(last_delivered_message_id, ?)
+          WHERE conversation_id = ? AND user_id = ? AND last_delivered_message_id < ?`)
+          .run(messageId, conversationId, userId, messageId);
+        if (res.changes > 0) {
+          emitToConversation(io, conversationId, 'conversation:delivered', { conversationId, userId, messageId });
+        }
+      } catch {
+        // ignore malformed delivery receipts
+      }
+    });
+
     socket.on('presence:refresh', (ack) => {
       let online = [];
       try {

@@ -5,6 +5,8 @@ import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
 import type { Conversation, Dialog } from './types'
 import { AuthPage } from './components/AuthPage'
+import { AdminConsole } from './components/admin/AdminConsole'
+import { AnnouncementBanner } from './components/moderation/AnnouncementBanner'
 import { ChatView } from './components/ChatView'
 import { GroupSettings } from './components/GroupSettings'
 import { NewDmDialog } from './components/NewDmDialog'
@@ -44,6 +46,8 @@ export default function App() {
 
   return (
     <>
+      <div className="app-root">
+      <AnnouncementBanner />
       <div className={`app${active ? ' has-active' : ''}`}>
         <Sidebar me={me} onDialog={setDialog} />
         <main className="main">
@@ -66,8 +70,10 @@ export default function App() {
           )}
         </main>
       </div>
+      </div>
 
       {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
+      {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={close} />}
       {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}
       {dialog?.kind === 'settings' && <SettingsModal me={me} onClose={close} />}
       {dialog?.kind === 'search' && <SearchModal me={me} onClose={close} />}
