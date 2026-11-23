@@ -1,0 +1,48 @@
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { HttpError } from './middleware.js';
+import authRouter from './routes/auth.js';
+import usersRouter from './routes/users.js';
+import conversationsRouter from './routes/conversations.js';
+import messagesRouter from './routes/messages.js';
+import uploadsRouter from './routes/uploads.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+export function createApp({ io } = {}) {
+  const app = express();
+  if (io) app.set('io', io);
+  app.set('trust proxy', 1);
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'same-origin' } }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+
+  app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', usersRouter);
+  app.use('/api/conversations/:id/messages', messagesRouter);
+  app.use('/api/conversations', conversationsRouter);
+  app.use('/api/uploads', uploadsRouter);
+  app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
+  app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+  const dist = path.join(here, '..', '..', 'client', 'dist');
+  if (fs.existsSync(dist)) {
+    app.use(express.static(dist));
+    app.get(/^(?!\/(api|uploads|socket\.io)\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  }
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
+  });
+  return app;
+}

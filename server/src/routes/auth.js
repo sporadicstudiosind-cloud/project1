@@ -1,0 +1,158 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { z } from 'zod';
+import { db, tx, now } from '../db.js';
+import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security.js';
+import { toMe, serializeConversation } from '../serialize.js';
+import { emitToUser } from '../socket.js';
+import { requireAuth, validate, HttpError } from '../middleware.js';
+
+const router = Router();
+
+const AVATAR_PALETTE = [
+  '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
+  '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b',
+];
+
+const registerSchema = z.object({
+  username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores'),
+  password: z.string().min(8).max(128),
+  displayName: z.string().trim().min(1).max(40).optional(),
+});
+const loginSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(1).max(128),
+});
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
+});
+const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(128),
+});
+
+// Lazily computed hash used to keep unknown-user logins on the same scrypt path as real ones.
+let dummyHash = null;
+function getDummyHash() {
+  dummyHash ??= hashPassword(crypto.randomBytes(16).toString('hex'));
+  return dummyHash;
+}
+
+function setSession(res, userId) {
+  res.cookie(COOKIE_NAME, signToken(userId), cookieOptions);
+}
+function clearSession(res) {
+  res.clearCookie(COOKIE_NAME, {
+    httpOnly: cookieOptions.httpOnly,
+    sameSite: cookieOptions.sameSite,
+    secure: cookieOptions.secure,
+    path: cookieOptions.path,
+  });
+}
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Too many login attempts, please try again later' },
+});
+
+// POST /api/auth/register
+router.post('/register', validate(registerSchema), (req, res) => {
+  const { username, password, displayName } = req.body;
+  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
+    throw new HttpError(409, 'Username is already taken');
+  }
+  const passwordHash = hashPassword(password);
+  const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
+  let id;
+  try {
+    const r = db.prepare(
+      'INSERT INTO users (username, display_name, password_hash, avatar_color, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(username, displayName ?? username, passwordHash, avatarColor, now());
+    id = Number(r.lastInsertRowid);
+  } catch (e) {
+    // Lost a race with another registration of the same username.
+    if (/UNIQUE constraint failed/.test(e.message)) throw new HttpError(409, 'Username is already taken');
+    throw e;
+  }
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  setSession(res, id);
+  res.status(201).json({ user: toMe(user) });
+});
+
+// POST /api/auth/login
+router.post('/login', loginLimiter, validate(loginSchema), (req, res) => {
+  const { username, password } = req.body;
+  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+  // Always run one scrypt verification so unknown usernames are not distinguishable by timing.
+  const ok = verifyPassword(password, user ? user.password_hash : getDummyHash());
+  if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
+  setSession(res, user.id);
+  res.json({ user: toMe(user) });
+});
+
+// POST /api/auth/logout
+router.post('/logout', (_req, res) => {
+  clearSession(res);
+  res.status(204).end();
+});
+
+// GET /api/auth/me
+router.get('/me', requireAuth, (req, res) => {
+  res.json({ user: toMe(req.user) });
+});
+
+// POST /api/auth/change-password
+router.post('/change-password', requireAuth, validate(changePasswordSchema), (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (!verifyPassword(currentPassword, req.user.password_hash)) {
+    throw new HttpError(401, 'Current password is incorrect');
+  }
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
+  res.status(204).end();
+});
+
+// DELETE /api/auth/account
+router.delete('/account', requireAuth, validate(deleteAccountSchema), (req, res) => {
+  if (!verifyPassword(req.body.password, req.user.password_hash)) {
+    throw new HttpError(401, 'Password is incorrect');
+  }
+  const uid = req.user.id;
+  tx(() => {
+    const memberOf = db.prepare('SELECT conversation_id FROM conversation_members WHERE user_id = ?').all(uid)
+      .map((r) => r.conversation_id);
+    const ownedIds = db.prepare("SELECT conversation_id FROM conversation_members WHERE user_id = ? AND role = 'owner'")
+      .all(uid).map((r) => r.conversation_id);
+
+    // Cascades remove membership, messages, reactions for this user.
+    db.prepare('DELETE FROM users WHERE id = ?').run(uid);
+
+    // If the deleted user owned a group with members left and no other owner, promote the oldest member.
+    const promote = db.prepare(`UPDATE conversation_members SET role = 'owner'
+      WHERE conversation_id = ? AND user_id = (
+        SELECT user_id FROM conversation_members WHERE conversation_id = ? ORDER BY joined_at, user_id LIMIT 1
+      ) AND NOT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = ? AND role = 'owner')`);
+    for (const cid of ownedIds) promote.run(cid, cid, cid);
+
+    // Drop conversations that have no members left.
+    const count = db.prepare('SELECT COUNT(*) AS n FROM conversation_members WHERE conversation_id = ?');
+    const delConv = db.prepare('DELETE FROM conversations WHERE id = ?');
+    for (const cid of memberOf) if (count.get(cid).n === 0) delConv.run(cid);
+  });
+  const io = req.app.get('io');
+  if (io) {
+    io.in('user:' + uid).disconnectSockets(true);
+    for (const cid of memberOf) {
+      const others = db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?').all(cid);
+      for (const o of others) emitToUser(io, o.user_id, 'conversation:updated', serializeConversation(cid, o.user_id));
+    }
+  }
+  clearSession(res);
+  res.status(204).end();
+});
+
+export default router;

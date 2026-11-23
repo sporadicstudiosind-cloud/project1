@@ -1,0 +1,22 @@
+# Render Blueprint. See docs/DEPLOY.md for the full procedure.
+# Render injects PORT at runtime; the server reads it, so the Dockerfile default is only a fallback.
+services:
+  - type: web
+    name: sillychat
+    runtime: docker
+    # Persistent disks require a paid plan. Free instances have an ephemeral
+    # filesystem, so the SQLite database and uploads would be lost on every deploy.
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    # SQLite requires a single instance. Do not scale this service beyond one instance.
+    numInstances: 1
+    disk:
+      name: sillychat-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true

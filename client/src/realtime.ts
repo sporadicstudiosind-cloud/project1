@@ -1,0 +1,123 @@
+import { actions } from './actions'
+import { convTitle } from './conv'
+import { notifyMessage } from './notify'
+import { socket } from './socket'
+import { store, TYPING_TTL_MS } from './store'
+import type { Conversation, Message, PublicUser, UserStatus } from './types'
+
+interface TypingPayload {
+  conversationId: number
+  userId: number
+  displayName: string
+  isTyping: boolean
+}
+
+interface PresencePayload {
+  userId: number
+  online?: boolean
+  status?: UserStatus
+  lastSeen?: number | null
+}
+
+/**
+ * Wires socket.io events into the store. Returns a cleanup that unbinds everything
+ * and disconnects. Called while the user is authenticated.
+ */
+export function startRealtime(): () => void {
+  let connectedBefore = false
+
+  const onConnect = () => {
+    if (connectedBefore) void actions.resync()
+    connectedBefore = true
+  }
+
+  const onMessageNew = (m: Message) => {
+    const s = store.getState()
+    const me = s.me
+    if (!me) return
+    const conv = s.conversations[m.conversationId]
+    const isActive = s.activeId === m.conversationId
+    if (!conv) void actions.fetchConversation(m.conversationId)
+
+    store.dispatch({ type: 'messageArrived', message: m, myId: me.id, countUnread: !(isActive && s.focused) })
+
+    if (m.userId !== me.id && conv && !conv.muted && document.hidden) {
+      const title = conv.type === 'dm' ? m.author.displayName : `${m.author.displayName} in ${convTitle(conv, me.id)}`
+      notifyMessage(m, title, () => void actions.openConversation(m.conversationId))
+    }
+
+    if (isActive && s.focused) actions.markRead(m.conversationId, m.id)
+  }
+
+  const onMessageUpdated = (m: Message) => store.dispatch({ type: 'messageUpdated', message: m })
+
+  const onConversationNew = (c: Conversation) => store.dispatch({ type: 'upsertConversation', conversation: c })
+
+  // Room broadcasts carry no per-viewer fields (unread, muted, myRole), so refetch.
+  const onConversationUpdated = (c: { id: number }) => void actions.fetchConversation(c.id)
+
+  const onConversationRemoved = (p: { id: number }) => store.dispatch({ type: 'removeConversation', id: p.id })
+
+  const onConversationRead = (p: { conversationId: number; userId: number; messageId: number }) =>
+    store.dispatch({ type: 'memberRead', conversationId: p.conversationId, userId: p.userId, messageId: p.messageId })
+
+  const onTyping = (p: TypingPayload) =>
+    store.dispatch({
+      type: 'typing',
+      conversationId: p.conversationId,
+      userId: p.userId,
+      displayName: p.displayName,
+      isTyping: p.isTyping,
+      at: Date.now(),
+    })
+
+  const onPresence = (p: PresencePayload) => store.dispatch({ type: 'presence', ...p })
+
+  const onUserUpdated = (u: PublicUser) => store.dispatch({ type: 'userUpdated', user: u })
+
+  const onFocus = () => {
+    store.dispatch({ type: 'focus', focused: true })
+    const id = store.getState().activeId
+    if (id !== null) actions.markRead(id)
+  }
+  const onBlur = () => store.dispatch({ type: 'focus', focused: false })
+
+  // Expire typing indicators (TTL is TYPING_TTL_MS); the reducer returns the same state when nothing changed.
+  const expireTimer = window.setInterval(
+    () => store.dispatch({ type: 'expireTyping', now: Date.now() }),
+    Math.min(1000, TYPING_TTL_MS),
+  )
+
+  store.dispatch({ type: 'focus', focused: document.hasFocus() })
+  window.addEventListener('focus', onFocus)
+  window.addEventListener('blur', onBlur)
+
+  socket.on('connect', onConnect)
+  socket.on('message:new', onMessageNew)
+  socket.on('message:updated', onMessageUpdated)
+  socket.on('conversation:new', onConversationNew)
+  socket.on('conversation:updated', onConversationUpdated)
+  socket.on('conversation:removed', onConversationRemoved)
+  socket.on('conversation:read', onConversationRead)
+  socket.on('typing', onTyping)
+  socket.on('presence', onPresence)
+  socket.on('user:updated', onUserUpdated)
+  socket.connect()
+
+  return () => {
+    socket.off('connect', onConnect)
+    socket.off('message:new', onMessageNew)
+    socket.off('message:updated', onMessageUpdated)
+    socket.off('conversation:new', onConversationNew)
+    socket.off('conversation:updated', onConversationUpdated)
+    socket.off('conversation:removed', onConversationRemoved)
+    socket.off('conversation:read', onConversationRead)
+    socket.off('typing', onTyping)
+    socket.off('presence', onPresence)
+    socket.off('user:updated', onUserUpdated)
+    socket.disconnect()
+    window.clearInterval(expireTimer)
+    window.removeEventListener('focus', onFocus)
+    window.removeEventListener('blur', onBlur)
+  }
+}
