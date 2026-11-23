@@ -45,3 +45,13 @@ To use them, move to Postgres (Neon/Supabase) + object storage + the Socket.IO R
 ## Backups
 Use [Litestream](https://litestream.io) to stream `/data/sillychat.db` to S3-compatible storage. Pin a version and **test a restore**.
 Back up `/data/uploads` separately (e.g. `rclone` cron).
+
+## Free (no monthly cost)
+Run the Docker image on an **Oracle Cloud Always Free** Ampere VM or a **Google Cloud e2-micro** (us-west1/central1/east1)
+using Option D above. Caveats: Oracle may reclaim idle VMs, and GCP's free egress is only 1 GB/month (move uploads to R2/B2 if
+media-heavy). Full comparison and the Firebase alternative: [research/free-hosting-and-firebase.md](research/free-hosting-and-firebase.md).
+
+## AI moderation env
+`OPENROUTER_API_KEY` (or set it in Admin → Settings), optional `MODERATION_MODEL`, `PUBLIC_URL` (sent as HTTP-Referer).
+Outbound HTTPS to `openrouter.ai` must be allowed. The first account you register on a fresh deploy becomes the admin,
+**so register yourself right after deploying**, before sharing the URL.
