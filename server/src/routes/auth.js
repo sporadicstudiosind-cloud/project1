@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security.js';
 import { toMe, serializeConversation } from '../serialize.js';
+import { getSetting } from '../settings.js';
 import { emitToUser } from '../socket.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 
@@ -76,14 +77,20 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
     throw new HttpError(409, 'Username is already taken');
   }
+  const isFirst = db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
+  if (!isFirst && getSetting('registration_open') === false) throw new HttpError(403, 'Registration is currently closed');
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
   let id;
   try {
-    const r = db.prepare(
-      'INSERT INTO users (username, display_name, password_hash, avatar_color, created_at) VALUES (?, ?, ?, ?, ?)',
-    ).run(username, displayName ?? username, passwordHash, avatarColor, now());
-    id = Number(r.lastInsertRowid);
+    id = tx(() => {
+      // First account ever created becomes the admin (decided inside the transaction to avoid races).
+      const first = db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
+      const r = db.prepare(
+        'INSERT INTO users (username, display_name, password_hash, avatar_color, created_at, role) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(username, displayName ?? username, passwordHash, avatarColor, now(), first ? 'admin' : 'user');
+      return Number(r.lastInsertRowid);
+    });
   } catch (e) {
     // Lost a race with another registration of the same username.
     if (/UNIQUE constraint failed/.test(e.message)) throw new HttpError(409, 'Username is already taken');
@@ -101,6 +108,7 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
   // Always run one scrypt verification so unknown usernames are not distinguishable by timing.
   const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
+  if (user.banned_at) return res.status(403).json({ error: 'This account has been banned', reason: user.ban_reason ?? '' });
   setSession(res, user.id);
   res.json({ user: toMe(user) });
 });

@@ -14,6 +14,7 @@ export function requireAuth(req, _res, next) {
   if (!payload) return next(new HttpError(401, 'Not authenticated'));
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
   if (!tokenMatchesUser(payload, user)) return next(new HttpError(401, 'Not authenticated'));
+  if (user.banned_at) return next(new HttpError(403, 'This account has been banned'));
   req.user = user;
   next();
 }
@@ -33,4 +34,19 @@ export function requireMember(convId, userId) {
   const m = db.prepare('SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, userId);
   if (!m) throw new HttpError(403, 'Not a member of this conversation');
   return { conv, member: m };
+}
+
+export function requireAdmin(req, _res, next) {
+  if (req.user?.role !== 'admin') return next(new HttpError(403, 'Admin only'));
+  next();
+}
+/** Throws 403 if the user is currently suspended from posting. */
+export function assertCanPost(user) {
+  if (user?.suspended_until && user.suspended_until > Date.now()) {
+    throw new HttpError(403, `Your account is suspended until ${new Date(user.suspended_until).toISOString()}`);
+  }
+}
+/** True if either user has blocked the other. */
+export function isBlockedBetween(a, b) {
+  return !!db.prepare('SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)').get(a, b, b, a);
 }

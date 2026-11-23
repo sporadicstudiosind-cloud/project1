@@ -67,6 +67,7 @@ export function attachSocket(io) {
     const userId = socket.data.userId;
     try {
       socket.join('user:' + userId);
+      if (db.prepare('SELECT role FROM users WHERE id = ?').get(userId)?.role === 'admin') socket.join('admins');
       for (const cid of conversationIdsFor(userId)) socket.join('conv:' + cid);
 
       const prev = connections.get(userId) || 0;

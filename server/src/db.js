@@ -76,7 +76,97 @@ END;
 
 // Lightweight migrations for columns added after first release.
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
-if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+const addCol = (table, cols, name, ddl) => { if (!cols.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`); };
+addCol('users', userCols, 'token_version', 'token_version INTEGER NOT NULL DEFAULT 0');
+// v2: admin + moderation
+addCol('users', userCols, 'role', "role TEXT NOT NULL DEFAULT 'user'");          // 'user' | 'admin'
+addCol('users', userCols, 'banned_at', 'banned_at INTEGER');                     // permanent ban
+addCol('users', userCols, 'ban_reason', 'ban_reason TEXT');
+addCol('users', userCols, 'suspended_until', 'suspended_until INTEGER');         // temporary: cannot send messages
+addCol('users', userCols, 'strikes', 'strikes INTEGER NOT NULL DEFAULT 0');      // cached count of non-dismissed flags
+const msgCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+addCol('messages', msgCols, 'moderation_status', 'moderation_status TEXT');       // null|'pending'|'clean'|'flagged'|'error'|'skipped'
+addCol('messages', msgCols, 'hidden_at', 'hidden_at INTEGER');                    // hidden by moderation/admin
+addCol('messages', msgCols, 'kind', "kind TEXT NOT NULL DEFAULT 'user'");        // 'user' | 'system'
+const memCols = db.prepare('PRAGMA table_info(conversation_members)').all().map((c) => c.name);
+addCol('conversation_members', memCols, 'last_delivered_message_id', 'last_delivered_message_id INTEGER NOT NULL DEFAULT 0');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS moderation_flags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+  message_body TEXT NOT NULL DEFAULT '',            -- snapshot at flag time (survives edits/deletes)
+  categories TEXT NOT NULL DEFAULT '[]',            -- JSON array of strings
+  severity TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('low','medium','high')),
+  reason TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'ai' CHECK (source IN ('ai','report','admin')),
+  reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  model TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','upheld','dismissed')),
+  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_flags_status ON moderation_flags(status, id);
+CREATE INDEX IF NOT EXISTS idx_flags_user ON moderation_flags(user_id);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  target_type TEXT, target_id INTEGER,
+  details TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+`);
+// v2 features
+addCol('users', db.prepare('PRAGMA table_info(users)').all().map((c) => c.name), 'read_receipts', 'read_receipts INTEGER NOT NULL DEFAULT 1');
+const memCols2 = db.prepare('PRAGMA table_info(conversation_members)').all().map((c) => c.name);
+addCol('conversation_members', memCols2, 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');     // chat pinned in my sidebar
+addCol('conversation_members', memCols2, 'archived', 'archived INTEGER NOT NULL DEFAULT 0'); // chat archived for me
+const msgCols2 = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+addCol('messages', msgCols2, 'forwarded_from_id', 'forwarded_from_id INTEGER');               // original message id
+addCol('messages', msgCols2, 'pinned_at', 'pinned_at INTEGER');
+addCol('messages', msgCols2, 'pinned_by', 'pinned_by INTEGER');
+db.exec(`
+CREATE TABLE IF NOT EXISTS message_mentions (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (message_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS polls (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  question TEXT NOT NULL,
+  multiple INTEGER NOT NULL DEFAULT 0,
+  anonymous INTEGER NOT NULL DEFAULT 0,
+  closed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS poll_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL REFERENCES polls(message_id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  position INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS poll_votes (
+  option_id INTEGER NOT NULL REFERENCES poll_options(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (option_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+`);
+
+// Guarantee an admin: the first account ever created (lowest id) is admin if none exists.
+if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
+  db.exec("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users)");
+}
 
 export const now = () => Date.now();
 

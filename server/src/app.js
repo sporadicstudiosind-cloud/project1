@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './middleware.js';
+import { getSetting } from './settings.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
 import conversationsRouter from './routes/conversations.js';
@@ -24,6 +25,11 @@ export function createApp({ io } = {}) {
   app.use(cookieParser());
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.get('/api/meta', (_req, res) => res.json({
+    announcement: getSetting('announcement') || '',
+    registrationOpen: getSetting('registration_open') !== false,
+    moderationEnabled: !!getSetting('moderation_enabled') && !!getSetting('openrouter_api_key'),
+  }));
   app.use('/api/auth', authRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/conversations/:id/messages', messagesRouter);

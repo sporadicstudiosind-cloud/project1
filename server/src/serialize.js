@@ -7,12 +7,41 @@ export function toPublicUser(u) {
     id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
+    role: u.role ?? 'user',
   };
 }
-export const toMe = (u) => ({ ...toPublicUser(u), status: u.status, createdAt: u.created_at });
+export const toMe = (u) => ({
+  ...toPublicUser(u), status: u.status, createdAt: u.created_at,
+  suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
+  strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0,
+});
+export const isAdmin = (viewer) => viewer?.role === 'admin';
 const userById = db.prepare('SELECT * FROM users WHERE id = ?');
 
-export function serializeMessageRow(m) {
+function serializePoll(messageId, viewerId) {
+  const p = db.prepare('SELECT * FROM polls WHERE message_id = ?').get(messageId);
+  if (!p) return null;
+  const options = db.prepare('SELECT * FROM poll_options WHERE message_id = ? ORDER BY position').all(messageId);
+  const votes = db.prepare(`SELECT v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id
+    WHERE o.message_id = ?`).all(messageId);
+  const voters = new Set(votes.map((v) => v.user_id));
+  return {
+    question: p.question, multiple: !!p.multiple, anonymous: !!p.anonymous, closed: p.closed_at != null, totalVoters: voters.size,
+    options: options.map((o) => {
+      const ids = votes.filter((v) => v.option_id === o.id).map((v) => v.user_id);
+      return { id: o.id, text: o.text, votes: ids.length, voterIds: p.anonymous ? [] : ids, mine: ids.includes(viewerId) };
+    }),
+  };
+}
+
+/**
+ * Serialize a message for a viewer ({id, role} or null = generic room broadcast, treated as non-admin).
+ * Hidden (moderated) messages are blanked for non-admins.
+ */
+export function serializeMessageRow(m, viewer = null) {
+  const hidden = m.hidden_at != null;
+  const admin = isAdmin(viewer);
+  const blank = m.deleted_at != null || (hidden && !admin);
   const deleted = m.deleted_at != null;
   let replyTo = null;
   if (m.reply_to_id) {
@@ -24,29 +53,49 @@ export function serializeMessageRow(m) {
   for (const r of rx) { if (!map.has(r.emoji)) map.set(r.emoji, []); map.get(r.emoji).push(r.user_id); }
   return {
     id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userById.get(m.user_id)),
-    body: deleted ? '' : m.body, replyTo,
-    attachment: !deleted && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
+    body: blank ? '' : m.body, replyTo,
+    attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
     createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
     reactions: [...map].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
+    kind: m.kind ?? 'user',
+    moderation: {
+      status: m.moderation_status ?? null, hidden,
+      ...(admin ? { flagId: db.prepare('SELECT id FROM moderation_flags WHERE message_id = ? ORDER BY id DESC LIMIT 1').get(m.id)?.id ?? null } : {}),
+    },
+    mentions: db.prepare('SELECT user_id FROM message_mentions WHERE message_id = ?').all(m.id).map((r) => r.user_id),
+    poll: blank ? null : serializePoll(m.id, viewer?.id ?? 0),
+    pinned: m.pinned_at != null ? { at: m.pinned_at, by: m.pinned_by } : null,
+    forwarded: m.forwarded_from_id != null,
   };
 }
-export function serializeMessage(id) {
+export function serializeMessage(id, viewer = null) {
   const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
-  return m ? serializeMessageRow(m) : null;
+  return m ? serializeMessageRow(m, viewer) : null;
 }
 export function serializeConversation(convId, viewerId) {
   const c = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!c) return null;
-  const members = db.prepare(`SELECT u.*, cm.role, cm.last_read_message_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+  const members = db.prepare(`SELECT u.*, u.role AS user_role, cm.role, cm.last_read_message_id, cm.last_delivered_message_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
     WHERE cm.conversation_id = ? ORDER BY cm.joined_at`).all(convId);
   const me = members.find((m) => m.id === viewerId);
   const last = db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1').get(convId);
   const unread = me ? db.prepare('SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL')
     .get(convId, me.last_read_message_id, viewerId).n : 0;
-  const muted = db.prepare('SELECT muted FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, viewerId)?.muted;
+  const mine = db.prepare('SELECT muted, pinned, archived FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, viewerId);
+  const muted = mine?.muted;
+  const viewer = db.prepare('SELECT id, role, read_receipts FROM users WHERE id = ?').get(viewerId);
+  // WhatsApp semantics: if I disabled read receipts I can't see others'; others who disabled theirs report 0.
+  const showReads = viewer?.read_receipts !== 0;
   return {
     id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
-    members: members.map((m) => ({ ...toPublicUser(m), role: m.role, lastReadMessageId: m.last_read_message_id })),
-    lastMessage: last ? serializeMessageRow(last) : null, unreadCount: unread, muted: !!muted, myRole: me?.role ?? null,
+    members: members.map((m) => ({
+      ...toPublicUser(m), role: m.role, userRole: m.user_role,
+      lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
+      lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
+    })),
+    lastMessage: last ? serializeMessageRow(last, viewer) : null, unreadCount: unread, muted: !!muted, myRole: me?.role ?? null,
+    pinned: !!mine?.pinned, archived: !!mine?.archived,
+    pinnedMessages: db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC LIMIT 3')
+      .all(convId).map((pm) => serializeMessageRow(pm, viewer)),
   };
 }
