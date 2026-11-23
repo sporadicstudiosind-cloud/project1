@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { COOKIE_NAME, parseCookie, verifyToken } from './security.js';
+import { COOKIE_NAME, parseCookie, verifyToken, tokenMatchesUser } from './security.js';
 
 // userId -> number of live sockets for that user.
 const connections = new Map();
@@ -52,8 +52,8 @@ export function attachSocket(io) {
       for (const token of tokenFromSocket(socket)) {
         const claims = verifyToken(token);
         if (!claims) continue;
-        const row = db.prepare('SELECT id FROM users WHERE id = ?').get(claims.sub);
-        if (row) { userId = row.id; break; }
+        const row = db.prepare('SELECT id, token_version FROM users WHERE id = ?').get(claims.sub);
+        if (tokenMatchesUser(claims, row)) { userId = row.id; break; }
       }
       if (userId == null) return next(new Error('unauthorized'));
       socket.data.userId = userId;
@@ -119,6 +119,8 @@ export function attachSocket(io) {
         connections.delete(userId);
         const lastSeen = Date.now();
         db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(lastSeen, userId);
+        const me = db.prepare('SELECT status FROM users WHERE id = ?').get(userId);
+        if (me?.status === 'invisible') return; // invisible users never leak presence
         for (const r of relatedUsers(userId)) {
           emitToUser(io, r.id, 'presence', { userId, online: false, lastSeen });
         }

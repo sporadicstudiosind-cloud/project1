@@ -102,7 +102,9 @@ test.describe('chat', () => {
     await sendMessage(p.alice, original);
     await expect(p.bob.getByTestId('message-body').filter({ hasText: original })).toBeVisible();
 
-    const aliceItem = messageItem(p.alice, original);
+    // Locate by id: while editing, the row's body text is replaced by the textarea.
+    const messageId = await messageItem(p.alice, original).getAttribute('data-message-id');
+    const aliceItem = p.alice.locator(`[data-testid="message-item"][data-message-id="${messageId}"]`);
     await aliceItem.hover();
     await aliceItem.getByTestId('message-edit').click();
     const editInput = aliceItem.getByTestId('edit-input');
@@ -179,6 +181,8 @@ test.describe('settings', () => {
       await page.getByTestId('settings-button').click();
       await page.getByTestId('settings-displayname').fill(newName);
       await page.getByTestId('settings-save').click();
+      await expect(page.getByText('Profile saved')).toBeVisible();
+      await page.getByRole('button', { name: 'Close' }).click();
 
       await expect(page.getByText(newName).first()).toBeVisible();
 

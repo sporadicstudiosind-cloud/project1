@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { COOKIE_NAME, verifyToken } from './security.js';
+import { COOKIE_NAME, verifyToken, tokenMatchesUser } from './security.js';
 
 export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 export const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -13,7 +13,7 @@ export function requireAuth(req, _res, next) {
   const payload = verifyToken(tokenFromReq(req) || '');
   if (!payload) return next(new HttpError(401, 'Not authenticated'));
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
-  if (!user) return next(new HttpError(401, 'Not authenticated'));
+  if (!tokenMatchesUser(payload, user)) return next(new HttpError(401, 'Not authenticated'));
   req.user = user;
   next();
 }

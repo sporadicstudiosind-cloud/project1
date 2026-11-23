@@ -74,6 +74,10 @@ CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF body ON messages BEGIN
 END;
 `);
 
+// Lightweight migrations for columns added after first release.
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+
 export const now = () => Date.now();
 
 let depth = 0;

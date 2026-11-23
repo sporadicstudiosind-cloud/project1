@@ -34,13 +34,14 @@ const deleteAccountSchema = z.object({
 
 // Lazily computed hash used to keep unknown-user logins on the same scrypt path as real ones.
 let dummyHash = null;
-function getDummyHash() {
-  dummyHash ??= hashPassword(crypto.randomBytes(16).toString('hex'));
+async function getDummyHash() {
+  dummyHash ??= await hashPassword(crypto.randomBytes(16).toString('hex'));
   return dummyHash;
 }
 
 function setSession(res, userId) {
-  res.cookie(COOKIE_NAME, signToken(userId), cookieOptions);
+  const tv = db.prepare('SELECT token_version FROM users WHERE id = ?').get(userId)?.token_version ?? 0;
+  res.cookie(COOKIE_NAME, signToken(userId, tv), cookieOptions);
 }
 function clearSession(res) {
   res.clearCookie(COOKIE_NAME, {
@@ -50,6 +51,15 @@ function clearSession(res) {
     path: cookieOptions.path,
   });
 }
+
+const sensitiveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Too many attempts, please try again later' },
+});
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -61,12 +71,12 @@ const loginLimiter = rateLimit({
 });
 
 // POST /api/auth/register
-router.post('/register', validate(registerSchema), (req, res) => {
+router.post('/register', sensitiveLimiter, validate(registerSchema), async (req, res) => {
   const { username, password, displayName } = req.body;
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
     throw new HttpError(409, 'Username is already taken');
   }
-  const passwordHash = hashPassword(password);
+  const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
   let id;
   try {
@@ -85,11 +95,11 @@ router.post('/register', validate(registerSchema), (req, res) => {
 });
 
 // POST /api/auth/login
-router.post('/login', loginLimiter, validate(loginSchema), (req, res) => {
+router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
   const { username, password } = req.body;
   const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
   // Always run one scrypt verification so unknown usernames are not distinguishable by timing.
-  const ok = verifyPassword(password, user ? user.password_hash : getDummyHash());
+  const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
   setSession(res, user.id);
   res.json({ user: toMe(user) });
@@ -107,18 +117,22 @@ router.get('/me', requireAuth, (req, res) => {
 });
 
 // POST /api/auth/change-password
-router.post('/change-password', requireAuth, validate(changePasswordSchema), (req, res) => {
+router.post('/change-password', requireAuth, sensitiveLimiter, validate(changePasswordSchema), async (req, res) => {
   const { currentPassword, newPassword } = req.body;
-  if (!verifyPassword(currentPassword, req.user.password_hash)) {
+  if (!(await verifyPassword(currentPassword, req.user.password_hash))) {
     throw new HttpError(401, 'Current password is incorrect');
   }
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
+  db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?')
+    .run(await hashPassword(newPassword), req.user.id);
+  // Revoke every other session (their tokens carry the old version) but keep this one signed in.
+  setSession(res, req.user.id);
+  req.app.get('io')?.in('user:' + req.user.id).disconnectSockets(true);
   res.status(204).end();
 });
 
 // DELETE /api/auth/account
-router.delete('/account', requireAuth, validate(deleteAccountSchema), (req, res) => {
-  if (!verifyPassword(req.body.password, req.user.password_hash)) {
+router.delete('/account', requireAuth, sensitiveLimiter, validate(deleteAccountSchema), async (req, res) => {
+  if (!(await verifyPassword(req.body.password, req.user.password_hash))) {
     throw new HttpError(401, 'Password is incorrect');
   }
   const uid = req.user.id;

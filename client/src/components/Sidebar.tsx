@@ -7,6 +7,8 @@ import type { Conversation, Dialog, Me } from '../types'
 import { Avatar, PresenceDot } from './Avatar'
 import { Icon, IconButton } from './Icon'
 
+const STATUS_LABEL: Record<string, string> = { online: 'Online', away: 'Away', dnd: 'Do not disturb', invisible: 'Invisible' }
+
 interface SidebarProps {
   me: Me
   onDialog: (dialog: Dialog) => void
@@ -64,6 +66,16 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           </div>
         )}
       </div>
+      <button type="button" className="me-card" data-testid="me-card" onClick={() => onDialog({ kind: 'settings' })} title="Profile & settings">
+        <span className="me-avatar">
+          <Avatar name={me.displayName} color={me.avatarColor} url={me.avatarUrl} size={34} />
+          <PresenceDot user={{ online: me.status !== 'invisible', status: me.status, lastSeen: null }} />
+        </span>
+        <span className="me-text">
+          <span className="me-name" data-testid="me-displayname">{me.displayName}</span>
+          <span className="me-status">@{me.username} · {STATUS_LABEL[me.status] ?? me.status}</span>
+        </span>
+      </button>
     </aside>
   )
 }

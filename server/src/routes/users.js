@@ -19,7 +19,7 @@ const patchMeSchema = z.object({
   bio: z.string().max(280).optional(),
   avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb color').optional(),
   avatarUrl: z.string().max(2048)
-    .regex(/^(https?:\/\/|\/(?!\/))/, 'must be an http(s) or root-relative URL')
+    .regex(/^(https?:\/\/|\/(?![\/\\]))/, 'must be an http(s) or root-relative URL')
     .nullable()
     .optional(),
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),

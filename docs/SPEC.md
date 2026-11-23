@@ -85,7 +85,7 @@ Serializers live in `server/src/serialize.js` (core): `toPublicUser(row)`, `load
 - `PATCH /conversations/:id/mute` {muted:boolean} → 204.
 ### Messages (worker B) — base `/api/conversations/:id/messages`
 - `GET ?before=<msgId>&limit=<1-100, default 50>` → `{messages: Message[] (ascending by id), hasMore}`.
-- `POST` {body 0-4000, replyToId?, attachment?{url,name,type}} (body or attachment required, body trimmed) → 201 `{message}`; updates conversation.updated_at, sets sender's last_read; emit `message:new` Message to `conv:<id>`.
+- `POST` {body 0-4000, replyToId?, attachment?{url,name,type}} (body or attachment required, body trimmed; attachment.url must be a `/uploads/<32 hex>[.ext]` path returned by POST /uploads) → 201 `{message}`; updates conversation.updated_at, sets sender's last_read; emit `message:new` Message to `conv:<id>`.
 - `PATCH /:messageId` {body} author only, not deleted → `{message}`; emit `message:updated`.
 - `DELETE /:messageId` author (or group owner/admin) → 204; soft delete; emit `message:updated`.
 - `POST /:messageId/reactions` {emoji ≤16 chars} toggles → `{message}`; emit `message:updated`.
@@ -116,7 +116,7 @@ Every interactive element needed by e2e has a `data-testid` (see e2e list below)
 `conversation-item` (each sidebar row, with `data-conversation-id`), `unread-badge`, `message-input`, `message-send`,
 `message-item` (each, with `data-message-id`), `message-body`, `message-edit` , `message-delete`, `message-react`, `message-reply`,
 `edit-input` (Enter saves), `reaction-chip`, `typing-indicator`, `settings-button`, `settings-displayname`, `settings-save`,
-`logout-button`, `search-button`, `search-input`, `search-result`, `chat-header`, `presence-dot`.
+`reaction-option`, `me-card`, `logout-button`, `search-button`, `search-input`, `search-result`, `chat-header`, `presence-dot`.
 
 ## Env
 `PORT` (3001), `JWT_SECRET` (required in production; dev fallback), `DB_PATH` (default `server/data/sillychat.db`; `:memory:` in tests),

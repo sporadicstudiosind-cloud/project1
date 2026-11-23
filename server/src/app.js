@@ -29,7 +29,18 @@ export function createApp({ io } = {}) {
   app.use('/api/conversations/:id/messages', messagesRouter);
   app.use('/api/conversations', conversationsRouter);
   app.use('/api/uploads', uploadsRouter);
-  app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
+  // User uploads are untrusted: sandbox them (no script, no same-origin access) and force download for
+  // anything that isn't inert media, so a mislabelled file can never run as a page on our origin.
+  const INLINE_OK = /\.(png|jpe?g|gif|webp|avif|bmp|ico|mp4|webm|mov|mp3|wav|ogg|m4a|txt|pdf)$/i;
+  app.use('/uploads', express.static(UPLOAD_DIR, {
+    maxAge: '7d',
+    setHeaders: (res, filePath) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      if (!INLINE_OK.test(filePath)) res.setHeader('Content-Disposition', 'attachment');
+    },
+  }));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 
   const dist = path.join(here, '..', '..', 'client', 'dist');

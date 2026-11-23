@@ -13,7 +13,7 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // Extensions the browser would render as active content when served from this origin.
 // Such files are stored without an extension so they are served as application/octet-stream.
-const ACTIVE_EXTENSIONS = new Set(['html', 'htm', 'xhtml', 'shtml', 'svg', 'svgz', 'xml', 'js', 'mjs', 'php']);
+const ACTIVE_EXTENSIONS = new Set(['html', 'htm', 'xhtml', 'xht', 'mht', 'mhtml', 'shtml', 'svg', 'svgz', 'xml', 'js', 'mjs', 'php']);
 
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,

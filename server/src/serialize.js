@@ -6,7 +6,7 @@ export function toPublicUser(u) {
   return {
     id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
-    lastSeen: u.last_seen ?? null, online: u.status !== 'invisible' && isOnline(u.id),
+    lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
   };
 }
 export const toMe = (u) => ({ ...toPublicUser(u), status: u.status, createdAt: u.created_at });

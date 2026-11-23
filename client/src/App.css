@@ -1198,3 +1198,13 @@ select.input {
     right: 0;
   }
 }
+
+/* Current-user card (sidebar footer) */
+.me-card { display: flex; align-items: center; gap: 10px; margin: 8px; padding: 8px 10px; border: 0; border-radius: 12px;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-top: 1px solid var(--border, transparent); }
+.me-card:hover { background: var(--surface-active); }
+.me-avatar { position: relative; display: inline-flex; flex-shrink: 0; }
+.me-avatar .presence-dot { position: absolute; right: -1px; bottom: -1px; }
+.me-text { display: flex; flex-direction: column; min-width: 0; }
+.me-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-status { font-size: 12px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
