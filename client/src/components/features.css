@@ -516,3 +516,12 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* On my own accent-coloured bubbles, invert accent-tinted elements so they stay readable. */
+.message.mine .bubble .mention { color: #fff; background: rgba(255, 255, 255, 0.22); }
+.message.mine .bubble .mention.mention-me { color: var(--accent); background: #fff; }
+.message.mine .bubble .poll-total,
+.message.mine .bubble .poll-closed,
+.message.mine .bubble .poll-meta { color: rgba(255, 255, 255, 0.85); }
+.message.mine .bubble [data-testid="poll-close"] { color: #fff; background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.4); }
+.message.mine .bubble .hidden-tag { background: #fff; color: #b91c1c; }

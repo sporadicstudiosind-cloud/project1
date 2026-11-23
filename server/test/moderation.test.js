@@ -147,8 +147,9 @@ describe('async moderation', () => {
     expect(forOther.body).toBe('');
     expect(forOther.moderation.hidden).toBe(true);
 
+    // The author still sees their own text (flagged as hidden) so they know what was moderated.
     const forSender = await listed(a, base, id);
-    expect(forSender.body).toBe('');
+    expect(forSender.body).toBe('KILLWORD you');
     expect(forSender.moderation.hidden).toBe(true);
 
     // Admins see the real body and the flag id (viewer-aware serializer).
@@ -299,7 +300,7 @@ describe('block mode', () => {
       const res = await send(a, base, 'KILLWORD blocked');
       expect(res.status).toBe(201);
       const id = res.body.message.id;
-      expect(res.body.message.body).toBe('');
+      expect(res.body.message.body).toBe('KILLWORD blocked');
       expect(res.body.message.moderation).toMatchObject({ status: 'flagged', hidden: true });
       expect(statusOf(id)).toBe('flagged');
       expect(flagsFor(id)).toHaveLength(1);

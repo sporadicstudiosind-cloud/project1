@@ -2,6 +2,9 @@ import { expect, type Page } from '@playwright/test';
 
 export const BASE_URL = 'http://localhost:3101';
 export const PASSWORD = 'password123';
+/** Registered by e2e/global-setup.ts (first account = admin). */
+export const ADMIN_USERNAME = 'admin';
+export const ADMIN_PASSWORD = 'adminpass123';
 
 /** Short unique suffix (alphanumeric only) so names never collide between tests or runs. */
 export function uniq(): string {

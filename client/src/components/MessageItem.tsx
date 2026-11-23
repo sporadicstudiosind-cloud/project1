@@ -68,7 +68,7 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
   const canChange = mine && !msg.deleted
   const isAdmin = me.role === 'admin'
   // Hidden messages: admins see the body with a tag, everyone else sees a notice (the server blanks the body).
-  const hiddenForMe = !!msg.moderation?.hidden && !isAdmin
+  const hiddenForMe = !!msg.moderation?.hidden && !isAdmin && !mine
 
   return (
     <div
@@ -128,7 +128,7 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
               <>
                 {msg.moderation?.hidden && (
                   <span className="hidden-tag" data-testid="hidden-tag">
-                    Hidden
+                    {isAdmin ? 'Hidden' : 'Hidden from others by moderation'}
                   </span>
                 )}
                 {msg.body && !msg.poll && (

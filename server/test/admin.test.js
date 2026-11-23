@@ -304,10 +304,15 @@ describe('conversations and messages', () => {
     expect(hide.status).toBe(200);
     expect(hide.body.message.moderation.hidden).toBe(true);
 
+    // Carol (another member) sees it blanked; Bob (the author) still sees his own text, marked hidden.
+    const asCarol = await carol.agent.get(`/api/conversations/${convBC.id}/messages`);
+    const hiddenForCarol = asCarol.body.messages.find((m) => m.id === msgHidden);
+    expect(hiddenForCarol.body).toBe('');
+    expect(hiddenForCarol.moderation.hidden).toBe(true);
     const asBob = await bob.agent.get(`/api/conversations/${convBC.id}/messages`);
-    const hiddenForBob = asBob.body.messages.find((m) => m.id === msgHidden);
-    expect(hiddenForBob.body).toBe('');
-    expect(hiddenForBob.moderation.hidden).toBe(true);
+    const forAuthor = asBob.body.messages.find((m) => m.id === msgHidden);
+    expect(forAuthor.body).toBe('visible?');
+    expect(forAuthor.moderation.hidden).toBe(true);
 
     const asAdmin = await admin.agent.get(`/api/admin/conversations/${convBC.id}/messages`);
     expect(asAdmin.body.messages.find((m) => m.id === msgHidden).body).toBe('visible?');

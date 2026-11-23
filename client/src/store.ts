@@ -172,8 +172,15 @@ export function reducer(state: State, action: Action): State {
     }
 
     case 'messageArrived': {
-      const m = action.message
+      let m = action.message
       const cid = m.conversationId
+      // The same message can arrive twice (socket message:new and the POST response), possibly after a newer
+      // message:updated (e.g. hidden by moderation). Keep the existing state, but fill in a body the room
+      // broadcast blanked (authors get their own text in the POST response).
+      const existing = state.messages[cid]?.items.find((x) => x.id === m.id)
+      if (existing) {
+        m = !existing.body && m.body && !existing.deleted ? { ...existing, body: m.body, attachment: m.attachment } : existing
+      }
       let next = state
       const c = state.conversations[cid]
       if (c) {
@@ -202,8 +209,13 @@ export function reducer(state: State, action: Action): State {
     }
 
     case 'messageUpdated': {
-      const m = action.message
+      let m = action.message
       const cid = m.conversationId
+      // Room broadcasts blank hidden messages; the author keeps their own text (shown with a "hidden" label).
+      if (m.moderation?.hidden && !m.deleted && state.me && m.userId === state.me.id && !m.body) {
+        const prev = state.messages[cid]?.items.find((x) => x.id === m.id)
+        if (prev?.body || prev?.attachment) m = { ...m, body: prev.body, attachment: prev.attachment, poll: m.poll ?? prev.poll }
+      }
       let next = state
       const bucket = state.messages[cid]
       if (bucket) {
@@ -211,7 +223,7 @@ export function reducer(state: State, action: Action): State {
           ...next,
           messages: {
             ...next.messages,
-            [cid]: { ...bucket, items: bucket.items.map((x) => (x.id === m.id ? m : x)) },
+            [cid]: { ...bucket, items: bucket.items.map((x) => (x.id === m.id ? (m as Message) : x)) },
           },
         }
       }

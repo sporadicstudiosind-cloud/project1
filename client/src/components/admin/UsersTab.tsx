@@ -72,7 +72,7 @@ export function UsersTab({ meId }: { meId: number }) {
             <tr>
               <th>User</th>
               <th>Role</th>
-              <th>Strikes</th>
+              <th className="num">Strikes</th>
               <th>Status</th>
               <th className="num">Messages</th>
               <th>Created</th>

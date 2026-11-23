@@ -41,7 +41,7 @@ function serializePoll(messageId, viewerId) {
 export function serializeMessageRow(m, viewer = null) {
   const hidden = m.hidden_at != null;
   const admin = isAdmin(viewer);
-  const blank = m.deleted_at != null || (hidden && !admin);
+  const blank = m.deleted_at != null || (hidden && !admin && viewer?.id !== m.user_id);
   const deleted = m.deleted_at != null;
   let replyTo = null;
   if (m.reply_to_id) {
