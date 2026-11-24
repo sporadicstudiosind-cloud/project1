@@ -5,6 +5,8 @@ import type { AppEnv, UserRow } from './env';
 import { first } from './db';
 import { COOKIE_NAME, verifyToken } from './security';
 import { onlineSet } from './hub';
+import { isStaff } from './permissions';
+import { permissionsFor } from './settings';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string, public extra?: Record<string, unknown>) { super(message); }
@@ -26,8 +28,22 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set('user', user);
   await next();
 };
-export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.get('user')?.role !== 'admin') throw new HttpError(403, 'Admin only');
+/** Staff gate for /api/admin: any owner, admin or mod. Loads the caller's effective permissions once per request. */
+export const requireStaff: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const user = c.get('user');
+  if (!isStaff(user?.role)) throw new HttpError(403, 'Admin only');
+  c.set('perms', await permissionsFor(c.env, user.role));
+  await next();
+};
+/** Throws the 403 `{error, permission}` unless the caller holds `perm`. Use inside a handler for per-field checks. */
+export function need(c: Ctx, perm: string) {
+  if (!(c.get('perms') ?? []).includes(perm)) {
+    throw new HttpError(403, 'You do not have permission to do that', { permission: perm });
+  }
+}
+/** Route-level permission gate; put after requireStaff. */
+export const requirePerm = (perm: string): MiddlewareHandler<AppEnv> => async (c, next) => {
+  need(c, perm);
   await next();
 };
 

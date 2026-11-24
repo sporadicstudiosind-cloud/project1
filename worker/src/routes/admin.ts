@@ -2,34 +2,49 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env, UserRow } from '../env';
 import { all, batch, first, now, run, stmt } from '../db';
-import { body, query, idParam, HttpError, later, requireAdmin, requireAuth, online, type Ctx } from '../http';
+import { body, query, idParam, HttpError, later, need, requirePerm, requireAuth, requireStaff, online, type Ctx } from '../http';
 import { hub, disconnectUser, emitToConversation, emitToUser, emitToUsers, conversationMemberIds } from '../hub';
-import { hashPassword } from '../security';
+import { hashPassword, verifyPassword } from '../security';
 import {
   recomputeStrikes, serializeFlags, moderationStatus, testConnection, moderationStats, emitMessages, strikesStmt,
 } from '../moderation';
 import { toPublicUser, toMe, serializeMessages, serializeMessageRow, perMemberConversations } from '../serialize';
 import {
-  getSetting, getAllSettings, getPublicSettings, audit, announcementWindowOpen, type BlocklistEntry,
+  getSetting, getAllSettings, getPublicSettings, audit, announcementWindowOpen, permissionsFor, rolePermissionsOf,
+  type BlocklistEntry, type Settings,
 } from '../settings';
 import { matchBlocklist, isSafeRegex } from '../blocklist';
+import {
+  ALL_KEYS, OWNER_ONLY, ROLES, canActOn, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
+} from '../permissions';
+import { usernameSchema } from '../validation';
 
-// Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts; every route requires an authenticated admin.
-// Differences from Node: D1 has no interactive transactions, so each `tx(() => ...)` becomes one D1 `batch` (atomic),
-// with reads done first. Bulk operations use one statement over a json_each() list, never one statement per row.
-// Presence comes from the hub snapshot. Realtime fan-out runs after the response (later()).
+// Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
+// user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
+// several fields check each one with need(). D1 has no interactive transactions, so each write group is one atomic
+// `batch`. Bulk operations use one statement over a json_each() list, never one statement per row. Presence comes
+// from the hub snapshot. Realtime fan-out runs after the response (later()).
 
 const r = new Hono<AppEnv>();
-r.use('*', requireAuth, requireAdmin);
+r.use('*', requireAuth, requireStaff);
 
 const PAGE_SIZE = 50;
 const CSV_MAX = 5000;          // CSV exports are capped so one request stays inside the free-plan CPU budget
 const DAY = 86400e3;
-// Throttle for the view_conversation audit: one entry per admin per conversation per hour (in-memory per isolate).
+const HOUR = 3600e3;
+// Throttle for the view_conversation audit: one entry per admin, conversation and reason per hour (per isolate).
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map<string, number>();
 const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key']);
 const PROVIDERS = ['workers_ai', 'openrouter', 'gemini'] as const;
+/** Audit actions that count toward safety_destructive_per_hour and trigger staff:action to the owner. */
+const DESTRUCTIVE = ['user.ban', 'user.suspend', 'user.delete', 'message.delete'] as const;
+/** Settings keys guarded by manage_ai (the rest of the moderation keys use manage_settings). */
+const AI_KEYS = new Set([
+  'moderation_enabled', 'moderation_model', 'moderation_provider', 'moderation_fallback', 'moderation_mode',
+  'moderation_batch_size', 'moderation_batch_wait_seconds', 'openrouter_api_key', 'openrouter_zero_retention',
+  'openrouter_daily_limit', 'gemini_api_key', 'gemini_model', 'gemini_daily_limit', 'workers_ai_model', 'workers_ai_daily_limit',
+]);
 
 // ---------- helpers ----------
 
@@ -40,6 +55,7 @@ const LIKE_ESCAPE = "ESCAPE '\\'";
 const utcDayStart = (t: number) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 const utcDate = (t: number) => new Date(t).toISOString().slice(0, 10);
 const today = () => utcDate(Date.now());
+const iso = (ms: number | null | undefined) => (ms == null ? '' : new Date(ms).toISOString());
 
 function parseJson(text: string, fallback: unknown) {
   try { return JSON.parse(text); } catch { return fallback; }
@@ -59,8 +75,6 @@ const userRow = (db: D1Database, id: number) => first<UserRow>(db, 'SELECT * FRO
 const msgRow = (db: D1Database, id: number) => first<any>(db, 'SELECT * FROM messages WHERE id = ?', id);
 const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
   FROM users u WHERE u.id = ?`, id);
-const countActiveAdmins = async (db: D1Database, exceptId: number) =>
-  Number((await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND banned_at IS NULL AND id != ?", exceptId))?.n ?? 0);
 
 /** AdminUser: the public user plus moderation/account fields. */
 function adminUser(u: any, on: Set<number>) {
@@ -100,6 +114,63 @@ async function broadcastMessage(env: Env, on: Set<number>, conversationId: numbe
   if (row) await emitToConversation(env, conversationId, 'message:updated', await serializeMessageRow(env, row, null, on));
 }
 
+// ---- guardrails ------------------------------------------------------------------------------------------------
+
+/** Hierarchy for a user-targeting action. Self-actions are checked by each route. */
+function actOnOrThrow(actor: UserRow, target: UserRow) {
+  if (!canActOn(actor, target)) throw new HttpError(403, 'You cannot act on this account');
+}
+
+/** safety_require_reason: ban, suspend and delete need a reason of at least 3 characters. */
+function requireReason(s: Settings, reason: string) {
+  if (s.safety_require_reason && reason.trim().length < 3) throw new HttpError(400, 'Please give a reason');
+}
+
+/**
+ * safety_destructive_per_hour: one COUNT over the actor's audit rows of the last hour (each user in a bulk op is one
+ * row). Exceeding the limit with `n` more actions is a 429. The owner is exempt; 0 means unlimited.
+ */
+async function assertWithinLimit(env: Env, s: Settings, actor: UserRow, n: number) {
+  const limit = Number(s.safety_destructive_per_hour) || 0;
+  if (limit <= 0 || n <= 0 || actor.role === 'owner') return;
+  const t = now();
+  const row = await first<{ n: number; oldest: number | null }>(env.DB,
+    `SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM audit_log
+      WHERE admin_id = ? AND created_at > ? AND action IN ('user.ban', 'user.suspend', 'user.delete', 'message.delete')`,
+    actor.id, t - HOUR);
+  if (Number(row?.n ?? 0) + n > limit) {
+    const retryAfter = Math.max(1, Math.ceil(((row?.oldest ?? t) + HOUR - t) / 1000));
+    throw new HttpError(429, `Action limit reached: ${limit} per hour. Try again later or ask the owner to raise it.`, { retryAfter });
+  }
+}
+
+/** safety_notify_owner: after the response, tell the owner about a destructive action by someone else. */
+function notifyOwner(c: Ctx, s: Settings, actor: UserRow, action: string,
+  target: { type: string; id: number | null; label: string }, count?: number) {
+  if (!s.safety_notify_owner || actor.role === 'owner') return;
+  const env = c.env;
+  const at = now();
+  later(c, (async () => {
+    const owner = await first<{ id: number }>(env.DB, "SELECT id FROM users WHERE role = 'owner' LIMIT 1");
+    if (!owner) return;
+    await emitToUser(env, owner.id, 'staff:action', {
+      admin: { id: actor.id, displayName: actor.display_name }, action, target, at,
+      ...(count != null ? { count } : {}),
+    });
+  })());
+}
+
+/** Which permission guards one settings key. PATCH /settings checks every key it receives. */
+function keyPermission(k: string): string {
+  if (k.startsWith('safety_')) return 'manage_safety';
+  if (k === 'role_permissions') return 'manage_permissions';
+  if (AI_KEYS.has(k)) return 'manage_ai';
+  if (k === 'announcement' || k === 'announcement_starts_at' || k === 'announcement_ends_at') return 'broadcast';
+  if (k === 'registration_open' || k === 'registration_mode') return 'manage_invites';
+  if (k === 'blocklist') return 'manage_blocklist';
+  return 'manage_settings';
+}
+
 // CSV: RFC 4180 quoting, plus a leading apostrophe on text that spreadsheets would read as a formula.
 function csvCell(v: unknown) {
   if (v == null) return '';
@@ -121,7 +192,7 @@ const pageField = z.coerce.number().int().min(1).default(1);
 const formatField = z.enum(['json', 'csv']).default('json');
 const usersQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins']).default('all'),
+  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins', 'staff']).default('all'),
   page: pageField,
   format: formatField,
 });
@@ -141,6 +212,8 @@ const messagesQuery = z.object({
   after: optPositiveInt,
   around: optPositiveInt,
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  // Required when safety_transcript_reason is on; recorded in the view_conversation audit entry.
+  reason: z.preprocess(emptyToUndef, z.string().trim().max(200).optional()),
 });
 const auditQuery = z.object({
   page: pageField,
@@ -152,13 +225,17 @@ const auditQuery = z.object({
 });
 
 const patchUserSchema = z.strictObject({
-  role: z.enum(['user', 'admin']).optional(),
+  role: z.enum(['user', 'admin', 'mod']).optional(),
   banned: z.boolean().optional(),
   banReason: z.string().trim().max(500).nullable().optional(),
+  reason: z.string().trim().max(500).optional(), // the reason for a ban or suspension (banReason also works for bans)
   suspendedUntil: z.number().int().positive().nullable().optional(),
   resetStrikes: z.boolean().optional(),
   displayName: z.string().trim().min(1).max(40).optional(),
+  username: usernameSchema.optional(),
+  bio: z.string().max(280).optional(),
 });
+const deleteUserSchema = z.strictObject({ reason: z.string().trim().max(500).optional() });
 const resetPasswordSchema = z.strictObject({ newPassword: z.string().min(8).max(128) });
 const reviewSchema = z.strictObject({ action: z.enum(['uphold', 'dismiss', 'reopen']) });
 const bulkReviewSchema = z.strictObject({
@@ -182,6 +259,10 @@ const inviteSchema = z.strictObject({
 });
 const blocklistTestSchema = z.strictObject({ text: z.string().max(5000) });
 const broadcastSchema = z.strictObject({ text: z.string().trim().min(1).max(500) });
+const transferSchema = z.strictObject({
+  userId: z.number().int().positive(),
+  password: z.string().min(1).max(128),
+});
 
 // Regex entries must compile, be at most 200 characters and avoid nested quantifiers (isSafeRegex, shared with the matcher).
 const blocklistEntry = z.strictObject({
@@ -195,6 +276,18 @@ const blocklistEntry = z.strictObject({
   path: ['pattern'],
 });
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb color').or(z.literal(''));
+
+// role_permissions: admin and mod lists. Owner-only keys are accepted and ignored; unknown keys are a 400.
+const rolePermissionsInput = z.strictObject({
+  admin: z.array(z.string().max(64)).max(60).optional(),
+  mod: z.array(z.string().max(64)).max(60).optional(),
+}).superRefine((v, ctx) => {
+  for (const role of ['admin', 'mod'] as const) {
+    for (const k of v[role] ?? []) {
+      if (!isKnownPermission(k)) ctx.addIssue({ code: 'custom', path: [role], message: `Unknown permission: ${k}` });
+    }
+  }
+});
 
 const settingsSchema = z.strictObject({
   moderation_enabled: z.boolean().optional(),
@@ -227,12 +320,20 @@ const settingsSchema = z.strictObject({
   app_name: z.string().trim().min(1).max(40).optional(),
   accent_color: hexColor.optional(),
   welcome_message: z.string().trim().max(500).optional(),
+  // ---- v4 ----
+  role_permissions: rolePermissionsInput.optional(),       // owner only
+  safety_require_reason: z.boolean().optional(),           // owner only
+  safety_destructive_per_hour: z.number().int().min(0).max(1000).optional(), // owner only
+  safety_owner_only_delete: z.boolean().optional(),        // owner only
+  safety_transcript_reason: z.boolean().optional(),        // owner only
+  safety_notify_owner: z.boolean().optional(),             // owner only
+  allow_username_change: z.boolean().optional(),
 });
 
 // ---------- stats ----------
 
 // GET /stats. "Today" is UTC midnight (Workers have no local timezone).
-r.get('/stats', async (c) => {
+r.get('/stats', requirePerm('view_dashboard'), async (c) => {
   const db = c.env.DB;
   const startOfToday = utcDayStart(Date.now());
   const [s, on] = await Promise.all([
@@ -263,7 +364,7 @@ r.get('/stats', async (c) => {
 });
 
 // GET /stats/activity?days=14 -> one row per UTC day, oldest first. Three GROUP BY queries, no per-day loop.
-r.get('/stats/activity', async (c) => {
+r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
   const db = c.env.DB;
   const { days } = query(c, z.object({ days: daysField(14, 365) }));
   const start = utcDayStart(Date.now()) - (days - 1) * DAY;
@@ -292,12 +393,57 @@ r.get('/stats/activity', async (c) => {
   return c.json({ days: out });
 });
 
+// ---------- roles ----------
+
+// GET /roles -> {roles:[{role, rank, count}], permissions:{admin, mod}, allKeys, ownerOnly}
+r.get('/roles', requirePerm('view_users'), async (c) => {
+  const [counts, s] = await Promise.all([
+    all<{ role: string; n: number }>(c.env.DB, 'SELECT role, COUNT(*) AS n FROM users GROUP BY role'),
+    getAllSettings(c.env),
+  ]);
+  const byRole = new Map(counts.map((x) => [x.role, Number(x.n)]));
+  return c.json({
+    roles: ROLES.map((role) => ({ role, rank: rankOf(role), count: byRole.get(role) ?? 0 })),
+    permissions: { admin: s.role_permissions.admin, mod: s.role_permissions.mod },
+    allKeys: [...ALL_KEYS],
+    ownerOnly: [...OWNER_ONLY],
+  });
+});
+
+// POST /owner/transfer {userId, password} -> {owner, me}. Owner only (transfer_ownership). The caller becomes admin.
+r.post('/owner/transfer', requirePerm('transfer_ownership'), async (c) => {
+  const env = c.env;
+  const db = env.DB;
+  const b = await body(c, transferSchema);
+  const actor = c.get('user');
+  if (!(await verifyPassword(b.password, actor.password_hash))) throw new HttpError(401, 'Password is incorrect');
+  if (b.userId === actor.id) throw new HttpError(400, 'You already own this account');
+  const target = await userRow(db, b.userId);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (target.banned_at != null) throw new HttpError(400, 'A banned account cannot become the owner');
+  await batch(db, [
+    stmt(db, "UPDATE users SET role = 'admin' WHERE id = ? AND role = 'owner'", actor.id),
+    stmt(db, "UPDATE users SET role = 'owner' WHERE id = ?", target.id),
+    auditStmt(env, actor.id, 'owner.transfer', 'user', target.id, { from: actor.id, to: target.id }),
+  ]);
+  const [newOwner, newAdmin, s, on] = await Promise.all([
+    userRow(db, target.id), userRow(db, actor.id), getAllSettings(env), online(c),
+  ]);
+  if (!newOwner || !newAdmin) throw new HttpError(500, 'Internal server error');
+  const ownerMe = toMe(newOwner, on, effectivePermissions(newOwner.role, s.role_permissions));
+  const adminMe = toMe(newAdmin, on, effectivePermissions(newAdmin.role, s.role_permissions));
+  await emitToUser(env, target.id, 'account:updated', ownerMe);
+  await emitToUser(env, actor.id, 'account:updated', adminMe);
+  return c.json({ owner: toPublicUser(newOwner, on), me: adminMe });
+});
+
 // ---------- users ----------
 
 // GET /users?q=&filter=&page=&format=json|csv
-r.get('/users', async (c) => {
+r.get('/users', requirePerm('view_users'), async (c) => {
   const db = c.env.DB;
   const { q, filter, page, format } = query(c, usersQuery);
+  if (format === 'csv') need(c, 'export_data');
   const where: string[] = [];
   const params: unknown[] = [];
   if (q) {
@@ -307,7 +453,8 @@ r.get('/users', async (c) => {
   if (filter === 'banned') where.push('u.banned_at IS NOT NULL');
   if (filter === 'suspended') { where.push('u.suspended_until > ?'); params.push(now()); }
   if (filter === 'flagged') where.push("EXISTS (SELECT 1 FROM moderation_flags f WHERE f.user_id = u.id AND f.status != 'dismissed')");
-  if (filter === 'admins') where.push("u.role = 'admin'");
+  if (filter === 'admins') where.push("u.role IN ('owner', 'admin')");
+  if (filter === 'staff') where.push("u.role IN ('owner', 'admin', 'mod')");
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   if (format === 'csv') {
@@ -333,8 +480,6 @@ r.get('/users', async (c) => {
   return c.json({ users: rows.map((u) => adminUser(u, on)), total: Number(tot?.n ?? 0) });
 });
 
-const iso = (ms: number | null | undefined) => (ms == null ? '' : new Date(ms).toISOString());
-
 // Notes of one user, newest first (shared by GET /users/:id and GET /users/:id/notes).
 const noteOut = (n: any) => ({
   id: n.id,
@@ -349,7 +494,7 @@ const notesOf = (db: D1Database, uid: number) => all<any>(db,
     WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 200`, uid);
 
 // GET /users/:id
-r.get('/users/:id', async (c) => {
+r.get('/users/:id', requirePerm('view_users'), async (c) => {
   const db = c.env.DB;
   const uid = idParam(c, 'id');
   const [row, on] = await Promise.all([userWithCount(db, uid), online(c)]);
@@ -370,88 +515,146 @@ r.get('/users/:id', async (c) => {
   });
 });
 
-// PATCH /users/:id
-// resetStrikes: strikes become 0 and every non-dismissed flag of the user is marked dismissed
-// (reviewedBy = acting admin); messages hidden only by those flags are un-hidden.
+// PATCH /users/:id. Each field is checked against its permission; the hierarchy and self rules apply to the target.
+// resetStrikes: strikes become 0 and every non-dismissed flag of the user is marked dismissed (reviewedBy = acting
+// staff); messages hidden only by those flags are un-hidden. Profile edits write one user.edit audit with the changes.
 r.patch('/users/:id', async (c) => {
-  const b = await body(c, patchUserSchema);
   const env = c.env;
   const db = env.DB;
+  const b = await body(c, patchUserSchema);
   const uid = idParam(c, 'id');
-  const adminId = c.get('user').id;
+  const actor = c.get('user');
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  const self = uid === adminId;
+  const s = await getAllSettings(env);
+  const self = uid === actor.id;
   const roleChange = b.role !== undefined && b.role !== target.role;
   const wasBanned = target.banned_at != null;
   const willBan = b.banned === true && !wasBanned;
   const willUnban = b.banned === false && wasBanned;
+  const suspending = typeof b.suspendedUntil === 'number';
+  const profileFields = (['displayName', 'username', 'bio'] as const).filter((k) => b[k] !== undefined);
+  const banAction = b.banned !== undefined || (b.banReason !== undefined && wasBanned);
+  const reason = (b.reason ?? b.banReason ?? '').trim();
 
   if (self && roleChange) throw new HttpError(400, 'You cannot change your own role');
   if (self && b.banned === true) throw new HttpError(400, 'You cannot ban yourself');
   if (self && b.suspendedUntil) throw new HttpError(400, 'You cannot suspend yourself');
-  // Defensive: the acting admin is always an active admin and self-changes are refused above.
-  const losesActiveAdmin = target.role === 'admin' && !wasBanned && (willBan || (roleChange && b.role !== 'admin'));
-  if (losesActiveAdmin && (await countActiveAdmins(db, uid)) === 0) throw new HttpError(400, 'Cannot remove the last active admin');
+  if (self && profileFields.length && actor.role !== 'owner') throw new HttpError(400, 'Change your own name and handle in Settings');
 
-  // Reads needed to decide the writes happen first; every write then goes in one atomic batch.
+  // Permission per field present in the request.
+  if (b.role !== undefined) need(c, 'manage_roles');
+  if (banAction) need(c, 'ban_users');
+  if (b.suspendedUntil !== undefined) need(c, 'suspend_users');
+  if (b.resetStrikes) need(c, 'review_flags');
+  if (profileFields.length) need(c, 'edit_users');
+
+  if (!self && Object.values(b).some((v) => v !== undefined)) actOnOrThrow(actor, target);
+  if (roleChange && !assignableRoles(actor.role).includes(b.role!)) throw new HttpError(403, 'You cannot assign that role');
+  if (willBan || suspending) requireReason(s, reason);
+  await assertWithinLimit(env, s, actor, (willBan ? 1 : 0) + (suspending ? 1 : 0));
+  if (b.username !== undefined && b.username !== target.username) {
+    if (await first(db, 'SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?', b.username, uid)) {
+      throw new HttpError(409, 'Username is already taken');
+    }
+  }
+
+  // Profile changes, old and new, for the audit (only fields that really change).
+  const changes: Record<string, [string, string]> = {};
+  if (b.displayName !== undefined && b.displayName !== target.display_name) changes.displayName = [target.display_name, b.displayName];
+  if (b.username !== undefined && b.username !== target.username) changes.username = [target.username, b.username];
+  if (b.bio !== undefined && b.bio !== target.bio) changes.bio = [target.bio, b.bio];
+
+  const t = now();
+  const who = { type: 'user', id: uid, label: `${target.display_name} (@${target.username})` };
+  const banText = b.banReason ?? reason;
   const writes: D1PreparedStatement[] = [];
   if (roleChange) {
     writes.push(stmt(db, 'UPDATE users SET role = ? WHERE id = ?', b.role, uid));
-    writes.push(auditStmt(env, adminId, 'user.role', 'user', uid, { from: target.role, to: b.role }));
+    writes.push(auditStmt(env, actor.id, 'user.role', 'user', uid, { from: target.role, to: b.role }));
   }
   if (willBan) {
-    writes.push(stmt(db, 'UPDATE users SET banned_at = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?', now(), b.banReason ?? '', uid));
-    writes.push(auditStmt(env, adminId, 'user.ban', 'user', uid, { reason: b.banReason ?? '' }));
+    writes.push(stmt(db, 'UPDATE users SET banned_at = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?', t, banText, uid));
+    writes.push(auditStmt(env, actor.id, 'user.ban', 'user', uid, { reason: banText }));
   } else if (willUnban) {
     writes.push(stmt(db, 'UPDATE users SET banned_at = NULL, ban_reason = NULL WHERE id = ?', uid));
-    writes.push(auditStmt(env, adminId, 'user.unban', 'user', uid, {}));
+    writes.push(auditStmt(env, actor.id, 'user.unban', 'user', uid, {}));
   } else if (wasBanned && b.banReason !== undefined) {
-    writes.push(stmt(db, 'UPDATE users SET ban_reason = ? WHERE id = ?', b.banReason, uid));
+    writes.push(stmt(db, 'UPDATE users SET ban_reason = ? WHERE id = ?', b.banReason ?? '', uid));
   }
   if (b.suspendedUntil !== undefined) {
     writes.push(stmt(db, 'UPDATE users SET suspended_until = ? WHERE id = ?', b.suspendedUntil, uid));
-    writes.push(auditStmt(env, adminId, b.suspendedUntil ? 'user.suspend' : 'user.unsuspend', 'user', uid, { until: b.suspendedUntil }));
+    writes.push(auditStmt(env, actor.id, b.suspendedUntil ? 'user.suspend' : 'user.unsuspend', 'user', uid,
+      b.suspendedUntil ? { until: b.suspendedUntil, reason } : { until: b.suspendedUntil }));
   }
   if (b.resetStrikes) {
     const open = await all<{ id: number }>(db, "SELECT id FROM moderation_flags WHERE user_id = ? AND status != 'dismissed'", uid);
-    const t = now();
     if (open.length) {
-      writes.push(stmt(db, "UPDATE moderation_flags SET status = 'dismissed', reviewed_by = ?, reviewed_at = ? WHERE user_id = ? AND status != 'dismissed'", adminId, t, uid));
+      writes.push(stmt(db, "UPDATE moderation_flags SET status = 'dismissed', reviewed_by = ?, reviewed_at = ? WHERE user_id = ? AND status != 'dismissed'", actor.id, t, uid));
       // Messages of the flags dismissed just above (identified by this batch's timestamp) un-hide unless still held.
       writes.push(stmt(db, `UPDATE messages SET ${UNHIDE_SET} WHERE id IN (
           SELECT message_id FROM moderation_flags WHERE user_id = ? AND status = 'dismissed' AND reviewed_at = ? AND reviewed_by = ?
-        ) AND ${NO_BLOCKING}`, uid, t, adminId));
+        ) AND ${NO_BLOCKING}`, uid, t, actor.id));
     }
     writes.push(stmt(db, 'UPDATE users SET strikes = 0 WHERE id = ?', uid));
-    writes.push(auditStmt(env, adminId, 'user.reset_strikes', 'user', uid, { dismissed: open.length }));
+    writes.push(auditStmt(env, actor.id, 'user.reset_strikes', 'user', uid, { dismissed: open.length }));
   }
-  if (b.displayName !== undefined) {
-    writes.push(stmt(db, 'UPDATE users SET display_name = ? WHERE id = ?', b.displayName, uid));
-    writes.push(auditStmt(env, adminId, 'user.rename', 'user', uid, { displayName: b.displayName }));
+  const changedKeys = Object.keys(changes) as (keyof typeof changes)[];
+  if (changedKeys.length) {
+    const COL: Record<string, string> = { displayName: 'display_name', username: 'username', bio: 'bio' };
+    writes.push(stmt(db, `UPDATE users SET ${changedKeys.map((k) => `${COL[k]} = ?`).join(', ')} WHERE id = ?`,
+      ...changedKeys.map((k) => b[k]), uid));
+    writes.push(auditStmt(env, actor.id, 'user.edit', 'user', uid, { changes }));
   }
-  if (writes.length) await batch(db, writes);
+  if (writes.length) {
+    try {
+      await batch(db, writes);
+    } catch (e) {
+      if (/UNIQUE constraint failed/.test((e as Error).message)) throw new HttpError(409, 'Username is already taken');
+      throw e;
+    }
+  }
 
   if (willBan) await disconnectUser(env, uid);
   const [updated, on] = await Promise.all([userWithCount(db, uid), online(c)]);
   if (!updated) throw new HttpError(404, 'User not found');
-  await emitToUser(env, uid, 'account:updated', toMe(updated, on));
+  await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions)));
+  if (changedKeys.length) {
+    later(c, (async () => {
+      const shared = await all<{ id: number }>(db, `SELECT DISTINCT b.user_id AS id
+        FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ?`, uid);
+      await emitToUsers(env, [...new Set([uid, ...shared.map((x) => x.id)])], 'user:updated', toPublicUser(updated, on));
+    })());
+  }
+  if (willBan) notifyOwner(c, s, actor, 'user.ban', who);
+  if (suspending) notifyOwner(c, s, actor, 'user.suspend', who);
   return c.json(adminUser(updated, on));
 });
 
 // POST /users/bulk {ids, action: ban|unban|suspend|unsuspend|logout, reason?, hours?} -> {users}
+// The targets load in one query and every one must rank below the actor (the whole request is refused otherwise).
 // One UPDATE and one audit INSERT ... SELECT over the id list; one account:updated emit carrying per-user payloads.
 r.post('/users/bulk', async (c) => {
   const env = c.env;
   const db = env.DB;
   const b = await body(c, bulkUsersSchema);
-  const admin = c.get('user');
+  const actor = c.get('user');
   const ids = [...new Set(b.ids)];
-  if (ids.includes(admin.id)) throw new HttpError(400, 'You cannot apply a bulk action to yourself');
+  if (ids.includes(actor.id)) throw new HttpError(400, 'You cannot apply a bulk action to yourself');
+  need(c, b.action === 'ban' || b.action === 'unban' ? 'ban_users'
+    : b.action === 'logout' ? 'logout_users' : 'suspend_users');
+  const s = await getAllSettings(env);
   const J = JSON.stringify(ids);
-  const t = now();
-  const reason = b.reason ?? '';
   const IN = '(SELECT value FROM json_each(?))';
+  const targets = await all<UserRow>(db, `SELECT * FROM users WHERE id IN ${IN}`, J);
+  for (const u of targets) actOnOrThrow(actor, u);
+  const destructive = b.action === 'ban' || b.action === 'suspend';
+  const reason = b.reason ?? '';
+  if (destructive) {
+    requireReason(s, reason);
+    await assertWithinLimit(env, s, actor, targets.length);
+  }
+  const t = now();
   let update: D1PreparedStatement;
   let auditAction: string;
   let details: Record<string, unknown> = { bulk: true };
@@ -470,7 +673,7 @@ r.post('/users/bulk', async (c) => {
       const until = t + (b.hours ?? 24) * 3600e3;
       update = stmt(db, `UPDATE users SET suspended_until = ? WHERE id IN ${IN}`, until, J);
       auditAction = 'user.suspend';
-      details = { ...details, until };
+      details = { ...details, until, reason };
       break;
     }
     case 'unsuspend':
@@ -486,7 +689,7 @@ r.post('/users/bulk', async (c) => {
     update,
     stmt(db, `INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at)
       SELECT ?, ?, 'user', value, ?, ? FROM json_each(?) WHERE value IN (SELECT id FROM users)`,
-      admin.id, auditAction, JSON.stringify(details), t, J),
+      actor.id, auditAction, JSON.stringify(details), t, J),
   ]);
 
   const rows = await all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
@@ -494,29 +697,37 @@ r.post('/users/bulk', async (c) => {
   const on = await online(c);
   const byId = new Map(rows.map((u) => [u.id, u]));
   const perUser: Record<number, unknown> = {};
-  for (const u of rows) perUser[u.id] = toMe(u, on);
+  for (const u of rows) perUser[u.id] = toMe(u, on, effectivePermissions(u.role, s.role_permissions));
   await emitToUsers(env, rows.map((u) => u.id), 'account:updated', null, perUser);
   if (b.action === 'ban' || b.action === 'logout') {
     // Close the open sockets after the response (one hub call per user).
     const banned = rows.map((u) => u.id);
     later(c, (async () => { for (const id of banned) await disconnectUser(env, id); })());
   }
+  if (destructive && targets.length) {
+    notifyOwner(c, s, actor, auditAction, { type: 'user', id: null, label: `${targets.length} users` }, targets.length);
+  }
   return c.json({ users: ids.filter((id) => byId.has(id)).map((id) => adminUser(byId.get(id), on)) });
 });
 
-// DELETE /users/:id
+// DELETE /users/:id. Reason in the JSON body or ?reason=. Owner only when safety_owner_only_delete is on.
 // Mirrors routes/auth.js DELETE /account: the user's memberships/messages go via FK cascade; if they owned a group
 // with members left and no other owner, the oldest remaining member is promoted; groups left empty are dropped.
-r.delete('/users/:id', async (c) => {
+r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const uid = idParam(c, 'id');
-  const adminId = c.get('user').id;
-  if (uid === adminId) throw new HttpError(400, 'You cannot delete your own account here');
+  const actor = c.get('user');
+  if (uid === actor.id) throw new HttpError(400, 'You cannot delete your own account here');
+  const s = await getAllSettings(env);
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  const isActiveAdmin = target.role === 'admin' && target.banned_at == null;
-  if (isActiveAdmin && (await countActiveAdmins(db, uid)) === 0) throw new HttpError(400, 'Cannot remove the last active admin');
+  if (s.safety_owner_only_delete && actor.role !== 'owner') throw new HttpError(403, 'Only the owner can delete accounts');
+  actOnOrThrow(actor, target);
+  const { reason: bodyReason } = await body(c, deleteUserSchema);
+  const reason = (bodyReason ?? c.req.query('reason') ?? '').trim();
+  requireReason(s, reason);
+  await assertWithinLimit(env, s, actor, 1);
 
   // Conversations that will still have members after the delete (their members get a refreshed view below).
   const survivors = await all<{ id: number }>(db, `SELECT cm.conversation_id AS id FROM conversation_members cm
@@ -537,7 +748,7 @@ r.delete('/users/:id', async (c) => {
       AND NOT EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = conversations.id AND y.user_id != ?)`, uid, uid),
     // 3. Cascades remove memberships, messages, reactions for this user.
     stmt(db, 'DELETE FROM users WHERE id = ?', uid),
-    auditStmt(env, adminId, 'user.delete', 'user', uid, { username: target.username }),
+    auditStmt(env, actor.id, 'user.delete', 'user', uid, { username: target.username, reason }),
   ]);
 
   await disconnectUser(env, uid);
@@ -548,45 +759,52 @@ r.delete('/users/:id', async (c) => {
       await emitToUsers(env, ids, 'conversation:updated', null, await perMemberConversations(env, cid, ids, on));
     }
   })());
+  notifyOwner(c, s, actor, 'user.delete', { type: 'user', id: uid, label: `${target.display_name} (@${target.username})` });
   return c.body(null, 204);
 });
 
-// POST /users/:id/reset-password
-r.post('/users/:id/reset-password', async (c) => {
+// POST /users/:id/reset-password (reset_passwords). Own password may be reset here; another account needs rank.
+r.post('/users/:id/reset-password', requirePerm('reset_passwords'), async (c) => {
   const env = c.env;
   const b = await body(c, resetPasswordSchema);
   const uid = idParam(c, 'id');
-  const adminId = c.get('user').id;
-  if (!(await first(env.DB, 'SELECT id FROM users WHERE id = ?', uid))) throw new HttpError(404, 'User not found');
+  const actor = c.get('user');
+  const target = await userRow(env.DB, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid !== actor.id) actOnOrThrow(actor, target);
   const hash = await hashPassword(b.newPassword);
   await batch(env.DB, [
     stmt(env.DB, 'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', hash, uid),
-    auditStmt(env, adminId, 'user.reset_password', 'user', uid, {}),
+    auditStmt(env, actor.id, 'user.reset_password', 'user', uid, {}),
   ]);
   await disconnectUser(env, uid);
   return c.body(null, 204);
 });
 
-// POST /users/:id/logout-all: bumps token_version (every existing session stops working) and closes its sockets.
-r.post('/users/:id/logout-all', async (c) => {
+// POST /users/:id/logout-all (logout_users): bumps token_version (every existing session stops working) and closes its sockets.
+r.post('/users/:id/logout-all', requirePerm('logout_users'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const uid = idParam(c, 'id');
-  const admin = c.get('user');
-  if (uid === admin.id) throw new HttpError(400, 'You cannot log yourself out here');
-  if (!(await first(db, 'SELECT id FROM users WHERE id = ?', uid))) throw new HttpError(404, 'User not found');
+  const actor = c.get('user');
+  if (uid === actor.id) throw new HttpError(400, 'You cannot log yourself out here');
+  const target = await userRow(db, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  actOnOrThrow(actor, target);
   await batch(db, [
     stmt(db, 'UPDATE users SET token_version = token_version + 1 WHERE id = ?', uid),
-    auditStmt(env, admin.id, 'user.logout_all', 'user', uid, {}),
+    auditStmt(env, actor.id, 'user.logout_all', 'user', uid, {}),
   ]);
   await disconnectUser(env, uid);
   return c.body(null, 204);
 });
 
 // ---------- user notes and warnings ----------
+// Reads need view_users. Writing a warning needs suspend_users; writing a plain note needs view_users. Hierarchy applies
+// to the user the note is about (unless it is yourself).
 
 // GET /users/:id/notes -> {notes}
-r.get('/users/:id/notes', async (c) => {
+r.get('/users/:id/notes', requirePerm('view_users'), async (c) => {
   const uid = idParam(c, 'id');
   if (!(await first(c.env.DB, 'SELECT id FROM users WHERE id = ?', uid))) throw new HttpError(404, 'User not found');
   return c.json({ notes: (await notesOf(c.env.DB, uid)).map(noteOut) });
@@ -598,30 +816,39 @@ r.post('/users/:id/notes', async (c) => {
   const db = env.DB;
   const b = await body(c, noteSchema);
   const uid = idParam(c, 'id');
-  const admin = c.get('user');
-  if (!(await first(db, 'SELECT id FROM users WHERE id = ?', uid))) throw new HttpError(404, 'User not found');
+  const actor = c.get('user');
+  need(c, b.kind === 'warning' ? 'suspend_users' : 'view_users');
+  const target = await userRow(db, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid !== actor.id) actOnOrThrow(actor, target);
   const t = now();
   const [ins] = await batch(db, [
     stmt(db, `INSERT INTO user_notes (user_id, admin_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?) RETURNING *`,
-      uid, admin.id, b.kind, b.body, t),
-    auditStmt(env, admin.id, b.kind === 'warning' ? 'user.warning' : 'user.note', 'user', uid, { kind: b.kind }),
+      uid, actor.id, b.kind, b.body, t),
+    auditStmt(env, actor.id, b.kind === 'warning' ? 'user.warning' : 'user.note', 'user', uid, { kind: b.kind }),
   ]);
   const row = (ins as unknown as { results?: any[] }).results?.[0];
   if (!row) throw new HttpError(500, 'Internal server error');
   if (b.kind === 'warning') await emitToUser(env, uid, 'account:warning', { body: b.body, at: t });
-  return c.json({ note: noteOut({ ...row, admin_name: admin.display_name }) }, 201);
+  return c.json({ note: noteOut({ ...row, admin_name: actor.display_name }) }, 201);
 });
 
-// DELETE /notes/:noteId -> 204
+// DELETE /notes/:noteId -> 204 (same permission rule as writing the note's kind)
 r.delete('/notes/:noteId', async (c) => {
   const env = c.env;
   const nid = idParam(c, 'noteId');
+  const actor = c.get('user');
   const note = await first<{ id: number; user_id: number; kind: string }>(env.DB,
     'SELECT id, user_id, kind FROM user_notes WHERE id = ?', nid);
   if (!note) throw new HttpError(404, 'Note not found');
+  need(c, note.kind === 'warning' ? 'suspend_users' : 'view_users');
+  if (note.user_id !== actor.id) {
+    const target = await userRow(env.DB, note.user_id);
+    if (target) actOnOrThrow(actor, target);
+  }
   await batch(env.DB, [
     stmt(env.DB, 'DELETE FROM user_notes WHERE id = ?', nid),
-    auditStmt(env, c.get('user').id, 'note.delete', 'user', note.user_id, { noteId: nid, kind: note.kind }),
+    auditStmt(env, actor.id, 'note.delete', 'user', note.user_id, { noteId: nid, kind: note.kind }),
   ]);
   return c.body(null, 204);
 });
@@ -651,7 +878,7 @@ const inviteOut = (x: any, t = now()) => ({
 });
 
 // GET /invites -> {invites} newest first
-r.get('/invites', async (c) => {
+r.get('/invites', requirePerm('manage_invites'), async (c) => {
   const rows = await all<any>(c.env.DB, `SELECT i.*, u.display_name AS creator_name FROM invites i
     LEFT JOIN users u ON u.id = i.created_by ORDER BY i.created_at DESC, i.code LIMIT 200`);
   const t = now();
@@ -659,7 +886,7 @@ r.get('/invites', async (c) => {
 });
 
 // POST /invites {maxUses?, expiresInHours?, note?} -> 201 {invite}
-r.post('/invites', async (c) => {
+r.post('/invites', requirePerm('manage_invites'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const b = await body(c, inviteSchema);
@@ -683,7 +910,7 @@ r.post('/invites', async (c) => {
 });
 
 // DELETE /invites/:code -> 204 (revokes the code)
-r.delete('/invites/:code', async (c) => {
+r.delete('/invites/:code', requirePerm('manage_invites'), async (c) => {
   const env = c.env;
   const code = c.req.param('code');
   const res = await run(env.DB, 'DELETE FROM invites WHERE code = ?', code);
@@ -695,7 +922,7 @@ r.delete('/invites/:code', async (c) => {
 // ---------- blocklist ----------
 
 // POST /blocklist/test {text} -> {matches:[{id, pattern, action}]} against the saved blocklist
-r.post('/blocklist/test', async (c) => {
+r.post('/blocklist/test', requirePerm('manage_blocklist'), async (c) => {
   const { text } = await body(c, blocklistTestSchema);
   const entries = (await getSetting(c.env, 'blocklist')) as BlocklistEntry[];
   const matches = matchBlocklist(text, entries).map((m) => ({ id: m.id, pattern: m.pattern, action: m.action }));
@@ -705,7 +932,7 @@ r.post('/blocklist/test', async (c) => {
 // ---------- conversations ----------
 
 // GET /conversations?q=&page=
-r.get('/conversations', async (c) => {
+r.get('/conversations', requirePerm('view_conversations'), async (c) => {
   const db = c.env.DB;
   const { q, page } = query(c, conversationsQuery);
   const where: string[] = [];
@@ -753,21 +980,25 @@ r.get('/conversations', async (c) => {
   });
 });
 
-// GET /conversations/:id/messages?before=|after=|around= &limit=
-// Admins read any conversation, including hidden bodies. Each admin/conversation view is audited at most once an hour.
+// GET /conversations/:id/messages?before=|after=|around= &limit= &reason=
+// Admins read any conversation, including hidden bodies. With safety_transcript_reason on, ?reason= (>= 3 characters) is
+// required. Each admin/conversation/reason view is audited at most once an hour.
 // before: {messages, hasMore, hasNewer:false}; around: {messages, hasMore, hasNewer} centred on the id;
 // after: {messages, hasNewer} (the newer page).
-r.get('/conversations/:id/messages', async (c) => {
+r.get('/conversations/:id/messages', requirePerm('view_conversations'), async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   const convId = idParam(c, 'id');
   if (!(await first(db, 'SELECT id FROM conversations WHERE id = ?', convId))) throw new HttpError(404, 'Conversation not found');
-  const { before, after, around, limit } = query(c, messagesQuery);
+  const { before, after, around, limit, reason: rawReason } = query(c, messagesQuery);
+  const reason = (rawReason ?? '').length >= 3 ? (rawReason ?? '') : '';
+  const s = await getAllSettings(c.env);
+  if (s.safety_transcript_reason && !reason) throw new HttpError(400, 'Please give a reason');
 
-  const key = `${user.id}:${convId}`;
+  const key = `${user.id}:${convId}:${reason}`;
   const ts = now();
   if (ts - (viewLog.get(key) ?? 0) > VIEW_AUDIT_MS) {
-    await audit(c.env, user.id, 'view_conversation', 'conversation', convId, {});
+    await audit(c.env, user.id, 'view_conversation', 'conversation', convId, reason ? { reason } : {});
     viewLog.set(key, ts);
   }
   const ser = async (rows: any[]) => serializeMessages(c.env, rows, user, await online(c));
@@ -796,27 +1027,31 @@ r.get('/conversations/:id/messages', async (c) => {
 
 // ---------- messages ----------
 
-// DELETE /messages/:id (soft delete)
-r.delete('/messages/:id', async (c) => {
+// DELETE /messages/:id (soft delete; delete_messages). Counts toward the hourly limit when it actually deletes.
+r.delete('/messages/:id', requirePerm('delete_messages'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const mid = idParam(c, 'id');
   const row = await msgRow(db, mid);
   if (!row) throw new HttpError(404, 'Message not found');
+  const actor = c.get('user');
   if (row.deleted_at == null) {
+    const s = await getAllSettings(env);
+    await assertWithinLimit(env, s, actor, 1);
     await batch(db, [
       stmt(db, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL
         WHERE id = ?`, now(), mid),
       stmt(db, 'DELETE FROM reactions WHERE message_id = ?', mid),
-      auditStmt(env, c.get('user').id, 'message.delete', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id }),
+      auditStmt(env, actor.id, 'message.delete', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id }),
     ]);
     await broadcastMessage(env, await online(c), row.conversation_id, mid);
+    notifyOwner(c, s, actor, 'message.delete', { type: 'message', id: mid, label: `Message #${mid}` });
   }
   return c.body(null, 204);
 });
 
-// POST /messages/:id/hide {hidden}
-r.post('/messages/:id/hide', async (c) => {
+// POST /messages/:id/hide {hidden} (hide_messages)
+r.post('/messages/:id/hide', requirePerm('hide_messages'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const b = await body(c, z.strictObject({ hidden: z.boolean() }));
@@ -838,9 +1073,9 @@ r.post('/messages/:id/hide', async (c) => {
 
 // ---------- moderation flags ----------
 
-// GET /flags?status=&page=&source=&severity=&category=
+// GET /flags?status=&page=&source=&severity=&category= (review_flags)
 // Filters are applied in SQL so `total` counts the filtered set. `category` matches inside the JSON categories array.
-r.get('/flags', async (c) => {
+r.get('/flags', requirePerm('review_flags'), async (c) => {
   const db = c.env.DB;
   const { status, page, source, severity, category } = query(c, flagsQuery);
   const where: string[] = [];
@@ -857,14 +1092,14 @@ r.get('/flags', async (c) => {
   return c.json({ flags: await serializeFlags(c.env, rows), total: Number(tot?.n ?? 0) });
 });
 
-// GET /moderation/stats?days=30
-r.get('/moderation/stats', async (c) => {
+// GET /moderation/stats?days=30 (view_dashboard)
+r.get('/moderation/stats', requirePerm('view_dashboard'), async (c) => {
   const { days } = query(c, z.object({ days: daysField(30, 365) }));
   return c.json(await moderationStats(c.env, days));
 });
 
-// POST /flags/:id/review {action: 'uphold'|'dismiss'|'reopen'} -> Flag
-r.post('/flags/:id/review', async (c) => {
+// POST /flags/:id/review {action: 'uphold'|'dismiss'|'reopen'} -> Flag (review_flags)
+r.post('/flags/:id/review', requirePerm('review_flags'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const b = await body(c, reviewSchema);
@@ -904,16 +1139,16 @@ r.post('/flags/:id/review', async (c) => {
     if (msg) await emitToConversation(env, msg.conversation_id, 'message:updated', await serializeMessageRow(env, msg, null, on));
   }
   const author = await userRow(db, row.user_id);
-  if (author) await emitToUser(env, author.id, 'account:updated', toMe(author, on));
+  if (author) await emitToUser(env, author.id, 'account:updated', toMe(author, on, await permissionsFor(env, author.role)));
 
   const flagRow = await first<any>(db, `${flagSelect} WHERE f.id = ?`, id);
   return c.json(flagRow ? (await serializeFlags(env, [flagRow]))[0] : null);
 });
 
-// POST /flags/bulk-review {ids (<=100), action: 'uphold'|'dismiss'} -> {flags}
+// POST /flags/bulk-review {ids (<=100), action: 'uphold'|'dismiss'} -> {flags} (review_flags)
 // One batch: a set-based flag update, the matching message update, one strike recount for all affected users and
 // one audit INSERT ... SELECT. Realtime message/account updates go out after the response.
-r.post('/flags/bulk-review', async (c) => {
+r.post('/flags/bulk-review', requirePerm('review_flags'), async (c) => {
   const env = c.env;
   const db = env.DB;
   const b = await body(c, bulkReviewSchema);
@@ -943,10 +1178,13 @@ r.post('/flags/bulk-review', async (c) => {
   ];
   await batch(db, writes);
 
-  const authors = await all<any>(db, 'SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))', userJson);
-  const on = await online(c);
+  const [authors, rp, on] = await Promise.all([
+    all<any>(db, 'SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))', userJson),
+    rolePermissionsOf(env),
+    online(c),
+  ]);
   const perUser: Record<number, unknown> = {};
-  for (const u of authors) perUser[u.id] = toMe(u, on);
+  for (const u of authors) perUser[u.id] = toMe(u, on, effectivePermissions(u.role, rp));
   later(c, (async () => {
     await emitMessages(env, msgIds);
     await emitToUsers(env, authors.map((u) => u.id), 'account:updated', null, perUser);
@@ -958,18 +1196,21 @@ r.post('/flags/bulk-review', async (c) => {
 
 // ---------- settings ----------
 
-// GET /settings
+// GET /settings: readable by every staff user (role_permissions and the safety_* values included).
 r.get('/settings', async (c) => c.json(await getPublicSettings(c.env)));
 
-// PATCH /settings. The API keys are write-only: they are never returned or audited (the audit lists key names only).
-// registration_mode and registration_open are kept in sync (open <=> true); when both are sent, registration_mode wins.
+// PATCH /settings. Each key needs its permission (see keyPermission). The API keys are write-only: they are never
+// returned or audited (the audit lists key names only). registration_mode and registration_open are kept in sync
+// (open <=> true); when both are sent, registration_mode wins.
 r.patch('/settings', async (c) => {
   const env = c.env;
   const db = env.DB;
   const b = await body(c, settingsSchema);
-  const keys = Object.keys(b) as (keyof typeof b)[];
+  const keys = (Object.keys(b) as (keyof typeof b)[]).filter((k) => b[k] !== undefined);
+  for (const k of keys) need(c, keyPermission(k));
   const user = c.get('user');
-  const previousAnnouncement = keys.includes('announcement') ? await getSetting(env, 'announcement') : undefined;
+  const prior = await getAllSettings(env);
+  const previousAnnouncement = prior.announcement;
 
   // Audit values: non-secret, non-announcement settings only (the blocklist is audited by size).
   const values: Record<string, unknown> = {};
@@ -978,6 +1219,13 @@ r.patch('/settings', async (c) => {
 
   const toWrite = new Map<string, unknown>();
   for (const k of keys) toWrite.set(k, b[k]);
+  if (b.role_permissions) {
+    // A list that was not sent keeps its stored value; owner-only keys are dropped by the normalizer.
+    toWrite.set('role_permissions', normalizeRolePermissions({
+      admin: b.role_permissions.admin ?? prior.role_permissions.admin,
+      mod: b.role_permissions.mod ?? prior.role_permissions.mod,
+    }));
+  }
   if (b.registration_mode !== undefined) toWrite.set('registration_open', b.registration_mode === 'open');
   else if (b.registration_open !== undefined) toWrite.set('registration_mode', b.registration_open ? 'open' : 'closed');
 
@@ -1003,20 +1251,20 @@ r.patch('/settings', async (c) => {
   return c.json(await getPublicSettings(env, s));
 });
 
-// POST /settings/test -> { ok, provider, model, error?, latencyMs }
-r.post('/settings/test', async (c) => {
+// POST /settings/test -> { ok, provider, model, error?, latencyMs } (manage_ai)
+r.post('/settings/test', requirePerm('manage_ai'), async (c) => {
   const b: any = await body(c, z.any());
   const provider = (PROVIDERS as readonly string[]).includes(b?.provider) ? b.provider : undefined;
   return c.json(await testConnection(c.env, provider));
 });
 
-// GET /moderation/status -> provider quotas/cooldowns + backlog of messages waiting to be scanned
-r.get('/moderation/status', async (c) => c.json(await moderationStatus(c.env)));
+// GET /moderation/status -> provider quotas/cooldowns + backlog of messages waiting to be scanned (view_dashboard)
+r.get('/moderation/status', requirePerm('view_dashboard'), async (c) => c.json(await moderationStatus(c.env)));
 
 // ---------- announcements ----------
 
-// POST /broadcast {text} - sets the announcement banner and pushes it to everyone.
-r.post('/broadcast', async (c) => {
+// POST /broadcast {text} - sets the announcement banner and pushes it to everyone (broadcast).
+r.post('/broadcast', requirePerm('broadcast'), async (c) => {
   const env = c.env;
   const b = await body(c, broadcastSchema);
   await batch(env.DB, [
@@ -1065,10 +1313,11 @@ async function targetLabeler(db: D1Database, rows: any[]) {
   };
 }
 
-// GET /audit?page=&action=&adminId=&from=&to=&format=json|csv
-r.get('/audit', async (c) => {
+// GET /audit?page=&action=&adminId=&from=&to=&format=json|csv (view_audit; csv also needs export_data)
+r.get('/audit', requirePerm('view_audit'), async (c) => {
   const db = c.env.DB;
   const q = query(c, auditQuery);
+  if (q.format === 'csv') need(c, 'export_data');
   const where: string[] = [];
   const params: unknown[] = [];
   if (q.action) { where.push('a.action = ?'); params.push(q.action); }

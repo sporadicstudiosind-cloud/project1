@@ -82,8 +82,24 @@ export function setThemeSetting(setting: ThemeSetting): void {
   } catch {
     // Not persisted; still applied for this session.
   }
+  markThemeSwitch()
   applyToDocument(setting)
   emit()
+}
+
+let switchTimer: number | undefined
+
+/**
+ * Briefly marks <html> so colours cross-fade after a user's theme change. Only the user's choice gets this:
+ * initTheme (page load) and OS changes do not. The attribute is removed after the fade (see motion.css).
+ */
+function markThemeSwitch(): void {
+  const root = document.documentElement
+  root.dataset.themeSwitching = ''
+  window.clearTimeout(switchTimer)
+  switchTimer = window.setTimeout(() => {
+    delete root.dataset.themeSwitching
+  }, 260)
 }
 
 /** Sets an explicit light or dark theme. Kept for callers that predate the System option. */

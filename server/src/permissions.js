@@ -1,0 +1,112 @@
+import { db } from './db.js';
+
+// Roles, hierarchy and the permission model (SPEC-v4). Pure data plus DB reads only: no imports from the route layer,
+// so settings.js, serialize.js, socket.js and middleware.js can all depend on it without a cycle.
+
+export const ROLES = ['owner', 'admin', 'mod', 'user'];
+export const RANK = { owner: 3, admin: 2, mod: 1, user: 0 };
+
+/** Grantable permissions. Admin and mod are configured through the role_permissions setting. */
+export const ALL_KEYS = Object.freeze([
+  'view_dashboard', 'view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords',
+  'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
+  'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
+]);
+/** Never grantable: the owner has them implicitly and nobody else can hold them. */
+export const OWNER_ONLY = Object.freeze(['manage_permissions', 'manage_safety', 'transfer_ownership']);
+
+const MOD_DEFAULTS = Object.freeze([
+  'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
+]);
+
+export const defaultRolePermissions = () => ({ admin: [...ALL_KEYS], mod: [...MOD_DEFAULTS] });
+
+export const rankOf = (role) => RANK[role] ?? 0;
+export const isStaff = (role) => rankOf(role) >= 1;
+export const isOwner = (user) => user?.role === 'owner';
+/** Owner or admin: the users who bypass the per-conversation rules that apply to everyone else. */
+export const isSiteAdmin = (user) => rankOf(user?.role) >= RANK.admin;
+
+/** Stored role_permissions, normalised: unknown and owner-only keys dropped, missing lists replaced by the defaults. */
+export function rolePermissions(settings) {
+  const raw = settings?.role_permissions !== undefined ? settings.role_permissions : readStoredRolePermissions();
+  const defaults = defaultRolePermissions();
+  const pick = (list, fallback) => (Array.isArray(list)
+    ? ALL_KEYS.filter((k) => list.includes(k))
+    : [...fallback]);
+  return { admin: pick(raw?.admin, defaults.admin), mod: pick(raw?.mod, defaults.mod) };
+}
+
+function readStoredRolePermissions() {
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'role_permissions'").get();
+    return row ? JSON.parse(row.value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Applies a (possibly partial) role_permissions patch on top of the current values. Owner-only keys are dropped
+ * silently; the zod schema has already refused unknown keys.
+ */
+export function mergeRolePermissions(patch = {}) {
+  const current = rolePermissions();
+  const clean = (list) => ALL_KEYS.filter((k) => list.includes(k));
+  return {
+    admin: patch.admin !== undefined ? clean(patch.admin) : current.admin,
+    mod: patch.mod !== undefined ? clean(patch.mod) : current.mod,
+  };
+}
+
+/**
+ * The permission keys a user effectively holds, in ALL_KEYS order (owner-only keys last for the owner).
+ * `settings` is optional; when given, its role_permissions value is used instead of the stored one.
+ */
+export function effectivePermissions(user, settings) {
+  const role = user?.role ?? 'user';
+  if (role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
+  if (role !== 'admin' && role !== 'mod') return [];
+  const granted = new Set(rolePermissions(settings)[role]);
+  return ALL_KEYS.filter((k) => granted.has(k));
+}
+
+export const can = (user, perm, settings) => effectivePermissions(user, settings).includes(perm);
+
+/** Actor may act on target only if the actor strictly outranks it (never on equals, superiors, or self). */
+export const canActOn = (actor, target) => !!actor && !!target && actor.id !== target.id
+  && rankOf(actor.role) > rankOf(target.role);
+
+/** Roles the actor may assign: strictly below their own rank. */
+export const assignableRoles = (actor) => ROLES.filter((r) => rankOf(r) < rankOf(actor?.role));
+
+// Settings key -> permission that governs changing it. Anything not listed needs manage_settings,
+// except safety_* keys (manage_safety, owner only).
+const SETTING_PERMISSION = {
+  openrouter_api_key: 'manage_ai',
+  gemini_api_key: 'manage_ai',
+  moderation_enabled: 'manage_ai',
+  moderation_model: 'manage_ai',
+  moderation_provider: 'manage_ai',
+  moderation_fallback: 'manage_ai',
+  gemini_model: 'manage_ai',
+  openrouter_daily_limit: 'manage_ai',
+  gemini_daily_limit: 'manage_ai',
+  openrouter_zero_retention: 'manage_ai',
+  moderation_batch_size: 'manage_ai',
+  moderation_batch_wait_seconds: 'manage_ai',
+  klipy_api_key: 'manage_ai',
+  gifs_enabled: 'manage_ai',
+  blocklist: 'manage_blocklist',
+  registration_open: 'manage_invites',
+  registration_mode: 'manage_invites',
+  announcement: 'broadcast',
+  announcement_starts_at: 'broadcast',
+  announcement_ends_at: 'broadcast',
+  role_permissions: 'manage_permissions',
+};
+
+export function permissionForSetting(key) {
+  if (SETTING_PERMISSION[key]) return SETTING_PERMISSION[key];
+  return key.startsWith('safety_') ? 'manage_safety' : 'manage_settings';
+}

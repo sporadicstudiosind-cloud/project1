@@ -2,17 +2,23 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
-import { requireAuth, requireAdmin, validate, HttpError } from '../middleware.js';
-import { hashPassword } from '../security.js';
+import { requireAuth, requireStaff, requirePerm, assertPerm, validate, HttpError } from '../middleware.js';
+import { hashPassword, verifyPassword } from '../security.js';
 import { recomputeStrikes, serializeFlag, blocklistEntries } from '../moderation.js';
 import { matchBlocklist, blocklistEntryError } from '../blocklist.js';
-import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeMessageRow } from '../serialize.js';
+import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeMessageRow, broadcastUserUpdated } from '../serialize.js';
 import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js';
-import { emitToUser, emitToConversation, isOnline } from '../socket.js';
+import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms } from '../socket.js';
+import {
+  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, permissionForSetting, rolePermissions,
+  mergeRolePermissions,
+} from '../permissions.js';
+import { usernameSchema } from './auth.js';
 
-// Mounted at /api/admin by app.js. Every route requires an authenticated admin.
+// Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
+// then the permission named on the route (SPEC-v4 "Permissions"). Hierarchy and guardrails are enforced here too.
 const router = Router();
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth, requireStaff);
 
 const PAGE_SIZE = 50;
 // Lazy so moderation.js can be added/changed independently; handlers degrade if it is absent.
@@ -22,10 +28,16 @@ const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map();
 const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key']);
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 // Upper bound on CSV exports (users, audit) so one request cannot read the whole database into memory.
 const EXPORT_CAP = 100000;
 const BLOCKLIST_MAX = 200;
 const INVITE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+// Audit actions that count against safety_destructive_per_hour (one audit row per affected user or message).
+const DESTRUCTIVE_AUDIT = ['user.ban', 'user.suspend', 'user.delete', 'message.delete'];
+// Actions the owner is told about (staff:action) when another staff member performs them.
+const NOTIFY_OWNER_ACTIONS = new Set([...DESTRUCTIVE_AUDIT, 'user.reset_password']);
+const BULK_PERMISSION = { ban: 'ban_users', unban: 'ban_users', suspend: 'suspend_users', unsuspend: 'suspend_users', logout: 'logout_users' };
 
 // ---------- helpers ----------
 
@@ -142,10 +154,6 @@ function emitAccount(io, userId) {
   if (u) emitToUser(io, userId, 'account:updated', toMe(u));
 }
 
-const countActiveAdmins = (exceptId) => count(
-  "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND banned_at IS NULL AND id != ?", exceptId,
-);
-
 /** Soft-deletes a message and its reactions (same effect as the author/moderator delete in messages.js). */
 function softDeleteMessage(mid) {
   db.prepare(`UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL
@@ -209,11 +217,78 @@ const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]/;
 
 const newBlocklistId = () => `bl_${crypto.randomBytes(6).toString('hex')}`;
 
+// ---- guardrails and hierarchy ---------------------------------------------------------------------------------
+
+/** Throws 400 'Please give a reason' when safety_require_reason is on and the reason is under 3 characters. */
+function requireReason(reason) {
+  if (!getSetting('safety_require_reason')) return;
+  if (String(reason ?? '').trim().length < 3) throw new HttpError(400, 'Please give a reason');
+}
+
+/** Throws 403 unless the actor strictly outranks the target (see permissions.canActOn). */
+function assertCanActOn(actor, target) {
+  if (!canActOn(actor, target)) throw new HttpError(403, 'You cannot act on this user');
+}
+
+/**
+ * Per-actor budget for destructive actions over a rolling hour, counted from the audit log. The owner is exempt and
+ * 0 means unlimited. `n` is how many affected users/messages this request would add; exceeding it refuses the whole
+ * request with 429 and retryAfter (seconds until the oldest counted action leaves the window).
+ */
+function assertActionBudget(actor, n) {
+  if (isOwner(actor) || n <= 0) return;
+  const limit = Number(getSetting('safety_destructive_per_hour')) || 0;
+  if (limit <= 0) return;
+  const since = now() - HOUR_MS;
+  const marks = DESTRUCTIVE_AUDIT.map(() => '?').join(',');
+  const used = count(`SELECT COUNT(*) AS n FROM audit_log WHERE admin_id = ? AND created_at >= ? AND action IN (${marks})`,
+    actor.id, since, ...DESTRUCTIVE_AUDIT);
+  if (used + n <= limit) return;
+  const oldest = db.prepare(`SELECT MIN(created_at) AS t FROM audit_log WHERE admin_id = ? AND created_at >= ? AND action IN (${marks})`)
+    .get(actor.id, since, ...DESTRUCTIVE_AUDIT).t;
+  const retryAfter = oldest ? Math.max(1, Math.ceil((oldest + HOUR_MS - now()) / 1000)) : 3600;
+  throw new HttpError(429, `Action limit reached: ${limit} per hour. Try again later or ask the owner to raise it.`, { retryAfter });
+}
+
+/** Tells the owner (all their sockets) about a destructive action by another staff member. */
+function notifyOwner(req, action, targetType, targetId, label) {
+  const actor = req.user;
+  if (isOwner(actor) || !NOTIFY_OWNER_ACTIONS.has(action) || !getSetting('safety_notify_owner')) return;
+  const owner = db.prepare("SELECT id FROM users WHERE role = 'owner' LIMIT 1").get();
+  if (!owner) return;
+  emitToUser(ioOf(req), owner.id, 'staff:action', {
+    admin: { id: actor.id, displayName: actor.display_name },
+    action,
+    target: { type: targetType, id: targetId, label },
+    at: now(),
+  });
+}
+
+/** Middleware for PATCH /settings: each key needs its own permission (the owner-only keys need the owner). */
+function requireSettingPerms(req, _res, next) {
+  for (const key of Object.keys(req.body ?? {})) assertPerm(req.user, permissionForSetting(key));
+  next();
+}
+
+/** Makes a role_permissions patch safe to store: unknown keys were refused by the schema, owner-only keys are dropped. */
+const rolePermsSchema = z.strictObject({
+  admin: z.array(z.string().max(64)).max(ALL_KEYS.length + OWNER_ONLY.length).optional(),
+  mod: z.array(z.string().max(64)).max(ALL_KEYS.length + OWNER_ONLY.length).optional(),
+}).superRefine((rp, ctx) => {
+  for (const role of ['admin', 'mod']) {
+    for (const key of rp[role] ?? []) {
+      if (!ALL_KEYS.includes(key) && !OWNER_ONLY.includes(key)) {
+        ctx.addIssue({ code: 'custom', path: [role], message: `unknown permission "${key}"` });
+      }
+    }
+  }
+});
+
 // ---------- schemas ----------
 
 const usersQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins']).default('all'),
+  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins', 'staff']).default('all'),
   page: pageField,
   format: z.enum(['json', 'csv']).default('json'),
 });
@@ -233,6 +308,7 @@ const messagesQuery = z.object({
   after: z.coerce.number().int().positive().optional(),
   around: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  reason: z.string().trim().max(500).optional(), // required when safety_transcript_reason is on
 });
 const auditQuery = z.object({
   action: z.string().trim().min(1).max(64).optional(),
@@ -250,12 +326,15 @@ const modStatsQuery = z.object({
 });
 
 const patchUserSchema = z.strictObject({
-  role: z.enum(['user', 'admin']).optional(),
+  role: z.enum(['user', 'mod', 'admin']).optional(),
   banned: z.boolean().optional(),
   banReason: z.string().trim().max(500).nullable().optional(),
+  reason: z.string().trim().max(500).optional(),          // reason for a ban or suspension (safety_require_reason)
   suspendedUntil: z.number().int().positive().nullable().optional(),
   resetStrikes: z.boolean().optional(),
   displayName: z.string().trim().min(1).max(40).optional(),
+  username: usernameSchema.optional(),
+  bio: z.string().max(280).optional(),
 });
 const bulkUsersSchema = z.strictObject({
   ids: z.array(z.number().int().positive()).min(1).max(100),
@@ -281,6 +360,11 @@ const bulkReviewSchema = z.strictObject({
 const hideSchema = z.strictObject({ hidden: z.boolean() });
 const broadcastSchema = z.strictObject({ text: z.string().trim().min(1).max(500) });
 const blocklistTestSchema = z.strictObject({ text: z.string().max(5000) });
+const transferSchema = z.strictObject({
+  userId: z.number().int().positive(),
+  password: z.string().min(1).max(128),
+});
+const deleteUserSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
 const blocklistEntry = z.object({
   id: z.union([z.string().trim().min(1).max(64), z.number().int()]).optional(),
@@ -338,6 +422,14 @@ const settingsSchema = z.strictObject({
   welcome_message: z.string().trim().max(500).optional(),
   announcement_starts_at: z.number().int().nonnegative().nullable().optional(),
   announcement_ends_at: z.number().int().nonnegative().nullable().optional(),
+  // v4
+  role_permissions: rolePermsSchema.optional(),                 // owner only
+  safety_require_reason: z.boolean().optional(),                // owner only
+  safety_destructive_per_hour: z.number().int().min(0).max(1000).optional(),
+  safety_owner_only_delete: z.boolean().optional(),
+  safety_transcript_reason: z.boolean().optional(),
+  safety_notify_owner: z.boolean().optional(),
+  allow_username_change: z.boolean().optional(),
 }).superRefine((b, ctx) => {
   const { announcement_starts_at: s, announcement_ends_at: e } = b;
   if (typeof s === 'number' && typeof e === 'number' && e <= s) {
@@ -443,7 +535,7 @@ function serializeInvite(row) {
 // ---------- stats ----------
 
 // GET /stats
-router.get('/stats', (_req, res) => {
+router.get('/stats', requirePerm('view_dashboard'), (_req, res) => {
   const t0 = new Date();
   t0.setHours(0, 0, 0, 0);
   const startOfToday = t0.getTime();
@@ -462,7 +554,7 @@ router.get('/stats', (_req, res) => {
 });
 
 // GET /stats/activity?days=14 -> one bucket per UTC day, oldest first, zero-filled
-router.get('/stats/activity', (req, res) => {
+router.get('/stats/activity', requirePerm('view_dashboard'), (req, res) => {
   const { days } = parseQuery(activityQuery, req.query);
   const d = new Date();
   const todayUtc = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -490,7 +582,7 @@ router.get('/stats/activity', (req, res) => {
 });
 
 // GET /moderation/stats?days=30 -> flags created in the last N days (rolling window)
-router.get('/moderation/stats', (req, res) => {
+router.get('/moderation/stats', requirePerm('view_dashboard'), (req, res) => {
   const { days } = parseQuery(modStatsQuery, req.query);
   const since = now() - days * DAY_MS;
   const byCategory = {};
@@ -522,11 +614,29 @@ router.get('/moderation/stats', (req, res) => {
   });
 });
 
+// ---------- roles ----------
+
+// GET /roles -> role member counts, the admin/mod permission lists, every grantable key and the owner-only keys.
+router.get('/roles', requirePerm('view_users'), (_req, res) => {
+  const counts = Object.fromEntries(ROLES.map((r) => [r, 0]));
+  for (const r of db.prepare('SELECT role, COUNT(*) AS n FROM users GROUP BY role').all()) {
+    if (counts[r.role] !== undefined) counts[r.role] = r.n;
+  }
+  const rp = rolePermissions();
+  res.json({
+    roles: ROLES.map((role) => ({ role, rank: rankOf(role), count: counts[role] })),
+    permissions: { admin: rp.admin, mod: rp.mod },
+    allKeys: [...ALL_KEYS],
+    ownerOnly: [...OWNER_ONLY],
+  });
+});
+
 // ---------- users ----------
 
-// GET /users?q=&filter=&page=  (format=csv exports every match, no paging)
-router.get('/users', (req, res) => {
+// GET /users?q=&filter=&page=  (format=csv exports every match, no paging; needs export_data too)
+router.get('/users', requirePerm('view_users'), (req, res) => {
   const { q, filter, page, format } = parseQuery(usersQuery, req.query);
+  if (format === 'csv') assertPerm(req.user, 'export_data');
   const where = [];
   const params = [];
   if (q) {
@@ -536,7 +646,8 @@ router.get('/users', (req, res) => {
   if (filter === 'banned') where.push('u.banned_at IS NOT NULL');
   if (filter === 'suspended') { where.push('u.suspended_until > ?'); params.push(now()); }
   if (filter === 'flagged') where.push("EXISTS (SELECT 1 FROM moderation_flags f WHERE f.user_id = u.id AND f.status != 'dismissed')");
-  if (filter === 'admins') where.push("u.role = 'admin'");
+  if (filter === 'admins') where.push("u.role IN ('owner', 'admin')");
+  if (filter === 'staff') where.push("u.role != 'user'");
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   if (format === 'csv') {
@@ -557,37 +668,45 @@ router.get('/users', (req, res) => {
   res.json({ users: rows.map(adminUser), total });
 });
 
-// POST /users/bulk {ids, action, reason?, hours?} -> {users}. Never includes the acting admin.
+// POST /users/bulk {ids, action, reason?, hours?} -> {users}. Never includes the acting staff member.
+// The whole request is refused (403/400/404/429) if any target fails a check, so nothing is half-applied.
 router.post('/users/bulk', validate(bulkUsersSchema), (req, res) => {
   const b = req.body;
-  const adminId = req.user.id;
+  const actor = req.user;
+  assertPerm(actor, BULK_PERMISSION[b.action]);
   const ids = [...new Set(b.ids)];
-  if (ids.includes(adminId)) throw new HttpError(400, 'You cannot use bulk actions on yourself');
+  if (ids.includes(actor.id)) throw new HttpError(400, 'You cannot use bulk actions on yourself');
   const rows = new Map(ids.map((id) => [id, userRow(id)]));
   const missing = ids.filter((id) => !rows.get(id));
   if (missing.length) throw new HttpError(404, `User not found: ${missing.join(', ')}`);
+  for (const id of ids) assertCanActOn(actor, rows.get(id));
 
   const hours = b.hours ?? (Number(getSetting('suspension_hours')) || 24);
   const reason = b.reason ?? '';
+  if (b.action === 'ban' || b.action === 'suspend') requireReason(reason);
+  const affected = b.action === 'ban' ? ids.filter((id) => rows.get(id).banned_at == null)
+    : b.action === 'suspend' ? ids : [];
+  assertActionBudget(actor, affected.length);
+
   tx(() => {
     for (const uid of ids) {
       const target = rows.get(uid);
       if (b.action === 'ban' && target.banned_at == null) {
         db.prepare('UPDATE users SET banned_at = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?').run(now(), reason, uid);
-        audit(adminId, 'user.ban', 'user', uid, { reason });
+        audit(actor.id, 'user.ban', 'user', uid, { reason });
       } else if (b.action === 'unban' && target.banned_at != null) {
         db.prepare('UPDATE users SET banned_at = NULL, ban_reason = NULL WHERE id = ?').run(uid);
-        audit(adminId, 'user.unban', 'user', uid, {});
+        audit(actor.id, 'user.unban', 'user', uid, {});
       } else if (b.action === 'suspend') {
         const until = now() + hours * 3600e3;
         db.prepare('UPDATE users SET suspended_until = ? WHERE id = ?').run(until, uid);
-        audit(adminId, 'user.suspend', 'user', uid, { until, reason });
+        audit(actor.id, 'user.suspend', 'user', uid, { until, reason });
       } else if (b.action === 'unsuspend') {
         db.prepare('UPDATE users SET suspended_until = NULL WHERE id = ?').run(uid);
-        audit(adminId, 'user.unsuspend', 'user', uid, {});
+        audit(actor.id, 'user.unsuspend', 'user', uid, {});
       } else if (b.action === 'logout') {
         db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(uid);
-        audit(adminId, 'user.logout_all', 'user', uid, {});
+        audit(actor.id, 'user.logout_all', 'user', uid, {});
       }
     }
   });
@@ -597,11 +716,14 @@ router.post('/users/bulk', validate(bulkUsersSchema), (req, res) => {
     if ((b.action === 'ban' || b.action === 'logout') && io) io.in('user:' + uid).disconnectSockets(true);
     emitAccount(io, uid);
   }
+  if (b.action === 'ban' || b.action === 'suspend') {
+    for (const uid of affected) notifyOwner(req, b.action === 'ban' ? 'user.ban' : 'user.suspend', 'user', uid, rows.get(uid).username);
+  }
   res.json({ users: ids.map((id) => adminUser(userWithCount(id))) });
 });
 
 // GET /users/:id
-router.get('/users/:id', (req, res) => {
+router.get('/users/:id', requirePerm('view_users'), (req, res) => {
   const uid = parseId(req.params.id);
   const row = userWithCount(uid);
   if (!row) throw new HttpError(404, 'User not found');
@@ -615,76 +737,117 @@ router.get('/users/:id', (req, res) => {
 });
 
 // PATCH /users/:id
+// Each field needs its permission: displayName/username/bio edit_users, banned/banReason ban_users, suspendedUntil
+// suspend_users, role manage_roles, resetStrikes review_flags. A ban or suspension needs a reason (safety_require_reason).
 // resetStrikes: strikes become 0 and every non-dismissed flag of the user is marked dismissed
-// (reviewedBy = acting admin); messages hidden only by those flags are un-hidden.
+// (reviewedBy = acting staff member); messages hidden only by those flags are un-hidden.
+// Editing your own profile is allowed for the owner only; your own role/ban/suspension is always refused.
 router.patch('/users/:id', validate(patchUserSchema), (req, res) => {
   const uid = parseId(req.params.id);
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
   const b = req.body;
-  const adminId = req.user.id;
-  const self = uid === adminId;
+  const actor = req.user;
+  const self = uid === actor.id;
+
+  if (b.displayName !== undefined || b.username !== undefined || b.bio !== undefined) assertPerm(actor, 'edit_users');
+  if (b.banned !== undefined || b.banReason !== undefined) assertPerm(actor, 'ban_users');
+  if (b.suspendedUntil !== undefined) assertPerm(actor, 'suspend_users');
+  if (b.role !== undefined) assertPerm(actor, 'manage_roles');
+  if (b.resetStrikes) assertPerm(actor, 'review_flags');
+
   const roleChange = b.role !== undefined && b.role !== target.role;
   const wasBanned = target.banned_at != null;
   const willBan = b.banned === true && !wasBanned;
   const willUnban = b.banned === false && wasBanned;
+  const suspending = b.suspendedUntil != null;
 
-  if (self && roleChange) throw new HttpError(400, 'You cannot change your own role');
-  if (self && b.banned === true) throw new HttpError(400, 'You cannot ban yourself');
-  if (self && b.suspendedUntil != null) throw new HttpError(400, 'You cannot suspend yourself');
-  // Defensive: the acting admin is always an active admin and self-changes are refused above,
-  // so this only fires if that invariant is ever broken.
-  const losesActiveAdmin = target.role === 'admin' && !wasBanned && (willBan || (roleChange && b.role !== 'admin'));
-  if (losesActiveAdmin && countActiveAdmins(uid) === 0) throw new HttpError(400, 'Cannot remove the last active admin');
+  if (self) {
+    if (roleChange) throw new HttpError(400, 'You cannot change your own role');
+    if (b.banned === true) throw new HttpError(400, 'You cannot ban yourself');
+    if (suspending) throw new HttpError(400, 'You cannot suspend yourself');
+    if (!isOwner(actor)) throw new HttpError(403, 'You cannot act on this user');
+  } else {
+    assertCanActOn(actor, target);
+    if (roleChange && !assignableRoles(actor).includes(b.role)) throw new HttpError(403, 'You cannot assign that role');
+  }
+  if (b.username !== undefined && b.username !== target.username
+    && db.prepare('SELECT 1 FROM users WHERE username = ? AND id != ?').get(b.username, uid)) {
+    throw new HttpError(409, 'Username is already taken');
+  }
+  if (willBan) requireReason(b.reason ?? b.banReason);
+  if (suspending) requireReason(b.reason);
+  assertActionBudget(actor, (willBan ? 1 : 0) + (suspending ? 1 : 0));
+
+  // Profile fields that actually change, as audit-ready [old, new] pairs.
+  const changes = {};
+  const profileCol = { displayName: 'display_name', username: 'username', bio: 'bio' };
+  const profileOld = { displayName: target.display_name, username: target.username, bio: target.bio };
+  for (const key of Object.keys(profileCol)) {
+    if (b[key] !== undefined && b[key] !== profileOld[key]) changes[key] = [profileOld[key], b[key]];
+  }
 
   tx(() => {
+    if (Object.keys(changes).length) {
+      const keys = Object.keys(changes);
+      db.prepare(`UPDATE users SET ${keys.map((k) => `${profileCol[k]} = ?`).join(', ')} WHERE id = ?`)
+        .run(...keys.map((k) => changes[k][1]), uid);
+      audit(actor.id, 'user.edit', 'user', uid, { changes });
+    }
     if (roleChange) {
       db.prepare('UPDATE users SET role = ? WHERE id = ?').run(b.role, uid);
-      audit(adminId, 'user.role', 'user', uid, { from: target.role, to: b.role });
+      audit(actor.id, 'user.role', 'user', uid, { from: target.role, to: b.role });
     }
     if (willBan) {
+      const reason = b.banReason ?? b.reason ?? '';
       db.prepare('UPDATE users SET banned_at = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?')
-        .run(now(), b.banReason ?? '', uid);
-      audit(adminId, 'user.ban', 'user', uid, { reason: b.banReason ?? '' });
+        .run(now(), reason, uid);
+      audit(actor.id, 'user.ban', 'user', uid, { reason });
     } else if (willUnban) {
       db.prepare('UPDATE users SET banned_at = NULL, ban_reason = NULL WHERE id = ?').run(uid);
-      audit(adminId, 'user.unban', 'user', uid, {});
+      audit(actor.id, 'user.unban', 'user', uid, {});
     } else if (wasBanned && b.banReason !== undefined) {
       db.prepare('UPDATE users SET ban_reason = ? WHERE id = ?').run(b.banReason, uid);
     }
     if (b.suspendedUntil !== undefined) {
       db.prepare('UPDATE users SET suspended_until = ? WHERE id = ?').run(b.suspendedUntil, uid);
-      audit(adminId, b.suspendedUntil ? 'user.suspend' : 'user.unsuspend', 'user', uid, { until: b.suspendedUntil });
+      audit(actor.id, b.suspendedUntil ? 'user.suspend' : 'user.unsuspend', 'user', uid,
+        b.suspendedUntil ? { until: b.suspendedUntil, reason: b.reason ?? '' } : { until: b.suspendedUntil });
     }
     if (b.resetStrikes) {
       const open = db.prepare("SELECT * FROM moderation_flags WHERE user_id = ? AND status != 'dismissed'").all(uid);
-      for (const f of open) dismissFlag(f, adminId);
+      for (const f of open) dismissFlag(f, actor.id);
       db.prepare('UPDATE users SET strikes = 0 WHERE id = ?').run(uid);
-      audit(adminId, 'user.reset_strikes', 'user', uid, { dismissed: open.length });
-    }
-    if (b.displayName !== undefined) {
-      db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(b.displayName, uid);
-      audit(adminId, 'user.rename', 'user', uid, { displayName: b.displayName });
+      audit(actor.id, 'user.reset_strikes', 'user', uid, { dismissed: open.length });
     }
   });
 
   const io = ioOf(req);
   if (willBan && io) io.in('user:' + uid).disconnectSockets(true);
+  if (roleChange) syncStaffRoom(io, uid);
+  if (roleChange || Object.keys(changes).length) broadcastUserUpdated(io, uid);
   emitAccount(io, uid);
+  if (willBan) notifyOwner(req, 'user.ban', 'user', uid, target.username);
+  if (suspending) notifyOwner(req, 'user.suspend', 'user', uid, target.username);
   res.json(adminUser(userWithCount(uid)));
 });
 
-// DELETE /users/:id
-router.delete('/users/:id', (req, res) => {
+// DELETE /users/:id {reason}. Owner only while safety_owner_only_delete is on (otherwise delete_users + hierarchy).
+router.delete('/users/:id', requirePerm('delete_users'), validate(deleteUserSchema), (req, res) => {
   const uid = parseId(req.params.id);
-  if (uid === req.user.id) throw new HttpError(400, 'You cannot delete your own account here');
+  const actor = req.user;
+  if (getSetting('safety_owner_only_delete') && !isOwner(actor)) throw new HttpError(403, 'Only the owner can delete accounts');
+  if (uid === actor.id) throw new HttpError(400, 'You cannot delete your own account here');
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
-  const isActiveAdmin = target.role === 'admin' && target.banned_at == null;
-  if (isActiveAdmin && countActiveAdmins(uid) === 0) throw new HttpError(400, 'Cannot remove the last active admin');
+  assertCanActOn(actor, target);
+  const reason = req.body.reason ?? '';
+  requireReason(reason);
+  assertActionBudget(actor, 1);
 
   const memberOf = deleteUserCascade(uid);
-  audit(req.user.id, 'user.delete', 'user', uid, { username: target.username });
+  audit(actor.id, 'user.delete', 'user', uid, { username: target.username, reason });
+  notifyOwner(req, 'user.delete', 'user', uid, target.username);
 
   const io = ioOf(req);
   if (io) {
@@ -697,24 +860,30 @@ router.delete('/users/:id', (req, res) => {
   res.status(204).end();
 });
 
-// POST /users/:id/reset-password
-router.post('/users/:id/reset-password', validate(resetPasswordSchema), async (req, res) => {
+// POST /users/:id/reset-password (own password: use Settings, not here)
+router.post('/users/:id/reset-password', requirePerm('reset_passwords'), validate(resetPasswordSchema), async (req, res) => {
   const uid = parseId(req.params.id);
-  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid === req.user.id) throw new HttpError(400, 'Use Settings to change your own password');
+  assertCanActOn(req.user, target);
   const hash = await hashPassword(req.body.newPassword);
   tx(() => {
     db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(hash, uid);
     audit(req.user.id, 'user.reset_password', 'user', uid, {});
   });
   ioOf(req)?.in('user:' + uid).disconnectSockets(true);
+  notifyOwner(req, 'user.reset_password', 'user', uid, target.username);
   res.status(204).end();
 });
 
 // POST /users/:id/logout-all: revokes every session of the user and drops their sockets.
-router.post('/users/:id/logout-all', (req, res) => {
+router.post('/users/:id/logout-all', requirePerm('logout_users'), (req, res) => {
   const uid = parseId(req.params.id);
   if (uid === req.user.id) throw new HttpError(400, 'You cannot sign yourself out here');
-  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  assertCanActOn(req.user, target);
   tx(() => {
     db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(uid);
     audit(req.user.id, 'user.logout_all', 'user', uid, {});
@@ -723,18 +892,44 @@ router.post('/users/:id/logout-all', (req, res) => {
   res.status(204).end();
 });
 
+// POST /owner/transfer {userId, password} -> owner only. The caller becomes admin, the target becomes owner.
+router.post('/owner/transfer', requirePerm('transfer_ownership'), validate(transferSchema), async (req, res) => {
+  const actor = req.user;
+  if (!(await verifyPassword(req.body.password, actor.password_hash))) throw new HttpError(401, 'Password is incorrect');
+  const target = userRow(req.body.userId);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (target.id === actor.id) throw new HttpError(400, 'You already own this site');
+  if (target.banned_at != null) throw new HttpError(400, 'This account is banned');
+  tx(() => {
+    db.prepare("UPDATE users SET role = 'owner' WHERE id = ?").run(target.id);
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(actor.id);
+    audit(actor.id, 'owner.transfer', 'user', target.id, { from: actor.id, to: target.id, username: target.username });
+  });
+  const io = ioOf(req);
+  for (const id of [target.id, actor.id]) {
+    syncStaffRoom(io, id);
+    broadcastUserUpdated(io, id);
+    emitAccount(io, id);
+  }
+  res.json({ owner: adminUser(userWithCount(target.id)), previousOwner: adminUser(userWithCount(actor.id)) });
+});
+
 // GET /users/:id/notes
-router.get('/users/:id/notes', (req, res) => {
+router.get('/users/:id/notes', requirePerm('view_users'), (req, res) => {
   const uid = parseId(req.params.id);
   if (!userRow(uid)) throw new HttpError(404, 'User not found');
   res.json({ notes: notesOf(uid) });
 });
 
-// POST /users/:id/notes {body, kind: 'note'|'warning'}. A warning is also pushed to the user as account:warning.
+// POST /users/:id/notes {body, kind: 'note'|'warning'}. Plain notes need view_users, warnings need suspend_users.
+// A warning is also pushed to the user as account:warning. Writing about someone else needs hierarchy.
 router.post('/users/:id/notes', validate(noteSchema), (req, res) => {
   const uid = parseId(req.params.id);
-  if (!userRow(uid)) throw new HttpError(404, 'User not found');
   const { body, kind } = req.body;
+  assertPerm(req.user, kind === 'warning' ? 'suspend_users' : 'view_users');
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid !== req.user.id) assertCanActOn(req.user, target);
   const at = now();
   const noteId = tx(() => {
     const id = Number(db.prepare('INSERT INTO user_notes (user_id, admin_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -746,11 +941,16 @@ router.post('/users/:id/notes', validate(noteSchema), (req, res) => {
   res.status(201).json({ note: serializeNote(noteId) });
 });
 
-// DELETE /notes/:noteId
+// DELETE /notes/:noteId (same permission and hierarchy as writing that note)
 router.delete('/notes/:noteId', (req, res) => {
   const id = parseId(req.params.noteId);
   const row = db.prepare('SELECT * FROM user_notes WHERE id = ?').get(id);
   if (!row) throw new HttpError(404, 'Note not found');
+  assertPerm(req.user, row.kind === 'warning' ? 'suspend_users' : 'view_users');
+  if (row.user_id !== req.user.id) {
+    const target = userRow(row.user_id);
+    if (target) assertCanActOn(req.user, target);
+  }
   tx(() => {
     db.prepare('DELETE FROM user_notes WHERE id = ?').run(id);
     audit(req.user.id, 'user.note_delete', 'user', row.user_id, { noteId: id, kind: row.kind });
@@ -761,13 +961,13 @@ router.delete('/notes/:noteId', (req, res) => {
 // ---------- invites ----------
 
 // GET /invites
-router.get('/invites', (_req, res) => {
+router.get('/invites', requirePerm('manage_invites'), (_req, res) => {
   const rows = db.prepare('SELECT * FROM invites ORDER BY created_at DESC, code LIMIT 500').all();
   res.json({ invites: rows.map(serializeInvite) });
 });
 
 // POST /invites {maxUses?, expiresInHours?, note?} -> {invite}. Code: 10 url-safe random characters.
-router.post('/invites', validate(inviteSchema), (req, res) => {
+router.post('/invites', requirePerm('manage_invites'), validate(inviteSchema), (req, res) => {
   const b = req.body;
   const createdAt = now();
   const expiresAt = b.expiresInHours ? createdAt + b.expiresInHours * 3600e3 : null;
@@ -790,7 +990,7 @@ router.post('/invites', validate(inviteSchema), (req, res) => {
 });
 
 // DELETE /invites/:code
-router.delete('/invites/:code', (req, res) => {
+router.delete('/invites/:code', requirePerm('manage_invites'), (req, res) => {
   const code = String(req.params.code);
   const row = db.prepare('SELECT * FROM invites WHERE code = ?').get(code);
   if (!row) throw new HttpError(404, 'Invite not found');
@@ -804,7 +1004,7 @@ router.delete('/invites/:code', (req, res) => {
 // ---------- conversations ----------
 
 // GET /conversations?q=&page=
-router.get('/conversations', (req, res) => {
+router.get('/conversations', requirePerm('view_conversations'), (req, res) => {
   const { q, page } = parseQuery(conversationsQuery, req.query);
   const where = [];
   const params = [];
@@ -841,19 +1041,22 @@ router.get('/conversations', (req, res) => {
   });
 });
 
-// GET /conversations/:id/messages?before=&after=&around=&limit=
-// Admins read any conversation, including hidden bodies. Each admin/conversation view is audited at most once an hour.
+// GET /conversations/:id/messages?before=&after=&around=&limit=&reason=
+// Staff read any conversation, including hidden bodies. Each staff/conversation view is audited at most once an hour
+// (per reason when one is given). With safety_transcript_reason on, ?reason= (>= 3 chars) is required and recorded.
 // around=<msgId>: a window centred on that message (limit/2 newer, the rest older including the anchor).
 // after=<msgId>: the next newer page (ascending), with hasNewer. before=<msgId>: the next older page.
-router.get('/conversations/:id/messages', (req, res) => {
+router.get('/conversations/:id/messages', requirePerm('view_conversations'), (req, res) => {
   const convId = parseId(req.params.id);
   if (!db.prepare('SELECT id FROM conversations WHERE id = ?').get(convId)) throw new HttpError(404, 'Conversation not found');
-  const { before, after, around, limit } = parseQuery(messagesQuery, req.query);
+  const { before, after, around, limit, reason: rawReason } = parseQuery(messagesQuery, req.query);
+  const reason = (rawReason ?? '').trim();
+  if ((getSetting('safety_transcript_reason') || reason) && reason.length < 3) throw new HttpError(400, 'Please give a reason');
 
-  const key = `${req.user.id}:${convId}`;
+  const key = reason ? `${req.user.id}:${convId}:${reason}` : `${req.user.id}:${convId}`;
   const ts = now();
   if (ts - (viewLog.get(key) ?? 0) > VIEW_AUDIT_MS) {
-    audit(req.user.id, 'view_conversation', 'conversation', convId, {});
+    audit(req.user.id, 'view_conversation', 'conversation', convId, reason ? { reason } : {});
     viewLog.set(key, ts);
   }
   // Keep the throttle map bounded: forget views older than the throttle window.
@@ -899,23 +1102,25 @@ router.get('/conversations/:id/messages', (req, res) => {
 
 // ---------- messages ----------
 
-// DELETE /messages/:id (soft delete)
-router.delete('/messages/:id', (req, res) => {
+// DELETE /messages/:id (soft delete). Counts toward the destructive budget when it actually deletes.
+router.delete('/messages/:id', requirePerm('delete_messages'), (req, res) => {
   const mid = parseId(req.params.id);
   const row = msgRow(mid);
   if (!row) throw new HttpError(404, 'Message not found');
   if (row.deleted_at == null) {
+    assertActionBudget(req.user, 1);
     tx(() => {
       softDeleteMessage(mid);
       audit(req.user.id, 'message.delete', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id });
     });
     broadcastMessage(ioOf(req), row.conversation_id, mid);
+    notifyOwner(req, 'message.delete', 'message', mid, `message #${mid}`);
   }
   res.status(204).end();
 });
 
 // POST /messages/:id/hide {hidden}
-router.post('/messages/:id/hide', validate(hideSchema), (req, res) => {
+router.post('/messages/:id/hide', requirePerm('hide_messages'), validate(hideSchema), (req, res) => {
   const mid = parseId(req.params.id);
   const row = msgRow(mid);
   if (!row) throw new HttpError(404, 'Message not found');
@@ -931,7 +1136,7 @@ router.post('/messages/:id/hide', validate(hideSchema), (req, res) => {
 // ---------- moderation flags ----------
 
 // GET /flags?status=&page=
-router.get('/flags', (req, res) => {
+router.get('/flags', requirePerm('review_flags'), (req, res) => {
   const { status, source, severity, category, page } = parseQuery(flagsQuery, req.query);
   const where = [];
   const params = [];
@@ -951,7 +1156,7 @@ router.get('/flags', (req, res) => {
 });
 
 // POST /flags/:id/review {action: 'uphold'|'dismiss'|'reopen'} -> Flag
-router.post('/flags/:id/review', validate(reviewSchema), (req, res) => {
+router.post('/flags/:id/review', requirePerm('review_flags'), validate(reviewSchema), (req, res) => {
   const id = parseId(req.params.id);
   const row = db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id);
   if (!row) throw new HttpError(404, 'Flag not found');
@@ -970,7 +1175,7 @@ router.post('/flags/:id/review', validate(reviewSchema), (req, res) => {
 });
 
 // POST /flags/bulk-review {ids (<=100), action: 'uphold'|'dismiss'} -> {flags}. All or nothing.
-router.post('/flags/bulk-review', validate(bulkReviewSchema), (req, res) => {
+router.post('/flags/bulk-review', requirePerm('review_flags'), validate(bulkReviewSchema), (req, res) => {
   const ids = [...new Set(req.body.ids)];
   const rows = ids.map((id) => db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id));
   const missing = ids.filter((_, i) => !rows[i]);
@@ -996,15 +1201,21 @@ router.post('/flags/bulk-review', validate(bulkReviewSchema), (req, res) => {
 
 // ---------- settings ----------
 
-// GET /settings
+// GET /settings: every staff role can read it (role_permissions and safety_* included).
 router.get('/settings', (_req, res) => {
   res.json(getPublicSettings());
 });
 
-// PATCH /settings. The API key is write-only: it is never returned or audited.
-// registration_mode is applied after registration_open, so the explicit mode wins when both are sent.
-router.patch('/settings', validate(settingsSchema), (req, res) => {
+/** Keeps the owner-only keys out of admin/mod lists and fills in the lists that were not sent. */
+function applyRolePermissionsPatch(body) {
+  if (body.role_permissions !== undefined) body.role_permissions = mergeRolePermissions(body.role_permissions);
+}
+
+// PATCH /settings. Each changed key needs its permission (see permissions.permissionForSetting). The API keys are
+// write-only: never returned or audited. registration_mode is applied after registration_open, so the explicit mode wins.
+router.patch('/settings', requireSettingPerms, validate(settingsSchema), (req, res) => {
   const body = req.body;
+  applyRolePermissionsPatch(body);
   const keys = Object.keys(body).sort((a, b) => (a === 'registration_mode') - (b === 'registration_mode'));
   const previousAnnouncement = getSetting('announcement');
   tx(() => {
@@ -1021,6 +1232,7 @@ router.patch('/settings', validate(settingsSchema), (req, res) => {
       ...(Object.keys(values).length ? { values } : {}),
     });
   });
+  if (keys.includes('role_permissions')) syncStaffRooms(ioOf(req));
   if (keys.includes('announcement') && body.announcement !== previousAnnouncement) {
     ioOf(req)?.emit('announcement', { text: body.announcement });
   }
@@ -1028,7 +1240,7 @@ router.patch('/settings', validate(settingsSchema), (req, res) => {
 });
 
 // POST /blocklist/test {text} -> {matches: [{id, pattern, action, severity}]}. Nothing is written.
-router.post('/blocklist/test', validate(blocklistTestSchema), (req, res) => {
+router.post('/blocklist/test', requirePerm('manage_blocklist'), validate(blocklistTestSchema), (req, res) => {
   const matches = matchBlocklist(req.body.text, blocklistEntries()) ?? [];
   res.json({
     matches: matches.map((m) => ({ id: m.id, pattern: m.pattern, action: m.action, severity: m.severity })),
@@ -1036,7 +1248,7 @@ router.post('/blocklist/test', validate(blocklistTestSchema), (req, res) => {
 });
 
 // POST /settings/test -> { ok, model, error?, latencyMs }
-router.post('/settings/test', async (req, res) => {
+router.post('/settings/test', requirePerm('manage_ai'), async (req, res) => {
   const m = await mod().catch(() => null);
   if (typeof m?.testConnection !== 'function') throw new HttpError(503, 'Moderation is not available');
   const provider = ['openrouter', 'gemini'].includes(req.body?.provider) ? req.body.provider : undefined;
@@ -1044,7 +1256,7 @@ router.post('/settings/test', async (req, res) => {
 });
 
 // GET /moderation/status -> provider quotas/cooldowns + backlog of messages waiting to be scanned
-router.get('/moderation/status', async (_req, res) => {
+router.get('/moderation/status', requirePerm('view_dashboard'), async (_req, res) => {
   const m = await mod().catch(() => null);
   if (typeof m?.moderationStatus !== 'function') throw new HttpError(503, 'Moderation is not available');
   res.json(m.moderationStatus());
@@ -1053,7 +1265,7 @@ router.get('/moderation/status', async (_req, res) => {
 // ---------- announcements ----------
 
 // POST /broadcast {text} - sets the announcement banner and pushes it to everyone.
-router.post('/broadcast', validate(broadcastSchema), (req, res) => {
+router.post('/broadcast', requirePerm('broadcast'), validate(broadcastSchema), (req, res) => {
   const text = req.body.text;
   tx(() => {
     setSetting('announcement', text);
@@ -1065,10 +1277,11 @@ router.post('/broadcast', validate(broadcastSchema), (req, res) => {
 
 // ---------- audit ----------
 
-// GET /audit?action=&adminId=&from=&to=&page=&format=csv
+// GET /audit?action=&adminId=&from=&to=&page=&format=csv  (format=csv also needs export_data)
 // from and to are both inclusive on created_at (epoch ms, or any Date.parse-able string). format=csv exports all matches.
-router.get('/audit', (req, res) => {
+router.get('/audit', requirePerm('view_audit'), (req, res) => {
   const q = parseQuery(auditQuery, req.query);
+  if (q.format === 'csv') assertPerm(req.user, 'export_data');
   const from = parseTime(q.from, 'from');
   const to = parseTime(q.to, 'to');
   const where = [];

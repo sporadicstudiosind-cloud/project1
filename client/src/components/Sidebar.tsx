@@ -4,6 +4,7 @@ import { useAppState } from '../hooks'
 import type { Conversation, Dialog, Me } from '../types'
 import { EmptyState, Kbd } from '../ui'
 import { AdminButton } from './admin/AdminButton'
+import { useFlip } from '../motion/useFlip'
 import { ConversationRow } from './sidebar/ConversationRow'
 import { FolderTabs } from './sidebar/FolderTabs'
 import { MeCard } from './sidebar/MeCard'
@@ -12,6 +13,9 @@ import { Icon, IconButton } from './Icon'
 import { FIcon } from './featureIcons'
 import './features.css'
 import './sidebar/sidebar.css'
+// ---- v4:CLIENT-ADMIN imports ----
+import { isStaff } from './admin/access'
+// ---- end v4:CLIENT-ADMIN imports ----
 
 interface SidebarProps {
   me: Me
@@ -121,6 +125,9 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
     </li>
   )
 
+  // Rows glide to their new place when the order changes (pins, new messages moving a row to the top).
+  useFlip(listRef, '.conv-li', [...visible, ...archivedRows].map((c) => c.id).join(','))
+
   const emptyText = all.length === 0 ? EMPTY_TAB_TEXT.all : q ? `No conversations match "${filter.trim()}".` : EMPTY_TAB_TEXT[tab]
 
   return (
@@ -131,7 +138,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           <span>SillyChat</span>
         </div>
         <div className="head-actions">
-          {me.role === 'admin' && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
+          {isStaff(me.role) && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
           <IconButton label="Search messages" testid="search-button" onClick={() => onDialog({ kind: 'search' })}>
             <Icon name="search" />
           </IconButton>

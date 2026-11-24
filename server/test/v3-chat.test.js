@@ -33,7 +33,7 @@ const flagsFor = (messageId) => db.prepare('SELECT * FROM moderation_flags WHERE
 let root; // site admin
 beforeAll(async () => {
   root = await makeUser(app, { prefix: 'root' });
-  expect(root.user.role).toBe('admin');
+  expect(root.user.role).toBe('owner');
 });
 beforeEach(() => {
   db.prepare("DELETE FROM settings WHERE key = 'blocklist'").run();

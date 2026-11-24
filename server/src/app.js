@@ -8,6 +8,7 @@ import { db } from './db.js';
 import { HttpError, tokenFromReq } from './middleware.js';
 import { verifyToken, tokenMatchesUser } from './security.js';
 import { getSetting, getRegistrationMode, activeAnnouncement } from './settings.js';
+import { isSiteAdmin } from './permissions.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
 import conversationsRouter from './routes/conversations.js';
@@ -15,6 +16,8 @@ import messagesRouter from './routes/messages.js';
 import uploadsRouter from './routes/uploads.js';
 import featuresRouter from './routes/features.js';
 import adminRouter from './routes/admin.js';
+import gifsRouter from './routes/gifs.js';
+import { gifsEnabled } from './gifs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
@@ -34,7 +37,7 @@ export function maintenanceGate(req, res, next) {
   const payload = verifyToken(tokenFromReq(req) || '');
   const user = payload ? db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) : undefined;
   if (!user || !tokenMatchesUser(payload, user)) return next();
-  if (user.role === 'admin') return next();
+  if (isSiteAdmin(user)) return next();
   res.status(503).json({ error: getSetting('maintenance_message') || MAINTENANCE_DEFAULT, maintenance: true });
 }
 
@@ -56,9 +59,11 @@ export function createApp({ io } = {}) {
       maintenance: { on: !!getSetting('maintenance_mode'), message: getSetting('maintenance_message') || '' },
       registrationMode,
       registrationOpen: registrationMode !== 'closed',
+      allowUsernameChange: getSetting('allow_username_change') !== false,
       // Only inside the announcement's schedule window (null bounds are open-ended).
       announcement: activeAnnouncement(),
       moderationEnabled: !!getSetting('moderation_enabled') && !!getSetting('openrouter_api_key'),
+      gifsEnabled: gifsEnabled(),
     });
   });
   app.use('/api', maintenanceGate);
@@ -69,6 +74,7 @@ export function createApp({ io } = {}) {
   app.use('/api/uploads', uploadsRouter);
   app.use('/api/admin', adminRouter);
   app.use(featuresRouter);
+  app.use(gifsRouter);
   // User uploads are untrusted: sandbox them (no script, no same-origin access) and force download for
   // anything that isn't inert media, so a mislabelled file can never run as a page on our origin.
   const INLINE_OK = /\.(png|jpe?g|gif|webp|avif|bmp|ico|mp4|webm|mov|mp3|wav|ogg|m4a|txt|pdf)$/i;
@@ -93,7 +99,13 @@ export function createApp({ io } = {}) {
   app.use((err, _req, res, _next) => {
     const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
     if (status >= 500) console.error(err);
-    res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
+    const body = { error: status >= 500 ? 'Internal server error' : err.message };
+    if (status < 500 && err.permission) body.permission = err.permission;
+    if (status === 429 && err.retryAfter != null) {
+      body.retryAfter = err.retryAfter;
+      res.set('Retry-After', String(err.retryAfter));
+    }
+    res.status(status).json(body);
   });
   return app;
 }

@@ -8,6 +8,7 @@ import { all, batch, first, now, run, stmt } from '../db';
 import { assertCanPost, body, query, requireAuth, requireMember, later, online, HttpError, isBlockedBetween, type Ctx } from '../http';
 import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, toPublicUser } from '../serialize';
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
+import { isSiteAdmin, isStaff } from '../permissions';
 
 const r = new Hono<AppEnv>();
 r.use(requireAuth);
@@ -155,7 +156,7 @@ r.get('/:id', async (c) => {
 // --- rename / topic (group, owner/admin) and slow mode (group owner/admin, or site admin) ---
 r.patch('/:id', async (c) => {
   const me = c.get('user').id;
-  const siteAdmin = c.get('user').role === 'admin';
+  const siteAdmin = isSiteAdmin(c.get('user').role);
   const input = await body(c, patchSchema);
   const convId = parseId(c.req.param('id'));
   const conv = await first<any>(c.env.DB, 'SELECT * FROM conversations WHERE id = ?', convId);
@@ -296,7 +297,7 @@ r.get('/:id/media', async (c) => {
   const me = c.get('user');
   await requireMember(c, convId);
   const db = c.env.DB;
-  const admin = me.role === 'admin' ? 1 : 0;
+  const admin = isStaff(me.role) ? 1 : 0;
   // Hidden messages are visible to their author and to site admins only.
   const visible = '(hidden_at IS NULL OR user_id = ? OR ? = 1)';
   const cursor = before ?? null;

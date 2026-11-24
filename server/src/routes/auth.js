@@ -16,8 +16,11 @@ const AVATAR_PALETTE = [
   '#3b82f6', '#4f46e5', '#9333ea', '#ec4899', '#64748b',
 ];
 
+/** Usernames: 3-24 letters, digits or underscores (shared by register, admin edits and self-service changes). */
+export const usernameSchema = z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores');
+
 const registerSchema = z.object({
-  username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores'),
+  username: usernameSchema,
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
   inviteCode: z.string().trim().max(64).optional(), // required when registration_mode is 'invite' (not for the first user)
@@ -97,7 +100,7 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
   let id;
   try {
     id = tx(() => {
-      // First account ever created becomes the admin (decided inside the transaction to avoid races).
+      // First account ever created becomes the owner (decided inside the transaction to avoid races).
       const first = db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
       // Re-read the mode inside the transaction so a change made while hashing is respected.
       const mode = getRegistrationMode();
@@ -105,7 +108,7 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
       if (!first && mode === 'invite') consumeInvite(inviteCode);
       const r = db.prepare(
         'INSERT INTO users (username, display_name, password_hash, avatar_color, created_at, role) VALUES (?, ?, ?, ?, ?, ?)',
-      ).run(username, displayName ?? username, passwordHash, avatarColor, now(), first ? 'admin' : 'user');
+      ).run(username, displayName ?? username, passwordHash, avatarColor, now(), first ? 'owner' : 'user');
       return Number(r.lastInsertRowid);
     });
   } catch (e) {

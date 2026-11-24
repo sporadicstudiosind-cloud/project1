@@ -6,9 +6,10 @@ import type { UserRow } from '../env';
 import { first, all, batch, stmt, inList, run } from '../db';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security';
 import { toMe, perMemberConversations } from '../serialize';
-import { getSetting, hasAdmin } from '../settings';
+import { getSetting, hasOwner, permissionsFor } from '../settings';
 import { emitToUsers, disconnectUser } from '../hub';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
+import { usernameSchema } from '../validation';
 
 const r = new Hono<AppEnv>();
 
@@ -18,7 +19,7 @@ const AVATAR_PALETTE = [
 ];
 
 const registerSchema = z.object({
-  username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores'),
+  username: usernameSchema,
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
   inviteCode: z.string().trim().max(64).optional(),
@@ -81,7 +82,7 @@ async function refundInvite(db: D1Database, code: string) {
 
 // POST /api/auth/register
 // registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed'. The first account is always allowed
-// and becomes the admin; its invite code (if any) is ignored.
+// and becomes the owner; its invite code (if any) is ignored.
 r.post('/register', async (c) => {
   rateLimit(c, 'sensitive', 10, 'Too many attempts, please try again later');
   const { username, password, displayName, inviteCode } = await body(c, registerSchema);
@@ -104,7 +105,7 @@ r.post('/register', async (c) => {
   // D1 has no transactions: decide "first user" right before the insert (the hash above is the slow part, so a
   // concurrent registration can still slip in; the post-insert check below repairs that).
   const countNow = await first<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM users');
-  const role = countNow?.n === 0 ? 'admin' : 'user';
+  const role = countNow?.n === 0 ? 'owner' : 'user';
   let user: UserRow | null;
   try {
     user = await stmt(db, `INSERT INTO users (username, display_name, password_hash, avatar_color, created_at, role)
@@ -120,13 +121,18 @@ r.post('/register', async (c) => {
     if (consumedInvite) await refundInvite(db, consumedInvite);
     throw new HttpError(500, 'Internal server error');
   }
-  if (user.role === 'user' && !(await hasAdmin(c.env))) {
-    // Race: two first registrations both saw zero users. Promote the oldest account so the instance has an admin.
-    const promoted = await first<{ id: number }>(db, "UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) RETURNING id");
-    if (promoted?.id === user.id) user.role = 'admin';
+  if (user.role === 'user' && !(await hasOwner(c.env))) {
+    // Race: two first registrations both saw zero users. Promote the oldest account so the instance has an owner.
+    const promoted = await first<{ id: number }>(db, "UPDATE users SET role = 'owner' WHERE id = (SELECT MIN(id) FROM users) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner') RETURNING id");
+    if (promoted?.id === user.id) user.role = 'owner';
+  }
+  if (user.role === 'owner') {
+    // Race: two first registrations both became owner. The lowest id keeps it; any other owner steps down to admin.
+    const stepped = await run(db, "UPDATE users SET role = 'admin' WHERE id = ? AND role = 'owner' AND EXISTS (SELECT 1 FROM users WHERE role = 'owner' AND id < ?)", user.id, user.id);
+    if (stepped.changes) user.role = 'admin';
   }
   await setSession(c, user.id);
-  return c.json({ user: toMe(user, await online(c)) }, 201);
+  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user.role)) }, 201);
 });
 
 // POST /api/auth/login
@@ -139,7 +145,7 @@ r.post('/login', async (c) => {
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
   if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
   await setSession(c, user.id);
-  return c.json({ user: toMe(user, await online(c)) });
+  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user.role)) });
 });
 
 // POST /api/auth/logout
@@ -150,7 +156,8 @@ r.post('/logout', (c) => {
 
 // GET /api/auth/me
 r.get('/me', requireAuth, async (c) => {
-  return c.json({ user: toMe(c.get('user'), await online(c)) });
+  const me = c.get('user');
+  return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me.role)) });
 });
 
 // POST /api/auth/change-password
@@ -177,6 +184,8 @@ r.delete('/account', requireAuth, async (c) => {
   if (!(await verifyPassword(password, user.password_hash))) {
     throw new HttpError(401, 'Password is incorrect');
   }
+  // Exactly one owner must exist, so the owner transfers ownership (POST /api/admin/owner/transfer) before deleting.
+  if (user.role === 'owner') throw new HttpError(400, 'Transfer ownership before deleting your account');
   const uid = user.id;
   const db = c.env.DB;
   const memberRows = await all<{ conversation_id: number; role: string }>(db,

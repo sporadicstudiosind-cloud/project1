@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { adminApi, adminUx2Api, type AdminUserPatch, type UserFilter } from '../../adminApi'
-import { errorMessage } from '../../api'
+import { ApiError } from '../../api'
 import { Avatar } from '../Avatar'
-import type { AdminUser, BulkUserAction, Flag } from '../../types'
-import { confirmDialog, promptDialog, toast, useFocusTrap } from '../../ui'
-import { fmtDate, fmtDateTime, Notice, Pager, RoleBadge, SeverityChip, useLoader, useNotice } from './shared'
+import { RoleBadge } from '../RoleBadge'
+import type { AdminUser, BulkUserAction, Flag, Me, UserRole } from '../../types'
+import { confirmDialog, toast, useFocusTrap } from '../../ui'
+import {
+  assignableRoles,
+  can,
+  canActOn,
+  hierarchyReason,
+  isOwner,
+  missing,
+  ROLE_LABEL,
+  ROLE_RANK,
+  useSafety,
+  type SafetyPolicy,
+} from './access'
+import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, reportError, SeverityChip, useLoader, useNotice } from './shared'
 import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSections'
 import './ux2/ux2.css'
 
@@ -23,12 +36,26 @@ const BULK_SUSPEND_HOURS = [
   { hours: 168, label: '7 days' },
 ]
 const MAX_REASON = 300
+const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
+const ROLE_ORDER: UserRole[] = ['owner', 'admin', 'mod', 'user']
+// ---- v4:CLIENT-ADMIN ----
+const ROLE_COPY: Record<UserRole, string> = {
+  owner: 'The owner role moves only through Transfer ownership.',
+  admin: 'Admins open the admin console and act within the permissions the owner has set.',
+  mod: 'Mods moderate within the permissions the owner has set. They cannot change roles.',
+  user: 'They lose access to the admin console at once.',
+}
+// ---- end v4:CLIENT-ADMIN ----
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-export function UsersTab({ meId }: { meId: number }) {
+/** First explanation that applies, or null when every check passes. */
+const firstReason = (...reasons: (string | null | undefined | false)[]): string | null => reasons.find((r): r is string => !!r) ?? null
+
+export function UsersTab({ me }: { me: Me }) {
+  const meId = me.id
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<UserFilter>('all')
@@ -37,6 +64,9 @@ export function UsersTab({ meId }: { meId: number }) {
   const [checked, setChecked] = useState<Set<number>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkHours, setBulkHours] = useState(24)
+  // ---- v4:CLIENT-ADMIN ----
+  const policy = useSafety()
+  // ---- end v4:CLIENT-ADMIN ----
 
   // Debounce the search box so each keystroke doesn't hit the server.
   useEffect(() => {
@@ -53,6 +83,12 @@ export function UsersTab({ meId }: { meId: number }) {
   // A selection belongs to the page it was made on.
   useEffect(() => setChecked(new Set()), [q, filter, page])
 
+  // ---- v4:CLIENT-ADMIN ----
+  /** Only accounts below the actor's role can be selected for bulk work (the server enforces the same rule). */
+  const selectable = (u: AdminUser) => canActOn(me, u)
+  const selectableIds = rows.filter(selectable).map((r) => r.id)
+  const bulkIds = rows.filter((r) => checked.has(r.id) && selectable(r)).map((r) => r.id)
+  // ---- end v4:CLIENT-ADMIN ----
   const toggle = (id: number) =>
     setChecked((cur) => {
       const next = new Set(cur)
@@ -61,12 +97,10 @@ export function UsersTab({ meId }: { meId: number }) {
       return next
     })
 
-  const selectable = rows.map((r) => r.id).filter((id) => id !== meId)
-  const allChecked = selectable.length > 0 && selectable.every((id) => checked.has(id))
-  const someChecked = selectable.some((id) => checked.has(id))
-  const toggleAll = () => setChecked(allChecked ? new Set() : new Set(selectable))
+  const allChecked = selectableIds.length > 0 && selectableIds.every((id) => checked.has(id))
+  const someChecked = selectableIds.some((id) => checked.has(id))
+  const toggleAll = () => setChecked(allChecked ? new Set() : new Set(selectableIds))
 
-  const bulkIds = [...checked].filter((id) => id !== meId)
   const bulkCount = bulkIds.length
 
   const runBulk = async (action: BulkUserAction, extra: { reason?: string; hours?: number } = {}) => {
@@ -78,21 +112,20 @@ export function UsersTab({ meId }: { meId: number }) {
       setChecked(new Set())
       users.reload()
     } catch (err) {
-      toast.error(errorMessage(err))
+      reportError(err)
     } finally {
       setBulkBusy(false)
     }
   }
 
   const bulkBan = async () => {
-    const reason = await promptDialog({
+    const reason = await askReason({
       title: `Ban ${plural(bulkCount, 'user')}`,
-      label: 'Ban reason (optional, shown in the audit log)',
       confirmLabel: 'Ban users',
-      placeholder: 'For example: repeated spam',
+      required: policy.requireReason,
     })
     if (reason === null) return
-    await runBulk('ban', { reason: reason.trim().slice(0, MAX_REASON) })
+    await runBulk('ban', { reason })
   }
 
   const bulkSuspend = async () => {
@@ -103,7 +136,10 @@ export function UsersTab({ meId }: { meId: number }) {
       confirmLabel: 'Suspend',
       danger: true,
     })
-    if (yes) await runBulk('suspend', { hours: bulkHours })
+    if (!yes) return
+    const reason = await askReason({ title: `Reason for suspending ${plural(bulkCount, 'user')}`, confirmLabel: 'Suspend', required: policy.requireReason })
+    if (reason === null) return
+    await runBulk('suspend', { hours: bulkHours, reason })
   }
 
   const bulkLogout = async () => {
@@ -120,9 +156,17 @@ export function UsersTab({ meId }: { meId: number }) {
     try {
       await adminUx2Api.downloadCsv(adminUx2Api.usersCsvPath(q, filter), 'sillychat-users.csv')
     } catch (err) {
-      toast.error(errorMessage(err))
+      reportError(err)
     }
   }
+
+  // ---- v4:CLIENT-ADMIN ----
+  const bulkReason = (perm: string) => firstReason(missing(me, perm), bulkCount === 0 ? 'Select at least one account below your role.' : null)
+  const banBulkReason = bulkReason('ban_users')
+  const suspendBulkReason = bulkReason('suspend_users')
+  const logoutBulkReason = bulkReason('logout_users')
+  const canExport = can(me, 'export_data')
+  // ---- end v4:CLIENT-ADMIN ----
 
   return (
     <div className="admin-stack">
@@ -153,9 +197,11 @@ export function UsersTab({ meId }: { meId: number }) {
             </button>
           ))}
         </div>
-        <button type="button" className="btn small" data-testid="admin-users-csv" onClick={() => void exportCsv()}>
-          Export CSV
-        </button>
+        <Guard allowed={canExport} reason={missing(me, 'export_data')}>
+          <button type="button" className="btn small" data-testid="admin-users-csv" onClick={() => void exportCsv()}>
+            Export CSV
+          </button>
+        </Guard>
       </div>
 
       {checked.size > 0 && (
@@ -163,17 +209,22 @@ export function UsersTab({ meId }: { meId: number }) {
           <span className="ux2-bulkbar-count" data-testid="admin-bulk-count">
             {plural(bulkCount, 'user')} selected
           </span>
-          <button type="button" className="btn small danger" data-testid="admin-bulk-ban" disabled={bulkBusy || bulkCount === 0} onClick={() => void bulkBan()}>
-            Ban...
-          </button>
-          <button type="button" className="btn small" data-testid="admin-bulk-unban" disabled={bulkBusy || bulkCount === 0} onClick={() => void runBulk('unban')}>
-            Unban
-          </button>
+          <Guard allowed={!banBulkReason} reason={banBulkReason}>
+            <button type="button" className="btn small danger" data-testid="admin-bulk-ban" disabled={bulkBusy} onClick={() => void bulkBan()}>
+              Ban...
+            </button>
+          </Guard>
+          <Guard allowed={!banBulkReason} reason={banBulkReason}>
+            <button type="button" className="btn small" data-testid="admin-bulk-unban" disabled={bulkBusy} onClick={() => void runBulk('unban')}>
+              Unban
+            </button>
+          </Guard>
           <select
             className="input"
             aria-label="Suspension length"
             value={bulkHours}
             data-testid="admin-bulk-hours"
+            disabled={!!suspendBulkReason}
             onChange={(e) => setBulkHours(Number(e.target.value))}
           >
             {BULK_SUSPEND_HOURS.map((h) => (
@@ -182,19 +233,27 @@ export function UsersTab({ meId }: { meId: number }) {
               </option>
             ))}
           </select>
-          <button type="button" className="btn small" data-testid="admin-bulk-suspend" disabled={bulkBusy || bulkCount === 0} onClick={() => void bulkSuspend()}>
-            Suspend
-          </button>
-          <button type="button" className="btn small" data-testid="admin-bulk-unsuspend" disabled={bulkBusy || bulkCount === 0} onClick={() => void runBulk('unsuspend')}>
-            Lift suspension
-          </button>
-          <button type="button" className="btn small" data-testid="admin-bulk-logout" disabled={bulkBusy || bulkCount === 0} onClick={() => void bulkLogout()}>
-            Sign out everywhere
-          </button>
+          <Guard allowed={!suspendBulkReason} reason={suspendBulkReason}>
+            <button type="button" className="btn small" data-testid="admin-bulk-suspend" disabled={bulkBusy} onClick={() => void bulkSuspend()}>
+              Suspend
+            </button>
+          </Guard>
+          <Guard allowed={!suspendBulkReason} reason={suspendBulkReason}>
+            <button type="button" className="btn small" data-testid="admin-bulk-unsuspend" disabled={bulkBusy} onClick={() => void runBulk('unsuspend')}>
+              Lift suspension
+            </button>
+          </Guard>
+          <Guard allowed={!logoutBulkReason} reason={logoutBulkReason}>
+            <button type="button" className="btn small" data-testid="admin-bulk-logout" disabled={bulkBusy} onClick={() => void bulkLogout()}>
+              Sign out everywhere
+            </button>
+          </Guard>
           <button type="button" className="btn small ghost" data-testid="admin-bulk-clear" onClick={() => setChecked(new Set())}>
             Clear
           </button>
-          {bulkCount !== checked.size && <p className="muted-text ux2-bulkbar-note">You are not included in bulk actions on your own account.</p>}
+          {bulkCount !== checked.size && (
+            <p className="muted-text ux2-bulkbar-note">You are not included in bulk actions on your own account or on accounts at or above your role.</p>
+          )}
         </div>
       )}
 
@@ -210,7 +269,7 @@ export function UsersTab({ meId }: { meId: number }) {
                   aria-label="Select all users on this page"
                   data-testid="admin-user-select-all"
                   checked={allChecked}
-                  disabled={selectable.length === 0}
+                  disabled={selectableIds.length === 0}
                   ref={(el) => {
                     if (el) el.indeterminate = someChecked && !allChecked
                   }}
@@ -232,6 +291,8 @@ export function UsersTab({ meId }: { meId: number }) {
                 key={u.id}
                 user={u}
                 isMe={u.id === meId}
+                canSelect={selectable(u)}
+                selectReason={hierarchyReason(me, u)}
                 checked={checked.has(u.id)}
                 onToggle={() => toggle(u.id)}
                 onOpen={() => setSelected(u.id)}
@@ -249,7 +310,8 @@ export function UsersTab({ meId }: { meId: number }) {
         <UserDrawer
           key={selected}
           userId={selected}
-          meId={meId}
+          me={me}
+          policy={policy}
           onClose={() => setSelected(null)}
           onChanged={() => users.reload()}
         />
@@ -269,12 +331,16 @@ const BULK_DONE: Record<BulkUserAction, (n: number) => string> = {
 function UserRow({
   user: u,
   isMe,
+  canSelect,
+  selectReason,
   checked,
   onToggle,
   onOpen,
 }: {
   user: AdminUser
   isMe: boolean
+  canSelect: boolean
+  selectReason: string | null
   checked: boolean
   onToggle: () => void
   onOpen: () => void
@@ -299,13 +365,15 @@ function UserRow({
     >
       <td className="ux2-check" onClick={(e) => e.stopPropagation()}>
         {!isMe && (
-          <input
-            type="checkbox"
-            data-testid="admin-user-select"
-            aria-label={`Select @${u.username}`}
-            checked={checked}
-            onChange={onToggle}
-          />
+          <Guard allowed={canSelect} reason={selectReason}>
+            <input
+              type="checkbox"
+              data-testid="admin-user-select"
+              aria-label={`Select @${u.username}`}
+              checked={checked}
+              onChange={onToggle}
+            />
+          </Guard>
         )}
       </td>
       <td>
@@ -339,7 +407,9 @@ const SUSPEND_PRESETS: { label: string; ms: number }[] = [
   { label: '7 days', ms: 7 * 24 * HOUR },
 ]
 
-function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId: number; onClose: () => void; onChanged: () => void }) {
+const MIN_HANDLE_HINT = 'Use 3–24 letters, numbers or underscores.'
+
+function UserDrawer({ userId, me, policy, onClose, onChanged }: { userId: number; me: Me; policy: SafetyPolicy; onClose: () => void; onChanged: () => void }) {
   const detail = useLoader(() => adminApi.user(userId), [userId])
   const [user, setUser] = useState<AdminUser | null>(null)
   const [flags, setFlags] = useState<Flag[] | null>(null)
@@ -352,6 +422,12 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
   const [customError, setCustomError] = useState<string | null>(null)
   const [newPassword, setNewPassword] = useState('')
   const [deleteName, setDeleteName] = useState('')
+  const [deleteReason, setDeleteReason] = useState('')
+  // ---- v4:CLIENT-ADMIN ----
+  const [editName, setEditName] = useState('')
+  const [editHandle, setEditHandle] = useState('')
+  const [handleError, setHandleError] = useState<string | null>(null)
+  // ---- end v4:CLIENT-ADMIN ----
 
   const drawerRef = useRef<HTMLElement>(null)
   useFocusTrap(drawerRef, true)
@@ -369,6 +445,17 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
     setFlags(detail.data.flags)
   }, [detail.data])
 
+  // ---- v4:CLIENT-ADMIN ----
+  // Fields follow the account whenever its name or handle changes on the server.
+  useEffect(() => {
+    if (!user) return
+    setEditName(user.displayName)
+    setEditHandle(user.username)
+    setHandleError(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.displayName, user?.username])
+  // ---- end v4:CLIENT-ADMIN ----
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -377,7 +464,7 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const isSelf = userId === meId
+  const isSelf = userId === me.id
 
   /**
    * Applies a PATCH and mirrors the server's returned user into the drawer.
@@ -417,11 +504,91 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
     }
   }
 
-  const suspendUntil = (until: number | null, message: string) => patch({ suspendedUntil: until }, message)
+  // ---- v4:CLIENT-ADMIN ----
+  // Why each control is unavailable (null = usable). Hierarchy first, then the permission, then the owner-only rules.
+  const hier = user ? hierarchyReason(me, user) : null
+  const actReason = (perm: string | null) => firstReason(hier, perm ? missing(me, perm) : null)
+  const banReasonBlock = actReason('ban_users')
+  const suspendReasonBlock = actReason('suspend_users')
+  const logoutReasonBlock = actReason('logout_users')
+  const resetReasonBlock = actReason('reset_passwords')
+  const roleReasonBlock = firstReason(
+    isSelf && 'You cannot change your own role here. The owner moves ownership under Roles & permissions.',
+    hier,
+    missing(me, 'manage_roles'),
+    !!user?.bannedAt && 'Unban the user before changing their role.',
+    assignableRoles(me.role).length === 0 && 'Your role cannot assign roles.',
+  )
+  const deleteReasonBlock = firstReason(
+    isSelf && 'You cannot delete your own account here.',
+    hier,
+    missing(me, 'delete_users'),
+    policy.ownerOnlyDelete && !isOwner(me) && 'Deleting accounts is owner-only under Safety settings.',
+  )
+  const editReasonBlock = isSelf
+    ? isOwner(me)
+      ? null
+      : 'To change your own name or handle, use Settings, then Profile.'
+    : firstReason(hier, missing(me, 'edit_users'))
+
+  const name = editName.trim()
+  const handle = editHandle.trim()
+  const nameError = !name ? 'Enter a display name.' : name.length > 40 ? 'Keep the display name to 40 characters.' : null
+  const handleFormatError = !HANDLE_RE.test(handle) ? MIN_HANDLE_HINT : null
+  const editDirty = !!user && (name !== user.displayName || handle !== user.username)
+  const canSaveProfile = editDirty && !nameError && !handleFormatError && !busy && !editReasonBlock
+
+  const saveProfile = async () => {
+    if (!user || !canSaveProfile) return
+    const body: AdminUserPatch = {}
+    if (name !== user.displayName) body.displayName = name
+    if (handle !== user.username) body.username = handle
+    setHandleError(null)
+    setBusy(true)
+    setNotice(null)
+    try {
+      const updated = await adminApi.updateUser(userId, body)
+      setUser(updated)
+      ok('Name and handle saved. The change is in the audit log.')
+      onChanged()
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setHandleError('That @handle is already taken. Pick another.')
+      } else {
+        fail(err)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Suspends until a time, asking for a reason first when the safety rule requires one. */
+  const suspendUntilWithReason = async (until: number, label: string): Promise<boolean> => {
+    if (!user) return false
+    let reason: string | undefined
+    if (policy.requireReason) {
+      const entered = await askReason({ title: `Suspend @${user.username} for ${label}?`, confirmLabel: 'Suspend', required: true })
+      if (entered === null) return false
+      reason = entered
+    }
+    return patch({ suspendedUntil: until, ...(reason !== undefined ? { reason } : {}) }, `Suspended until ${fmtDateTime(until)}`)
+  }
+
+  const changeRole = async (role: UserRole) => {
+    if (!user || role === user.role) return
+    const yes = await confirmDialog({
+      title: `Change @${user.username} to ${ROLE_LABEL[role].toLowerCase()}?`,
+      body: ROLE_COPY[role],
+      confirmLabel: `Make ${ROLE_LABEL[role].toLowerCase()}`,
+      danger: ROLE_RANK[role] < ROLE_RANK[user.role],
+    })
+    if (yes) await patch({ role }, `Role changed to ${ROLE_LABEL[role]}`)
+  }
+  // ---- end v4:CLIENT-ADMIN ----
 
   const submitBan = async () => {
     const reason = banReason.trim()
-    const done = await patch({ banned: true, banReason: reason }, 'User banned')
+    const done = await patch({ banned: true, banReason: reason, ...(reason ? { reason } : {}) }, 'User banned')
     // Only a successful ban closes the form: a failed one keeps the reason for a retry.
     if (done) {
       setBanOpen(false)
@@ -436,20 +603,8 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
       return
     }
     setCustomError(null)
-    const done = await suspendUntil(ts, `Suspended until ${fmtDateTime(ts)}`)
+    const done = await suspendUntilWithReason(ts, fmtDateTime(ts))
     if (done) setCustomUntil('')
-  }
-
-  const changeRole = async (role: 'user' | 'admin') => {
-    if (!user) return
-    const promote = role === 'admin'
-    const yes = await confirmDialog({
-      title: promote ? `Make @${user.username} an admin?` : `Demote @${user.username} to a regular user?`,
-      body: promote ? 'Admins can read every conversation and moderate content.' : 'They lose access to the admin console at once.',
-      confirmLabel: promote ? 'Make admin' : 'Demote',
-      danger: true,
-    })
-    if (yes) await patch({ role }, promote ? 'Promoted to admin' : 'Demoted to user')
   }
 
   const logoutAll = async () => {
@@ -471,7 +626,7 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
 
   const deleteUser = () =>
     run(async () => {
-      await adminApi.deleteUser(userId)
+      await adminApi.deleteUser(userId, deleteReason.trim() || undefined)
       onChanged()
       onClose()
     }, 'User deleted')
@@ -494,6 +649,11 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
   const suspended = !!user.suspendedUntil && user.suspendedUntil > Date.now()
   const banned = !!user.bannedAt
   const openFlags = (flags ?? []).filter((f) => f.status === 'open').length
+  const reasonRule = policy.requireReason
+  const deleteReady = deleteName === user.username && (!reasonRule || deleteReason.trim().length >= 3)
+  const assignable = assignableRoles(me.role)
+  const banLabel = reasonRule ? 'Ban reason (required, shown in the audit log)' : 'Ban reason (optional, shown in the audit log)'
+  const deleteLabel = reasonRule ? 'Reason for deleting (required, kept in the audit log)' : 'Reason for deleting (optional, kept in the audit log)'
 
   return (
     <Drawer onClose={onClose} title={user.displayName} drawerRef={drawerRef}>
@@ -520,51 +680,152 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
 
       <ActivitySection user={user} conversationCount={detail.data?.conversations.length ?? 0} openFlags={openFlags} />
 
+      {/* ---- v4:CLIENT-ADMIN ---- inline name and @handle edit */}
+      <section className="drawer-section" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
+        <h4 id="ux2-edit-h">Name and @handle</h4>
+        {editReasonBlock && <p className="muted-text">{editReasonBlock}</p>}
+        <div className="edit-grid">
+          <label className="field">
+            <span className="label">Display name</span>
+            <input
+              className="input"
+              data-testid="admin-user-edit-name"
+              maxLength={40}
+              value={editName}
+              disabled={!!editReasonBlock || busy}
+              aria-invalid={!!nameError || undefined}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+            {editName.length > 0 && nameError ? (
+              <span className="ux2-field-error">{nameError}</span>
+            ) : (
+              <span className="help-text">1 to 40 characters.</span>
+            )}
+          </label>
+          <label className="field">
+            <span className="label">@handle</span>
+            <input
+              className="input"
+              data-testid="admin-user-edit-username"
+              maxLength={24}
+              autoComplete="off"
+              spellCheck={false}
+              value={editHandle}
+              disabled={!!editReasonBlock || busy}
+              aria-invalid={!!handleError || (editHandle.length > 0 && !!handleFormatError) || undefined}
+              aria-describedby="ux2-handle-hint"
+              onChange={(e) => {
+                setEditHandle(e.target.value)
+                setHandleError(null)
+              }}
+            />
+            <span id="ux2-handle-hint" className="help-text">
+              {MIN_HANDLE_HINT} Unique, ignoring case.
+            </span>
+            {handleError ? (
+              <span className="ux2-field-error" role="alert">
+                {handleError}
+              </span>
+            ) : editHandle.length > 0 && handleFormatError ? (
+              <span className="ux2-field-error">{handleFormatError}</span>
+            ) : null}
+          </label>
+        </div>
+        <p className="help-text">Changes are recorded in the audit log under this account.</p>
+        <Guard allowed={!editReasonBlock} reason={editReasonBlock}>
+          <button
+            type="button"
+            className="btn primary"
+            data-testid="admin-user-edit-save"
+            disabled={!canSaveProfile}
+            onClick={() => void saveProfile()}
+          >
+            {busy ? 'Saving...' : 'Save name and handle'}
+          </button>
+        </Guard>
+      </section>
+      {/* ---- end v4:CLIENT-ADMIN ---- */}
+
       <section className="drawer-section" aria-labelledby="ux2-mod-h">
         <h4 id="ux2-mod-h">Moderation</h4>
         <div className="action-grid">
           {banned ? (
-            <button type="button" className="btn" data-testid="admin-unban" disabled={busy} onClick={() => void patch({ banned: false }, 'User unbanned')}>
-              Unban
-            </button>
+            <Guard allowed={!banReasonBlock} reason={banReasonBlock}>
+              <button type="button" className="btn" data-testid="admin-unban" disabled={busy} onClick={() => void patch({ banned: false }, 'User unbanned')}>
+                Unban
+              </button>
+            </Guard>
           ) : (
-            <button type="button" className="btn danger" data-testid="admin-ban" disabled={busy || isSelf} onClick={() => setBanOpen((o) => !o)} aria-expanded={banOpen}>
-              Ban...
-            </button>
+            <Guard allowed={!banReasonBlock} reason={banReasonBlock}>
+              <button type="button" className="btn danger" data-testid="admin-ban" disabled={busy} onClick={() => setBanOpen((o) => !o)} aria-expanded={banOpen}>
+                Ban...
+              </button>
+            </Guard>
           )}
           {suspended ? (
-            <button type="button" className="btn" disabled={busy} onClick={() => void suspendUntil(null, 'Suspension lifted')}>
-              Lift suspension
-            </button>
+            <Guard allowed={!suspendReasonBlock} reason={suspendReasonBlock}>
+              <button type="button" className="btn" disabled={busy} onClick={() => void patch({ suspendedUntil: null }, 'Suspension lifted')}>
+                Lift suspension
+              </button>
+            </Guard>
           ) : null}
-          <button type="button" className="btn" disabled={busy || user.strikes === 0} onClick={() => void patch({ resetStrikes: true }, 'Strikes reset')}>
-            Reset strikes
-          </button>
-          {user.role === 'admin' ? (
-            <button type="button" className="btn" data-testid="admin-demote" disabled={busy || isSelf} onClick={() => void changeRole('user')}>
-              Demote to user
+          <Guard allowed={!suspendReasonBlock && user.strikes > 0} reason={suspendReasonBlock ?? 'This account has no strikes to reset.'}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void patch({ resetStrikes: true }, 'Strikes reset')}>
+              Reset strikes
             </button>
-          ) : (
-            <button type="button" className="btn" data-testid="admin-make-admin" disabled={busy || banned || isSelf} title={banned ? 'Unban the user first' : undefined} onClick={() => void changeRole('admin')}>
-              Make admin
-            </button>
-          )}
+          </Guard>
         </div>
+
+        {/* ---- v4:CLIENT-ADMIN ---- role select, limited to roles the actor may assign */}
+        <div className="field role-field">
+          <span className="label" id="ux2-role-h">
+            Role
+          </span>
+          <Guard allowed={!roleReasonBlock} reason={roleReasonBlock}>
+            <select
+              className="input role-select"
+              data-testid="admin-role-select"
+              aria-labelledby="ux2-role-h"
+              value={user.role}
+              disabled={busy}
+              onChange={(e) => void changeRole(e.target.value as UserRole)}
+            >
+              {ROLE_ORDER.map((r) => {
+                const choosable = r === user.role || assignable.includes(r)
+                return (
+                  <option key={r} value={r} disabled={!choosable}>
+                    {ROLE_LABEL[r]}
+                    {!choosable && r !== user.role ? ' (not yours to assign)' : ''}
+                  </option>
+                )
+              })}
+            </select>
+          </Guard>
+          <span className="help-text">Only roles below your own can be assigned.</span>
+        </div>
+        {/* ---- end v4:CLIENT-ADMIN ---- */}
 
         {banOpen && !banned && (
           <div className="inline-panel">
             <label className="field">
-              <span className="label">Ban reason (shown in the audit log)</span>
+              <span className="label">{banLabel}</span>
               <input className="input" value={banReason} maxLength={MAX_REASON} data-autofocus onChange={(e) => setBanReason(e.target.value)} />
             </label>
             <div className="ux2-counter">
               {banReason.length} / {MAX_REASON}
+              {reasonRule && banReason.trim().length < 3 && <span> · at least 3 characters</span>}
             </div>
             <div className="btn-row">
               <button type="button" className="btn" onClick={() => setBanOpen(false)}>
                 Cancel
               </button>
-              <button type="button" className="btn danger" data-testid="admin-ban-submit" disabled={busy} onClick={() => void submitBan()}>
+              <button
+                type="button"
+                className="btn danger"
+                data-testid="admin-ban-submit"
+                disabled={busy || (reasonRule && banReason.trim().length < 3)}
+                onClick={() => void submitBan()}
+              >
                 Ban user
               </button>
             </div>
@@ -576,26 +837,32 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
             <span className="label">Suspend</span>
             <div className="btn-row">
               {SUSPEND_PRESETS.map((p) => (
-                <button key={p.label} type="button" className="btn small" disabled={busy || isSelf} onClick={() => void suspendUntil(Date.now() + p.ms, `Suspended for ${p.label}`)}>
-                  {p.label}
-                </button>
+                <Guard key={p.label} allowed={!suspendReasonBlock} reason={suspendReasonBlock}>
+                  <button type="button" className="btn small" disabled={busy} onClick={() => void suspendUntilWithReason(Date.now() + p.ms, p.label)}>
+                    {p.label}
+                  </button>
+                </Guard>
               ))}
             </div>
             <div className="inline-form">
-              <input
-                className="input"
-                type="datetime-local"
-                aria-label="Suspend until"
-                aria-invalid={!!customError}
-                value={customUntil}
-                onChange={(e) => {
-                  setCustomUntil(e.target.value)
-                  setCustomError(null)
-                }}
-              />
-              <button type="button" className="btn small" disabled={busy || isSelf || !customUntil} onClick={() => void customSuspend()}>
-                Suspend until
-              </button>
+              <Guard allowed={!suspendReasonBlock} reason={suspendReasonBlock}>
+                <input
+                  className="input"
+                  type="datetime-local"
+                  aria-label="Suspend until"
+                  aria-invalid={!!customError}
+                  value={customUntil}
+                  onChange={(e) => {
+                    setCustomUntil(e.target.value)
+                    setCustomError(null)
+                  }}
+                />
+              </Guard>
+              <Guard allowed={!suspendReasonBlock} reason={suspendReasonBlock}>
+                <button type="button" className="btn small" disabled={busy || !customUntil} onClick={() => void customSuspend()}>
+                  Suspend until
+                </button>
+              </Guard>
             </div>
             {customError && (
               <p className="ux2-field-error" role="alert">
@@ -608,7 +875,11 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
 
       <StrikesTimeline flags={flags} strikes={user.strikes} />
 
-      <NotesSection userId={userId} onChanged={() => undefined} />
+      <NotesSection
+        userId={userId}
+        onChanged={() => undefined}
+        warnReason={firstReason(missing(me, 'suspend_users'), hier)}
+      />
 
       <section className="drawer-section">
         <h4>Flags ({flags?.length ?? 0})</h4>
@@ -642,26 +913,32 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
       <section className="drawer-section">
         <h4>Sessions</h4>
         <p className="muted-text">Signs the user out on every device and closes their open connections.</p>
-        <button type="button" className="btn" data-testid="admin-logout-all" disabled={busy || isSelf} onClick={() => void logoutAll()}>
-          Log out all sessions
-        </button>
+        <Guard allowed={!logoutReasonBlock} reason={logoutReasonBlock}>
+          <button type="button" className="btn" data-testid="admin-logout-all" disabled={busy} onClick={() => void logoutAll()}>
+            Log out all sessions
+          </button>
+        </Guard>
       </section>
 
       <section className="drawer-section">
         <h4>Reset password</h4>
         <div className="inline-form">
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            placeholder="New password (8+ characters)"
-            aria-label="New password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-          />
-          <button type="button" className="btn" disabled={busy || newPassword.length < 8} onClick={() => void resetPassword()}>
-            Reset
-          </button>
+          <Guard allowed={!resetReasonBlock} reason={resetReasonBlock}>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              placeholder="New password (8+ characters)"
+              aria-label="New password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Guard>
+          <Guard allowed={!resetReasonBlock} reason={resetReasonBlock}>
+            <button type="button" className="btn" disabled={busy || newPassword.length < 8} onClick={() => void resetPassword()}>
+              Reset
+            </button>
+          </Guard>
         </div>
         {newPassword.length > 0 && newPassword.length < 8 && <p className="ux2-field-error">Use at least 8 characters.</p>}
       </section>
@@ -669,23 +946,38 @@ function UserDrawer({ userId, meId, onClose, onChanged }: { userId: number; meId
       <section className="drawer-section danger-zone">
         <h4>Delete account</h4>
         <p className="muted-text">Permanently removes the account and its data.</p>
-        <label className="field">
-          <span className="label">
-            {isSelf ? 'You cannot delete your own account here.' : <>Type <code>{user.username}</code> to confirm</>}
-          </span>
-          <div className="inline-form">
-            <input
-              className="input"
-              aria-label="Type username to confirm deletion"
-              value={deleteName}
-              onChange={(e) => setDeleteName(e.target.value)}
-              disabled={isSelf}
-            />
-            <button type="button" className="btn danger" data-testid="admin-delete-user" disabled={busy || isSelf || deleteName !== user.username} onClick={() => void deleteUser()}>
-              Delete
-            </button>
-          </div>
-        </label>
+        {/* ---- v4:CLIENT-ADMIN ---- */}
+        {deleteReasonBlock && <p className="muted-text">{deleteReasonBlock}</p>}
+        <div className="delete-grid">
+            <label className="field">
+              <span className="label">
+                Type <code>{user.username}</code> to confirm
+              </span>
+              <input
+                className="input"
+                aria-label="Type username to confirm deletion"
+                value={deleteName}
+                onChange={(e) => setDeleteName(e.target.value)}
+                disabled={!!deleteReasonBlock}
+              />
+            </label>
+            <label className="field">
+              <span className="label">{deleteLabel}</span>
+              <input
+                className="input"
+                aria-label="Reason for deleting"
+                data-testid="admin-delete-reason"
+                maxLength={MAX_REASON}
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                disabled={!!deleteReasonBlock}
+              />
+            </label>
+          <button type="button" className="btn danger" data-testid="admin-delete-user" disabled={busy || !deleteReady || !!deleteReasonBlock} onClick={() => void deleteUser()}>
+            Delete
+          </button>
+        </div>
+        {/* ---- end v4:CLIENT-ADMIN ---- */}
       </section>
     </Drawer>
   )

@@ -126,7 +126,7 @@ export function flagMessage({
   if (!isReport) applyThresholds(userId);
   if (messageId != null && !isReport && !silent) emitMessageUpdated(messageId);
   const flag = serializeFlag(flagId);
-  moderationIo?.to('admins').emit('moderation:flag', flag);
+  moderationIo?.to('staff').emit('moderation:flag', flag);
   return flag;
 }
 

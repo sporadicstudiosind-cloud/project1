@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { socket } from '../../socket'
+import { usePresence } from '../../motion/usePresence'
 import './scroll.css'
 
 type Status = 'idle' | 'connected' | 'reconnecting' | 'offline'
@@ -67,10 +68,21 @@ start()
 /** Slim status bar for the socket connection: "Reconnecting…", "You're offline", and a brief "Connected". */
 export function ConnectionBanner() {
   const current = useSyncExternalStore(subscribe, getStatus)
-  if (current === 'idle') return null
+  // The last visible status, so the banner can fade out with its text still in place.
+  const [shown, setShown] = useState<Exclude<Status, 'idle'>>(current === 'idle' ? 'connected' : current)
+  if (current !== 'idle' && current !== shown) setShown(current)
+  const { present, closing } = usePresence(current !== 'idle', 200)
+  if (!present) return null
   return (
-    <div className="connection-banner" role="status" data-state={current} data-testid="connection-banner">
-      {TEXT[current]}
+    <div
+      className="connection-banner"
+      role="status"
+      data-state={shown}
+      data-closing={closing ? '' : undefined}
+      inert={closing}
+      data-testid="connection-banner"
+    >
+      {TEXT[shown]}
     </div>
   )
 }

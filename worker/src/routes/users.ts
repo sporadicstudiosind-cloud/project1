@@ -4,7 +4,9 @@ import type { AppEnv, UserRow } from '../env';
 import { first, all, stmt } from '../db';
 import { toPublicUser, toMe } from '../serialize';
 import { emitToUsers } from '../hub';
+import { getSetting, permissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
+import { usernameSchema } from '../validation';
 
 const r = new Hono<AppEnv>();
 r.use('*', requireAuth);
@@ -17,6 +19,7 @@ const searchQuery = z.object({
 
 const patchMeSchema = z.object({
   displayName: z.string().trim().min(1).max(40).optional(),
+  username: usernameSchema.optional(), // same rules as register; honors allow_username_change
   bio: z.string().max(280).optional(),
   avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb color').optional(),
   avatarUrl: z.string().max(2048)
@@ -102,10 +105,24 @@ r.patch('/me', async (c) => {
     sets.push('status_text = ?', 'status_emoji = ?', 'status_expires_at = ?');
     vals.push(clear ? null : cs!.text, clear ? null : (cs!.emoji ?? ''), clear ? null : (cs!.expiresAt ?? null));
   }
+  // Own @handle: unchanged is a no-op; otherwise the site setting must allow it and the handle must be free (any case).
+  if (input.username !== undefined && input.username !== me.username) {
+    if ((await getSetting(c.env, 'allow_username_change')) === false) throw new HttpError(403, 'Username changes are turned off');
+    const taken = await first(c.env.DB, 'SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?', input.username, me.id);
+    if (taken) throw new HttpError(409, 'Username is already taken');
+    sets.push('username = ?');
+    vals.push(input.username);
+  }
   let row: UserRow = me;
   if (sets.length) {
-    const updated = await stmt(c.env.DB, `UPDATE users SET ${sets.join(', ')} WHERE id = ? RETURNING *`, ...vals, me.id)
-      .first<UserRow>();
+    let updated: UserRow | null;
+    try {
+      updated = await stmt(c.env.DB, `UPDATE users SET ${sets.join(', ')} WHERE id = ? RETURNING *`, ...vals, me.id).first<UserRow>();
+    } catch (e) {
+      // Lost a race for the same handle.
+      if (/UNIQUE constraint failed/.test((e as Error).message)) throw new HttpError(409, 'Username is already taken');
+      throw e;
+    }
     if (updated) row = updated;
   }
   const on = await online(c);
@@ -122,7 +139,7 @@ r.patch('/me', async (c) => {
     await emitToUsers(c.env, recipients, 'user:updated', payload);
   })());
 
-  return c.json({ user: toMe(row, on) });
+  return c.json({ user: toMe(row, on, await permissionsFor(c.env, row.role)) });
 });
 
 export default r;

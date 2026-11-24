@@ -2,7 +2,9 @@ import type { Env, UserRow } from './env';
 import { all, batch, first, inList, now, run, stmt } from './db';
 import { audit, getAllSettings, type Settings } from './settings';
 import { serializeMessage, serializeMessages, toMe, toPublicUser } from './serialize';
-import { disconnectUser, emitToAdmins, emitToConversation, emitToUser, emitToUsers, hub, onlineSet } from './hub';
+import { disconnectUser, emitToStaff, emitToConversation, emitToUser, emitToUsers, hub, onlineSet } from './hub';
+import { isStaff } from './permissions';
+import { permissionsFor } from './settings';
 import {
   ModerationError, CATEGORIES, anyProviderConfigured, classifyBatch, loadAi, providerStatus, saveAi,
   type AiCtx, type AiState, type Item, type Provider, type Verdict,
@@ -166,7 +168,7 @@ async function applyThresholds(env: Env, userId: number, strikes: number, s: Set
     await audit(env, null, 'auto_ban', 'user', userId, { strikes });
     await disconnectUser(env, userId);
   }
-  await emitToUser(env, userId, 'account:updated', toMe(u));
+  await emitToUser(env, userId, 'account:updated', toMe(u, undefined, await permissionsFor(env, u.role)));
 }
 
 /**
@@ -201,7 +203,7 @@ export async function flagMessage(env: Env, opts: FlagOpts) {
   if (!isReport) await applyThresholds(env, userId, strikes, s);
   if (messageId != null && !isReport && !silent) await emitMessageUpdated(env, messageId);
   const flag = await serializeFlag(env, flagId);
-  await emitToAdmins(env, 'moderation:flag', flag);
+  await emitToStaff(env, 'moderation:flag', flag);
   return flag;
 }
 
@@ -270,7 +272,7 @@ export async function emitMessages(env: Env, ids: number[]): Promise<number> {
     const mv = votes.filter((x) => x.message_id === row.id);
     const perUser: Record<number, unknown> = {};
     for (const v of viewers) {
-      const admin = v.role === 'admin';
+      const admin = isStaff(v.role);
       const blank = f.moderation.hidden && !f.deleted && !admin && v.id !== f.userId;
       const { flagId, ...modPublic } = f.moderation as any;
       perUser[v.id] = {

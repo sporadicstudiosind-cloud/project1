@@ -45,7 +45,7 @@ export default function App() {
   const me = state.me
   const authed = me !== null
   // Admins keep working through maintenance; everyone else sees the maintenance screen.
-  const blocked = authed && me.role !== 'admin' && (meta.maintenance.on || apiMaintenance !== null)
+  const blocked = authed && me.role !== 'admin' && me.role !== 'owner' && (meta.maintenance.on || apiMaintenance !== null)
 
   useRouting(me?.id ?? null)
 

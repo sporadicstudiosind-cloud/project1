@@ -79,7 +79,7 @@ const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name)
 const addCol = (table, cols, name, ddl) => { if (!cols.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`); };
 addCol('users', userCols, 'token_version', 'token_version INTEGER NOT NULL DEFAULT 0');
 // v2: admin + moderation
-addCol('users', userCols, 'role', "role TEXT NOT NULL DEFAULT 'user'");          // 'user' | 'admin'
+addCol('users', userCols, 'role', "role TEXT NOT NULL DEFAULT 'user'");          // 'owner' | 'admin' | 'mod' | 'user' (v4)
 addCol('users', userCols, 'banned_at', 'banned_at INTEGER');                     // permanent ban
 addCol('users', userCols, 'ban_reason', 'ban_reason TEXT');
 addCol('users', userCols, 'suspended_until', 'suspended_until INTEGER');         // temporary: cannot send messages
@@ -209,10 +209,16 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 `);
 
-// Guarantee an admin: the first account ever created (lowest id) is admin if none exists.
-if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
+// Guarantee a staff account: the first account ever created (lowest id) is admin if no owner or admin exists.
+if (!db.prepare("SELECT 1 FROM users WHERE role IN ('owner', 'admin')").get()) {
   db.exec("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users)");
 }
+
+// v4: exactly one owner. The lowest-id admin becomes the owner when no owner exists (a fresh database gets its
+// first account as admin above, then owner here). Registration makes the first account owner directly.
+db.exec(`UPDATE users SET role = 'owner'
+  WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin')
+    AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')`);
 
 export const now = () => Date.now();
 

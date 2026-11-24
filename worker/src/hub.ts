@@ -3,12 +3,12 @@ import type { Env } from './env';
 import { first, all, run } from './db';
 
 // One global ChatHub Durable Object holds every client WebSocket (Hibernation API, so idle sockets cost nothing).
-// Each socket is tagged `user:<id>` (+ `admins`). Routing is by user: the Worker resolves who should receive an
+// Each socket is tagged `user:<id>` (+ `staff` when its user holds review_flags; computed at /ws upgrade). Routing is by user: the Worker resolves who should receive an
 // event (e.g. a conversation's members from D1) and calls hub.send(userIds, event, data).
 // Wire protocol (both directions): JSON text frames {"event": string, "data": any}.
 // Client → server events handled here: typing, message:delivered, presence:refresh (reply event 'presence:list').
 
-type Attachment = { userId: number; admin: boolean };
+type Attachment = { userId: number; staff: boolean };
 
 // Pending delivered receipts: key `${conversationId}:${userId}` → latest message id seen by that user.
 const PENDING_KEY = 'pendingDelivered';
@@ -19,13 +19,13 @@ export class ChatHub extends DurableObject<Env> {
   /** Worker → hub: upgrade an authenticated request (userId verified by the Worker). */
   async fetch(request: Request): Promise<Response> {
     const userId = Number(request.headers.get('x-user-id'));
-    const admin = request.headers.get('x-user-admin') === '1';
+    const staff = request.headers.get('x-user-staff') === '1';
     if (!userId || request.headers.get('Upgrade') !== 'websocket') return new Response('Expected websocket', { status: 400 });
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     const wasOnline = this.socketsOf(userId).length > 0;
-    this.ctx.acceptWebSocket(server, admin ? [`user:${userId}`, 'admins'] : [`user:${userId}`]);
-    server.serializeAttachment({ userId, admin } satisfies Attachment);
+    this.ctx.acceptWebSocket(server, staff ? [`user:${userId}`, 'staff'] : [`user:${userId}`]);
+    server.serializeAttachment({ userId, staff } satisfies Attachment);
     if (!wasOnline) this.ctx.waitUntil(this.announcePresence(userId, true));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -44,9 +44,9 @@ export class ChatHub extends DurableObject<Env> {
       for (const ws of sockets) this.sendRaw(ws, frame);
     }
   }
-  async sendToAdmins(event: string, data: unknown) {
+  async sendToStaff(event: string, data: unknown) {
     const frame = JSON.stringify({ event, data });
-    for (const ws of this.ctx.getWebSockets('admins')) this.sendRaw(ws, frame);
+    for (const ws of this.ctx.getWebSockets('staff')) this.sendRaw(ws, frame);
   }
   async broadcast(event: string, data: unknown) {
     const frame = JSON.stringify({ event, data });
@@ -217,8 +217,9 @@ export async function conversationMemberIds(env: Env, convId: number) {
 export async function emitToConversation(env: Env, convId: number, event: string, data: unknown) {
   return emitToUsers(env, await conversationMemberIds(env, convId), event, data);
 }
-export async function emitToAdmins(env: Env, event: string, data: unknown) {
-  try { await hub(env).sendToAdmins(event, data); } catch { /* ignore */ }
+/** Event to every socket of a user who holds review_flags (the `staff` tag). */
+export async function emitToStaff(env: Env, event: string, data: unknown) {
+  try { await hub(env).sendToStaff(event, data); } catch { /* ignore */ }
 }
 export async function onlineSet(env: Env): Promise<Set<number>> {
   try { return new Set(await hub(env).online()); } catch { return new Set(); }

@@ -16,6 +16,8 @@ import { isModerationActive, queueModeration, classifyNow, flagMessage } from '.
 import { saveMentions, emitMentions } from '../mentions';
 import { screenBlocklist, recordBlocklistFlags, type BlocklistMatch } from '../blocklist';
 import { searchMessagesHandler } from './conversations';
+import { isStaff } from '../permissions';
+import { GIF_URL_RE } from '../gifs';
 
 const r = new Hono<AppEnv>();
 
@@ -103,7 +105,7 @@ async function enforceSlowMode(c: Ctx, conv: any, member: any) {
   const slow = Number(conv.slow_mode_seconds ?? 0);
   if (!(slow > 0)) return;
   const user = c.get('user');
-  const exempt = user.role === 'admin' || (conv.type === 'group' && ['owner', 'admin'].includes(member.role));
+  const exempt = isStaff(user.role) || (conv.type === 'group' && ['owner', 'admin'].includes(member.role));
   if (exempt) return;
   const t = now();
   const last = await first<{ t: number | null }>(c.env.DB,
@@ -122,7 +124,10 @@ const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 const attachmentSchema = z.object({
-  url: z.string().regex(/^\/uploads\/[a-f0-9]{32}(\.[a-z0-9]{1,8})?$/, 'attachment.url must be an uploaded file'),
+  // An uploaded file, or a KLIPY GIF (static.klipy.com; nothing is stored by us). GIF-only messages skip moderation
+  // already (moderationPlan returns null for an empty body).
+  url: z.string().max(2048).refine((u) => /^\/uploads\/[a-f0-9]{32}(\.[a-z0-9]{1,8})?$/.test(u) || GIF_URL_RE.test(u),
+    'attachment.url must be an uploaded file or a KLIPY GIF'),
   name: z.string().trim().min(1).max(255),
   type: z.string().max(255),
 });

@@ -15,6 +15,11 @@ export function PrivacySection({ me }: { me: Me }) {
         <BlockedUsers />
       </div>
 
+      <div className="settings-block" data-testid="settings-gif-note">
+        <h4 className="settings-h2">GIF search</h4>
+        <p className="muted-text">GIF search results load from KLIPY's servers when you open the GIF picker.</p>
+      </div>
+
       <div className="settings-block" data-testid="settings-moderation-note">
         <h4 className="settings-h2">How AI moderation works</h4>
         <p className="muted-text">

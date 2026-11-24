@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
-import { toPublicUser, toMe } from '../serialize.js';
-import { emitToUser } from '../socket.js';
+import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
+import { getSetting } from '../settings.js';
+import { usernameSchema } from './auth.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -15,6 +16,7 @@ const searchQuery = z.object({
 });
 
 const patchMeSchema = z.object({
+  username: usernameSchema.optional(),
   displayName: z.string().trim().min(1).max(40).optional(),
   bio: z.string().max(280).optional(),
   avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb color').optional(),
@@ -72,10 +74,18 @@ router.get('/:id', (req, res) => {
   });
 });
 
-// PATCH /api/users/me
+// PATCH /api/users/me. username is subject to the allow_username_change setting and must be unique (case-insensitive).
 router.patch('/me', validate(patchMeSchema), (req, res) => {
   const sets = [];
   const vals = [];
+  if (req.body.username !== undefined && req.body.username !== req.user.username) {
+    if (getSetting('allow_username_change') === false) throw new HttpError(403, 'Username changes are turned off');
+    if (db.prepare('SELECT 1 FROM users WHERE username = ? AND id != ?').get(req.body.username, req.user.id)) {
+      throw new HttpError(409, 'Username is already taken');
+    }
+    sets.push('username = ?');
+    vals.push(req.body.username);
+  }
   for (const [key, col] of Object.entries(PATCH_COLUMNS)) {
     if (req.body[key] !== undefined) {
       sets.push(`${col} = ?`);
@@ -97,17 +107,8 @@ router.patch('/me', validate(patchMeSchema), (req, res) => {
   }
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
 
-  const io = req.app.get('io');
-  if (io) {
-    const payload = toPublicUser(row);
-    // Everyone who shares at least one conversation with the caller (includes the caller).
-    const recipients = db.prepare(`
-      SELECT DISTINCT b.user_id AS id
-      FROM conversation_members a
-      JOIN conversation_members b ON b.conversation_id = a.conversation_id
-      WHERE a.user_id = ?`).all(req.user.id);
-    for (const { id } of recipients) emitToUser(io, id, 'user:updated', payload);
-  }
+  // Everyone who shares at least one conversation with the caller (includes the caller).
+  broadcastUserUpdated(req.app.get('io'), req.user.id);
 
   res.json({ user: toMe(row) });
 });

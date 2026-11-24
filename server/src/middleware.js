@@ -1,7 +1,11 @@
 import { db } from './db.js';
 import { COOKIE_NAME, verifyToken, tokenMatchesUser } from './security.js';
+import { can, isStaff } from './permissions.js';
 
-export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+/** `extra` fields (e.g. permission, retryAfter) are copied onto the error and echoed in the JSON body by app.js. */
+export class HttpError extends Error {
+  constructor(status, message, extra = {}) { super(message); this.status = status; Object.assign(this, extra); }
+}
 export const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 export function tokenFromReq(req) {
@@ -36,10 +40,19 @@ export function requireMember(convId, userId) {
   return { conv, member: m };
 }
 
-export function requireAdmin(req, _res, next) {
-  if (req.user?.role !== 'admin') return next(new HttpError(403, 'Admin only'));
+/** Any staff role (owner, admin, mod). Mounted on every /api/admin route, before the per-route permission. */
+export function requireStaff(req, _res, next) {
+  if (!isStaff(req.user?.role)) return next(new HttpError(403, 'Staff only'));
   next();
 }
+/** Throws the 403 `{error, permission}` shape unless the user holds the permission. */
+export function assertPerm(user, perm) {
+  if (!can(user, perm)) throw new HttpError(403, 'You do not have permission to do that', { permission: perm });
+}
+/** Route-level permission gate (use after requireStaff). */
+export const requirePerm = (perm) => (req, _res, next) => {
+  try { assertPerm(req.user, perm); next(); } catch (e) { next(e); }
+};
 /** Throws 403 if the user is currently suspended from posting. */
 export function assertCanPost(user) {
   if (user?.suspended_until && user.suspended_until > Date.now()) {

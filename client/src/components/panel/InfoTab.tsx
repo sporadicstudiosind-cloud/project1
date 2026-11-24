@@ -23,6 +23,9 @@ import {
   slowModeOf,
 } from './panelActions'
 import { closePanel } from './panelState'
+// ---- v4:CLIENT-ADMIN imports ----
+import { RoleBadge } from '../RoleBadge'
+// ---- end v4:CLIENT-ADMIN imports ----
 
 const SLOW_OPTIONS = [0, 10, 30, 60, 300]
 
@@ -467,7 +470,9 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
               <div className="result-name">
                 {m.displayName}
                 {m.id === meId && <span className="muted-text"> (you)</span>}
-                {m.userRole === 'admin' && <span className="admin-tag">Admin</span>}
+                {/* ---- v4:CLIENT-ADMIN ---- */}
+                <RoleBadge role={m.userRole} />
+                {/* ---- end v4:CLIENT-ADMIN ---- */}
               </div>
               <div className="muted-text">@{m.username}</div>
             </div>

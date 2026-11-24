@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { actions } from '../../actions'
+import { useBump } from '../../motion/useBump'
 import {
   activeCustomStatus,
   convAvatar,
@@ -42,6 +43,8 @@ function typingLabel(conv: Conversation, names: string[]): string {
 export function ConversationRow({ conv, meId, active, mentioned, typingNames }: ConversationRowProps) {
   const mainRef = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState<{ anchor: MenuAnchor; fromKeyboard: boolean } | null>(null)
+  // The unread badge pops when the count grows (not when it is read).
+  const unreadBump = useBump(conv.unreadCount, true)
 
   const title = convTitle(conv, meId)
   const avatar = convAvatar(conv, meId)
@@ -147,7 +150,13 @@ export function ConversationRow({ conv, meId, active, mentioned, typingNames }: 
               </span>
             )}
             {conv.unreadCount > 0 && (
-              <span className="unread-badge" data-testid="unread-badge" aria-hidden="true">
+              <span
+                key={unreadBump}
+                className="unread-badge"
+                data-testid="unread-badge"
+                data-bump={unreadBump > 0 ? '' : undefined}
+                aria-hidden="true"
+              >
                 {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
               </span>
             )}

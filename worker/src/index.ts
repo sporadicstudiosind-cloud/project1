@@ -4,13 +4,15 @@ import { HttpError, tokenFromRequest, type Ctx } from './http';
 import { verifyToken, parseCookie, COOKIE_NAME } from './security';
 import { first, all } from './db';
 import { hub } from './hub';
-import { getAllSettings, announcementWindowOpen, maintenanceOf } from './settings';
+import { getAllSettings, announcementWindowOpen, maintenanceOf, permissionsFor } from './settings';
+import { isSiteAdmin, isStaff } from './permissions';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
 import conversationRoutes from './routes/conversations';
 import messageRoutes from './routes/messages';
 import uploadRoutes, { serveUpload } from './routes/uploads';
 import featureRoutes from './routes/features';
+import gifRoutes from './routes/gifs';
 import adminRoutes from './routes/admin';
 import { EMBEDDED } from './embedded-assets';
 
@@ -58,8 +60,9 @@ app.use('/api/*', async (c, next) => {
   const m = await maintenanceState(c.env);
   if (!m.on) return next();
   const user = await sessionUser(c);
-  // Signed-out callers fall through to the normal 401; signed-in non-admins are held at the maintenance screen.
-  if (user && user.role !== 'admin') throw new HttpError(503, m.message, { maintenance: true });
+  // Signed-out callers fall through to the normal 401; signed-in users below admin (users and mods) are held at the
+  // maintenance screen. The owner and admins keep working.
+  if (user && !isSiteAdmin(user.role)) throw new HttpError(503, m.message, { maintenance: true });
   return next();
 });
 
@@ -71,7 +74,10 @@ app.get('/api/meta', async (c) => {
     announcement: s.announcement && announcementWindowOpen(s) ? s.announcement : '',
     registrationOpen: s.registration_mode !== 'closed', // 'invite' still shows the sign-up form (with a code field)
     registrationMode: s.registration_mode,
+    allowUsernameChange: s.allow_username_change !== false,
     moderationEnabled: !!s.moderation_enabled,
+    // GIFs need the feature on AND a KLIPY key (admin-set or the KLIPY_API_KEY secret).
+    gifsEnabled: s.gifs_enabled !== false && !!(s.klipy_api_key || c.env.KLIPY_API_KEY),
     appName: s.app_name,
     accentColor: s.accent_color ?? '',
     welcomeMessage: s.welcome_message ?? '',
@@ -87,6 +93,7 @@ app.route('/api/conversations', conversationRoutes);
 app.route('/api/uploads', uploadRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)
+app.route('/', gifRoutes); // full /api/gifs/... paths (KLIPY search, trending)
 app.get('/uploads/:key', serveUpload);
 app.all('/api/*', () => { throw new HttpError(404, 'Not found'); });
 
@@ -97,13 +104,15 @@ app.get('/ws', async (c) => {
   const payload = await verifyToken(c.env, token);
   const user = payload ? await first<any>(c.env.DB, 'SELECT id, role, token_version, banned_at FROM users WHERE id = ?', payload.sub) : null;
   if (!user || user.banned_at || payload!.tv !== (user.token_version ?? 0)) return c.text('unauthorized', 401);
-  if (user.role !== 'admin') {
+  if (!isSiteAdmin(user.role)) {
     const m = await maintenanceState(c.env);
     if (m.on) return c.json({ error: m.message, maintenance: true }, 503);
   }
+  // Staff sockets (the `staff` tag) receive moderation events: users who hold review_flags.
+  const staff = isStaff(user.role) && (await permissionsFor(c.env, user.role)).includes('review_flags');
   const req = new Request(c.req.raw);
   req.headers.set('x-user-id', String(user.id));
-  req.headers.set('x-user-admin', user.role === 'admin' ? '1' : '0');
+  req.headers.set('x-user-staff', staff ? '1' : '0');
   return hub(c.env).fetch(req);
 });
 

@@ -1,5 +1,8 @@
 import type { Env } from './env';
 import { first, all, run } from './db';
+import {
+  DEFAULT_ROLE_PERMISSIONS, effectivePermissions, normalizeRolePermissions, type RolePermissions,
+} from './permissions';
 
 // Same keys and defaults as server/src/settings.js, plus `workers_ai_*` for Cloudflare's built-in AI.
 export type RegistrationMode = 'open' | 'invite' | 'closed';
@@ -42,10 +45,20 @@ export const SETTING_DEFAULTS = {
   accent_color: '',
   welcome_message: '',
   ai_usage: {} as Record<string, { day: string; count: number }>,
+  // ---- v4: roles, guardrails, username changes ----
+  role_permissions: DEFAULT_ROLE_PERMISSIONS as RolePermissions, // owner-only: which permissions admin and mod hold
+  safety_require_reason: true,          // ban/suspend/delete (single or bulk) need a reason of >= 3 characters
+  safety_destructive_per_hour: 20,      // per actor: bans + suspensions + deletions over a rolling hour; 0 = unlimited
+  safety_owner_only_delete: true,       // only the owner may delete accounts
+  safety_transcript_reason: false,      // admin transcript views need ?reason= (>= 3 characters)
+  safety_notify_owner: true,            // destructive actions by others push staff:action to the owner
+  allow_username_change: true,          // users may change their own @handle (PATCH /api/users/me {username})
+  klipy_api_key: '',                    // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
+  gifs_enabled: true,                   // effective only when a KLIPY key is set
 };
 export type Settings = typeof SETTING_DEFAULTS;
 export type SettingKey = keyof Settings;
-const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key'] as const;
+const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'klipy_api_key'] as const;
 const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'closed'];
 
 /** Load all settings in one query. Env secrets fill in API keys that weren't set in the admin UI. */
@@ -63,8 +76,10 @@ export async function getAllSettings(env: Env): Promise<Settings> {
   if (!REGISTRATION_MODES.includes(s.registration_mode)) s.registration_mode = 'open';
   s.registration_open = s.registration_mode === 'open';
   if (!Array.isArray(s.blocklist)) s.blocklist = [];
+  s.role_permissions = normalizeRolePermissions(s.role_permissions);
   if (!s.openrouter_api_key && env.OPENROUTER_API_KEY) s.openrouter_api_key = env.OPENROUTER_API_KEY;
   if (!s.gemini_api_key && env.GEMINI_API_KEY) s.gemini_api_key = env.GEMINI_API_KEY;
+  if (!s.klipy_api_key && env.KLIPY_API_KEY) s.klipy_api_key = env.KLIPY_API_KEY;
   return s;
 }
 export async function getSetting<K extends SettingKey>(env: Env, key: K): Promise<Settings[K]> {
@@ -82,6 +97,8 @@ export async function getPublicSettings(env: Env, preloaded?: Settings) {
   Object.assign(out, {
     openrouter_key_set: !!s.openrouter_api_key, openrouter_key_hint: hint(s.openrouter_api_key),
     gemini_key_set: !!s.gemini_api_key, gemini_key_hint: hint(s.gemini_api_key),
+    // KLIPY: last 4 characters only in the hint.
+    klipy_key_set: !!s.klipy_api_key, klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : '',
     workers_ai_available: !!env.AI,
   });
   return out;
@@ -103,4 +120,22 @@ export async function audit(env: Env, adminId: number | null, action: string, ta
   await run(env.DB, 'INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)',
     adminId, action, targetType, targetId, JSON.stringify(details), Date.now());
 }
-export const hasAdmin = async (env: Env) => !!(await first(env.DB, "SELECT 1 AS x FROM users WHERE role = 'admin'"));
+/** True when an owner account exists (the instance always has exactly one once the v4 migration has run). */
+export const hasOwner = async (env: Env) => !!(await first(env.DB, "SELECT 1 AS x FROM users WHERE role = 'owner'"));
+
+/** The stored role_permissions (normalized). One single-key query. */
+export async function rolePermissionsOf(env: Env): Promise<RolePermissions> {
+  const row = await first<{ value: string }>(env.DB, "SELECT value FROM settings WHERE key = 'role_permissions'");
+  if (!row) return DEFAULT_ROLE_PERMISSIONS;
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(row.value); } catch { parsed = null; }
+  return normalizeRolePermissions(parsed);
+}
+/**
+ * Effective permissions for a role. Only admin and mod depend on the stored lists, so the owner and plain users cost
+ * no query.
+ */
+export async function permissionsFor(env: Env, role: string | null | undefined): Promise<string[]> {
+  if (role === 'admin' || role === 'mod') return effectivePermissions(role, await rolePermissionsOf(env));
+  return effectivePermissions(role);
+}

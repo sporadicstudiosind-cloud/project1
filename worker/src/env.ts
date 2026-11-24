@@ -20,6 +20,8 @@ export interface Env {
   OPENROUTER_BASE_URL?: string;  // tests / local fake
   GEMINI_BASE_URL?: string;
   DEV_INSECURE_COOKIES?: string; // "1" in local dev (http)
+  KLIPY_API_KEY?: string;        // GIF search key (fallback when the admin has not set one)
+  KLIPY_BASE_URL?: string;       // tests / local fake; default https://api.klipy.com
 }
 
 export interface UserRow {
@@ -29,4 +31,5 @@ export interface UserRow {
   suspended_until: number | null; strikes: number; read_receipts: number;
 }
 
-export type AppEnv = { Bindings: Env; Variables: { user: UserRow; online: Set<number> | undefined } };
+// perms: the signed-in staff user's effective permissions (set by requireStaff on /api/admin routes).
+export type AppEnv = { Bindings: Env; Variables: { user: UserRow; online: Set<number> | undefined; perms: string[] } };

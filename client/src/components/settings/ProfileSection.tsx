@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
+import { adminApi } from '../../adminApi'
 import type { Me, UserStatus } from '../../types'
 import { presenceState } from '../../conv'
 import { AvatarUploader } from '../AvatarUploader'
@@ -8,6 +9,9 @@ import { CustomStatusEditor } from './CustomStatusEditor'
 
 export const BIO_MAX = 280
 export const DISPLAY_NAME_MAX = 40
+// ---- v4:CLIENT-ADMIN ----
+export const HANDLE_PATTERN = /^[a-zA-Z0-9_]{3,24}$/
+// ---- end v4:CLIENT-ADMIN ----
 
 const PRESENCE: { value: UserStatus; label: string; hint: string }[] = [
   { value: 'online', label: 'Online', hint: 'Others see a green dot.' },
@@ -137,9 +141,99 @@ export function ProfileSection({ me }: { me: Me }) {
         </div>
       </form>
 
+      {/* ---- v4:CLIENT-ADMIN ---- own @handle, when the owner allows it */}
+      <HandleForm me={me} />
+      {/* ---- end v4:CLIENT-ADMIN ---- */}
+
       <h4 className="settings-h2">Custom status</h4>
       <p className="muted-text">A short message and emoji shown next to your name. It clears itself when it expires.</p>
       <CustomStatusEditor me={me} />
     </div>
   )
 }
+
+// ---- v4:CLIENT-ADMIN ----
+/** Changes the signed-in user's @handle (PATCH /api/users/me {username}). Off when the owner disabled handle changes. */
+function HandleForm({ me }: { me: Me }) {
+  const [handle, setHandle] = useState(me.username)
+  const [allowed, setAllowed] = useState(true)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    adminApi
+      .meta()
+      .then((m) => {
+        if (!cancelled) setAllowed(m.allowUsernameChange !== false)
+      })
+      .catch(() => {
+        // Keep the default; the server refuses a change it does not allow.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => setHandle(me.username), [me.username])
+
+  const value = handle.trim()
+  const format = !HANDLE_PATTERN.test(value) ? 'Use 3–24 letters, numbers or underscores.' : null
+  const dirty = value !== me.username
+  const canSave = allowed && dirty && !format && !saving
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!canSave) return
+    setSaving(true)
+    setNotice(null)
+    try {
+      const { user } = await api.updateMe({ username: value })
+      actions.applyUser(user)
+      setNotice({ ok: true, text: `Your handle is now @${user.username}` })
+    } catch (err) {
+      const conflict = (err as { status?: number }).status === 409
+      setNotice({ ok: false, text: conflict ? 'That @handle is already taken. Pick another.' : errorMessage(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={save} data-testid="settings-username-form">
+      <h4 className="settings-h2">Handle</h4>
+      <label className="field">
+        <span className="label">@handle</span>
+        <input
+          className="input"
+          data-testid="settings-username"
+          maxLength={24}
+          autoComplete="off"
+          spellCheck={false}
+          value={handle}
+          disabled={!allowed}
+          aria-describedby="settings-username-hint"
+          aria-invalid={(!!format && dirty) || undefined}
+          onChange={(e) => {
+            setHandle(e.target.value)
+            setNotice(null)
+          }}
+        />
+        <span id="settings-username-hint" className="field-hint">
+          {allowed
+            ? 'How others find and mention you. 3–24 letters, numbers or underscores. Unique, ignoring case.'
+            : 'The owner has turned off @handle changes for members.'}
+        </span>
+        {dirty && format && <span className="form-error">{format}</span>}
+      </label>
+      {notice && <div className={notice.ok ? 'notice-ok' : 'form-error'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</div>}
+      <div className="modal-foot">
+        <button className="btn" type="submit" data-testid="settings-username-save" disabled={!canSave}>
+          {saving ? 'Saving...' : 'Change handle'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+// ---- end v4:CLIENT-ADMIN ----

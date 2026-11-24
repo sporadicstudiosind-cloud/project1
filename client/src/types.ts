@@ -91,7 +91,9 @@ export type Dialog =
   | { kind: 'admin' }
 
 // ---- admin & moderation ----
-export type UserRole = 'user' | 'admin'
+// ---- v4:CLIENT-ADMIN ----
+export type UserRole = 'owner' | 'admin' | 'mod' | 'user'
+// ---- end v4:CLIENT-ADMIN ----
 export type Severity = 'none' | 'low' | 'medium' | 'high'
 export type FlagSource = 'ai' | 'report' | 'admin'
 export type FlagStatus = 'open' | 'upheld' | 'dismissed'
@@ -368,3 +370,10 @@ export interface Message {
   error?: string | null
 }
 // ---- end v3:COMPOSER ----
+
+// ---- v4:CLIENT-ADMIN ----
+export interface Me {
+  /** Effective permission keys for this account (the owner holds every key). Absent on servers before v4. */
+  permissions?: string[]
+}
+// ---- end v4:CLIENT-ADMIN ----

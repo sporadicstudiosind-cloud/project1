@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
 import { serializeConversation, serializeMessageRow, toPublicUser } from '../serialize.js';
+import { isSiteAdmin } from '../permissions.js';
 import { emitToUser, emitToConversation } from '../socket.js';
 
 const router = Router();
@@ -159,12 +160,12 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   if (!conv) throw new HttpError(404, 'Conversation not found');
   const member = memberRow.get(convId, me);
   const isGroupMod = !!member && conv.type === 'group' && ['owner', 'admin'].includes(member.role);
-  const siteAdminSlowMode = slowModeSeconds !== undefined && req.user.role === 'admin';
+  const siteAdminSlowMode = slowModeSeconds !== undefined && isSiteAdmin(req.user);
   if (!member && !siteAdminSlowMode) throw new HttpError(403, 'Not a member of this conversation');
 
   if (slowModeSeconds !== undefined) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can use slow mode');
-    if (!isGroupMod && req.user.role !== 'admin') throw new HttpError(403, 'Owner or admin only');
+    if (!isGroupMod && !isSiteAdmin(req.user)) throw new HttpError(403, 'Owner or admin only');
   }
   if (name !== undefined || topic !== undefined) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
@@ -305,7 +306,6 @@ router.get('/:id/media', validate(mediaQuery, 'query'), (req, res) => {
   const me = req.user.id;
   requireMember(convId, me);
   const { kind, before, limit } = req.query;
-  const isSiteAdmin = req.user.role === 'admin';
 
   const kindSql = kind === 'images'
     ? "m.attachment_url IS NOT NULL AND m.attachment_type LIKE 'image/%'"
@@ -313,11 +313,12 @@ router.get('/:id/media', validate(mediaQuery, 'query'), (req, res) => {
       ? "m.attachment_url IS NOT NULL AND (m.attachment_type IS NULL OR m.attachment_type NOT LIKE 'image/%')"
       : "(m.body LIKE '%http://%' OR m.body LIKE '%https://%')";
   // Hidden (moderated) messages are only visible to their author and site admins.
-  const visibleSql = isSiteAdmin ? '' : ' AND (m.hidden_at IS NULL OR m.user_id = ?)';
+  const siteAdmin = isSiteAdmin(req.user);
+  const visibleSql = siteAdmin ? '' : ' AND (m.hidden_at IS NULL OR m.user_id = ?)';
   const BATCH = 50;
   const fetchBatch = (cursor) => {
     const params = [convId];
-    if (!isSiteAdmin) params.push(me);
+    if (!siteAdmin) params.push(me);
     const cursorSql = cursor != null ? ' AND m.id < ?' : '';
     if (cursor != null) params.push(cursor);
     return db.prepare(`SELECT m.* FROM messages m WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND ${kindSql}${visibleSql}${cursorSql}

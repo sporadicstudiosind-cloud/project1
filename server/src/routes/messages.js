@@ -4,9 +4,11 @@ import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween } from '../middleware.js';
 import { serializeMessage, serializeMessageRow, emitMessageToMembers } from '../serialize.js';
 import { getSetting } from '../settings.js';
+import { isSiteAdmin } from '../permissions.js';
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
 import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
+import { GIF_URL_RE } from '../gifs.js';
 
 // Mounted at /api/conversations/:id/messages
 const router = Router({ mergeParams: true });
@@ -73,7 +75,10 @@ const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 const attachmentSchema = z.object({
-  url: z.string().regex(/^\/uploads\/[a-f0-9]{32}(\.[a-z0-9]{1,8})?$/, 'attachment.url must be an uploaded file'),
+  // An uploaded file, or a KLIPY GIF (static.klipy.com; nothing is stored by us). GIF-only messages skip moderation already
+  // (moderationPlan returns null for an empty body).
+  url: z.string().max(2048).refine((u) => /^\/uploads\/[a-f0-9]{32}(\.[a-z0-9]{1,8})?$/.test(u) || GIF_URL_RE.test(u),
+    'attachment.url must be an uploaded file or a KLIPY GIF'),
   name: z.string().trim().min(1).max(255),
   type: z.string().max(255),
 });
@@ -168,7 +173,7 @@ router.post('/', validate(postSchema), async (req, res) => {
   }
 
   // Slow mode: group owner/admin and site admins are exempt.
-  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || req.user.role === 'admin';
+  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || isSiteAdmin(req.user);
   const slow = conv.slow_mode_seconds ?? 0;
   if (slow > 0 && !exempt) {
     const last = lastByUser.get(convId, me);

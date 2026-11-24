@@ -1,12 +1,14 @@
 import type { Env, UserRow } from './env';
 import { all, first, inList } from './db';
+import { isStaff, effectivePermissions } from './permissions';
 
 // Port of server/src/serialize.js. D1 allows ~50 queries per Worker invocation on the free plan, so everything is
 // BULK: serializing 1 or 50 messages costs the same fixed handful of queries.
 // `online` is a presence snapshot from the ChatHub (see http.ts `online(c)`).
 
 export type Viewer = Pick<UserRow, 'id' | 'role'> & Partial<Pick<UserRow, 'read_receipts'>>;
-export const isAdmin = (v?: Viewer | null) => v?.role === 'admin';
+/** Staff (owner, admin, mod) see hidden message bodies and moderation flag ids. */
+export const isStaffViewer = (v?: Viewer | null) => isStaff(v?.role);
 
 /** Custom status (v3). Expired statuses read as null; a status with neither text nor emoji is null. */
 export function customStatusOf(u: any) {
@@ -24,10 +26,15 @@ export function toPublicUser(u: any, online: Set<number> = new Set()) {
     role: u.role ?? 'user', customStatus: customStatusOf(u),
   };
 }
-export const toMe = (u: UserRow, online: Set<number> = new Set()) => ({
+/**
+ * The signed-in user's own account. `permissions` is the effective list (see permissions.ts); callers that know the
+ * stored role_permissions pass it, with permissionsFor(env, role). Without it, the role's defaults are used.
+ */
+export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: string[] = effectivePermissions(u.role)) => ({
   ...toPublicUser(u, online)!, status: u.status, createdAt: u.created_at,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0,
+  permissions,
 });
 
 const group = <T, K>(rows: T[], key: (r: T) => K) => {
@@ -51,7 +58,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
     all<any>(db, `SELECT * FROM poll_options WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY position`, JSON.stringify(ids)),
     all<any>(db, `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
-    isAdmin(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
+    isStaffViewer(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
     viewer ? all<any>(db, `SELECT message_id FROM stars WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
     all<any>(db, `SELECT reply_to_id AS id, COUNT(*) AS n FROM messages WHERE reply_to_id IN (SELECT value FROM json_each(?)) GROUP BY reply_to_id`, JSON.stringify(ids)),
   ]);
@@ -65,7 +72,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const optBy = group(options, (o) => o.message_id);
   const voteBy = group(votes, (v) => v.message_id);
   const flagMap = new Map(flags.map((f) => [f.message_id, f.id]));
-  const admin = isAdmin(viewer);
+  const admin = isStaffViewer(viewer);
 
   return rows.map((m) => {
     const hidden = m.hidden_at != null;
@@ -216,7 +223,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
   const starrers = new Set((await all<{ user_id: number }>(env.DB, 'SELECT user_id FROM stars WHERE message_id = ?', row.id)).map((x) => x.user_id));
   const out: Record<number, any> = {};
   for (const v of viewers) {
-    const admin = isAdmin(v);
+    const admin = isStaffViewer(v);
     const blank = full.moderation.hidden && !full.deleted && !admin && v.id !== full.userId;
     const { flagId, ...modPublic } = full.moderation as any;
     out[v.id] = {

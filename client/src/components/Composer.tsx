@@ -13,6 +13,8 @@ import { useMentionAutocomplete } from './MentionPopup'
 import { EmojiPicker, useEmojiShortcodes } from './chat/EmojiPicker'
 import { PollButton } from './PollDialog'
 import { VoiceRecorder } from './VoiceRecorder'
+import { GifPicker } from './chat/GifPicker'
+import { gifAttachment, useGifsEnabled, type Gif } from '../gifApi'
 import './chat/composer.css'
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -54,6 +56,8 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [slowUntil, setSlowUntil] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [gifOpen, setGifOpen] = useState(false)
+  const gifsOn = useGifsEnabled()
   const [dragging, setDragging] = useState(false)
   const [dropHost, setDropHost] = useState<HTMLElement | null>(null)
   // Edit mode: the composer holds the text of your last message; Enter saves it, Escape cancels.
@@ -241,6 +245,14 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       setNotice(describeSendError(err))
       setText((cur) => (cur ? cur : value))
     })
+  }
+
+  // A picked GIF is sent at once as its own message (no text, no staging). KLIPY results are already content-filtered.
+  const sendGif = (gif: Gif) => {
+    setGifOpen(false)
+    const input: SendInput = { body: '', attachment: gifAttachment(gif) }
+    if (replyTo) input.replyToId = replyTo.id
+    actions.sendMessage(conversationId, input).catch((err: unknown) => setNotice(describeSendError(err)))
   }
 
   const send = () => {
@@ -456,6 +468,11 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       )}
       {mention.popup}
       {shortcodes.popup}
+      {gifOpen && (
+        <div className="gif-anchor">
+          <GifPicker onPick={sendGif} onClose={() => setGifOpen(false)} />
+        </div>
+      )}
       {emojiOpen && (
         <EmojiPicker anchor={rowRef.current} onPick={(emoji) => insertAtCaret(emoji)} onClose={() => setEmojiOpen(false)} />
       )}
@@ -482,6 +499,17 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         >
           <Icon name="smile" />
         </IconButton>
+        {gifsOn && (
+          <IconButton
+            label="Insert GIF"
+            testid="gif-button"
+            aria-expanded={gifOpen}
+            disabled={suspendedUntil !== null}
+            onClick={() => setGifOpen((open) => !open)}
+          >
+            <span className="gif-button-label" aria-hidden="true">GIF</span>
+          </IconButton>
+        )}
         <PollButton conversationId={conversationId} />
         <VoiceRecorder conversationId={conversationId} disabled={suspendedUntil !== null} />
         <textarea

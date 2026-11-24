@@ -5,6 +5,7 @@ import {
   requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween,
 } from '../middleware.js';
 import { serializeConversation, serializeMessage, serializeMessageRow, toPublicUser } from '../serialize.js';
+import { isSiteAdmin } from '../permissions.js';
 import { emitToUser, emitToConversation } from '../socket.js';
 import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
@@ -337,15 +338,15 @@ router.post('/api/messages/:messageId/star', requireAuth, validate(starSchema), 
 router.get('/api/stars', requireAuth, validate(starsQuery, 'query'), (req, res) => {
   const me = req.user.id;
   const { before, limit } = req.query;
-  const isSiteAdmin = req.user.role === 'admin';
+  const siteAdmin = isSiteAdmin(req.user);
   const params = [me, me];
-  if (!isSiteAdmin) params.push(me);
+  if (!siteAdmin) params.push(me);
   if (before) params.push(before);
   params.push(limit + 1);
   const rows = db.prepare(`SELECT m.* FROM stars s
     JOIN messages m ON m.id = s.message_id
     JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-    WHERE s.user_id = ? AND m.deleted_at IS NULL${isSiteAdmin ? '' : ' AND (m.hidden_at IS NULL OR m.user_id = ?)'}${before ? ' AND m.id < ?' : ''}
+    WHERE s.user_id = ? AND m.deleted_at IS NULL${siteAdmin ? '' : ' AND (m.hidden_at IS NULL OR m.user_id = ?)'}${before ? ' AND m.id < ?' : ''}
     ORDER BY m.id DESC LIMIT ?`).all(...params);
   res.json({
     messages: rows.slice(0, limit).map((r) => serializeMessageRow(r, req.user)),

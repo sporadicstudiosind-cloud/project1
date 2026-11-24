@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { convTitle, otherMember } from '../../conv'
+import { usePresence } from '../../motion/usePresence'
 import type { Conversation } from '../../types'
 import { Icon, IconButton } from '../Icon'
 import { InfoTab } from './InfoTab'
@@ -23,6 +24,8 @@ interface SidePanelProps {
  */
 export function SidePanel({ conv, meId }: SidePanelProps) {
   const panel = usePanelState()
+  // Stays mounted for the exit animation (sheet slides out) before it unmounts.
+  const { present, closing } = usePresence(panel.open, 220)
   const asideRef = useRef<HTMLElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
 
@@ -50,7 +53,7 @@ export function SidePanel({ conv, meId }: SidePanelProps) {
     }
   }, [panel.open])
 
-  if (!panel.open) return null
+  if (!present) return null
 
   const tab: PanelTab = panel.tab === 'thread' && !panel.thread ? 'info' : panel.tab
   const threadOpen = panel.thread !== null && panel.thread.conversationId === conv.id
@@ -78,6 +81,8 @@ export function SidePanel({ conv, meId }: SidePanelProps) {
       role="complementary"
       aria-label={`Details for ${title}`}
       data-testid="side-panel"
+      data-closing={closing ? '' : undefined}
+      inert={closing}
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >

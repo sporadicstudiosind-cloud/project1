@@ -2,8 +2,12 @@ import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode
 import { adminApi, type AdminSettingsPatch } from '../../adminApi'
 import { setAnnouncement, useAnnouncement } from '../../modstate'
 import { confirmDialog } from '../../ui'
-import type { AdminSettings, ModerationProvider, TestResult } from '../../types'
+import type { AdminSettings, Me, ModerationProvider, TestResult } from '../../types'
+// ---- v4:CLIENT-ADMIN imports ----
+import { can, isOwner, missing } from './access'
+// ---- end v4:CLIENT-ADMIN imports ----
 import { Notice, StatusChip, useLoader, useNotice } from './shared'
+import { KlipyKeyField } from './KlipyKeyField'
 
 const MAX_ANNOUNCEMENT = 500
 const MAX_MAINTENANCE = 300
@@ -36,7 +40,18 @@ interface V3Settings {
   announcement_starts_at?: number | null
   announcement_ends_at?: number | null
 }
-type ServerSettings = AdminSettings & V3Settings
+// ---- v4:CLIENT-ADMIN ----
+/** Settings added in v4 (safety switches and the username rule). Missing keys mean an older server: hidden, not sent. */
+interface V4Settings {
+  safety_require_reason?: boolean
+  safety_destructive_per_hour?: number
+  safety_owner_only_delete?: boolean
+  safety_transcript_reason?: boolean
+  safety_notify_owner?: boolean
+  allow_username_change?: boolean
+}
+type ServerSettings = AdminSettings & V3Settings & V4Settings
+// ---- end v4:CLIENT-ADMIN ----
 
 /** Form values as text and booleans. The server copy is converted with toDraft, so the two compare directly. */
 interface Draft {
@@ -68,6 +83,14 @@ interface Draft {
   /** datetime-local values ("YYYY-MM-DDTHH:mm", local time) or '' for no limit. */
   announcement_starts: string
   announcement_ends: string
+  // ---- v4:CLIENT-ADMIN ----
+  safety_require_reason: boolean
+  safety_destructive_per_hour: string
+  safety_owner_only_delete: boolean
+  safety_transcript_reason: boolean
+  safety_notify_owner: boolean
+  allow_username_change: boolean
+  // ---- end v4:CLIENT-ADMIN ----
 }
 
 /**
@@ -89,6 +112,9 @@ const SECTIONS = [
   { id: 'branding', label: 'Branding' },
   { id: 'announcement', label: 'Announcement' },
   { id: 'content', label: 'Content filter' },
+  // ---- v4:CLIENT-ADMIN ----
+  { id: 'safety', label: 'Safety' },
+  // ---- end v4:CLIENT-ADMIN ----
 ] as const
 
 const REGISTRATION_OPTIONS: { value: RegistrationMode; label: string; help: string }[] = [
@@ -141,6 +167,14 @@ function toDraft(s: ServerSettings): Draft {
     announcement: s.announcement ?? '',
     announcement_starts: toLocalInput(s.announcement_starts_at),
     announcement_ends: toLocalInput(s.announcement_ends_at),
+    // ---- v4:CLIENT-ADMIN ----
+    safety_require_reason: s.safety_require_reason ?? true,
+    safety_destructive_per_hour: String(s.safety_destructive_per_hour ?? 20),
+    safety_owner_only_delete: s.safety_owner_only_delete ?? true,
+    safety_transcript_reason: s.safety_transcript_reason ?? false,
+    safety_notify_owner: s.safety_notify_owner ?? true,
+    allow_username_change: s.allow_username_change ?? true,
+    // ---- end v4:CLIENT-ADMIN ----
   }
 }
 
@@ -197,7 +231,7 @@ const prefersReducedMotion = () => typeof window !== 'undefined' && !!window.mat
 function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings): Record<string, unknown> {
   const p: Record<string, unknown> = {}
   const on = (k: keyof Draft) => changed.has(k)
-  const has = (k: keyof V3Settings) => k in server
+  const has = (k: keyof V3Settings | keyof V4Settings) => k in server
 
   if (on('moderation_enabled')) p.moderation_enabled = d.moderation_enabled
   if (on('moderation_provider')) p.moderation_provider = d.moderation_provider
@@ -245,6 +279,17 @@ function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings)
     p.welcome_message = limitedText(d.welcome_message, 'Welcome message', MAX_WELCOME)
   }
 
+  // ---- v4:CLIENT-ADMIN ---- safety switches (owner only; the server refuses other callers)
+  if (has('safety_require_reason') && on('safety_require_reason')) p.safety_require_reason = d.safety_require_reason
+  if (has('safety_destructive_per_hour') && on('safety_destructive_per_hour')) {
+    p.safety_destructive_per_hour = toInt(d.safety_destructive_per_hour, 'Destructive actions per hour', 0, 1000)
+  }
+  if (has('safety_owner_only_delete') && on('safety_owner_only_delete')) p.safety_owner_only_delete = d.safety_owner_only_delete
+  if (has('safety_transcript_reason') && on('safety_transcript_reason')) p.safety_transcript_reason = d.safety_transcript_reason
+  if (has('safety_notify_owner') && on('safety_notify_owner')) p.safety_notify_owner = d.safety_notify_owner
+  if (has('allow_username_change') && on('allow_username_change')) p.allow_username_change = d.allow_username_change
+  // ---- end v4:CLIENT-ADMIN ----
+
   if (on('announcement')) p.announcement = limitedText(d.announcement, 'Announcement', MAX_ANNOUNCEMENT)
   if (has('announcement_starts_at') && (on('announcement_starts') || on('announcement_ends'))) {
     const starts = fromLocalInput(d.announcement_starts)
@@ -257,6 +302,8 @@ function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings)
 }
 
 export interface SettingsTabProps {
+  /** v4: the signed-in account. Sections the account may not change are shown read-only with the reason. */
+  me: Me
   /** Reports unsaved edits, so the console can ask before leaving the tab or closing. */
   onDirtyChange?: (dirty: boolean) => void
   /** Opens another console section by key, e.g. 'blocklist' or 'invites'. */
@@ -265,7 +312,7 @@ export interface SettingsTabProps {
   hasTab?: (key: string) => boolean
 }
 
-export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps) {
+export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabProps) {
   const settings = useLoader(() => adminApi.settings(), [])
   const live = useAnnouncement()
   const [snap, setSnap] = useState<Snapshot | null>(null)
@@ -297,7 +344,7 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
 
   const { server: current, base, draft } = snap
   const changed = changedKeys(draft, base)
-  const has = (k: keyof V3Settings) => k in current
+  const has = (k: keyof V3Settings | keyof V4Settings) => k in current
   const canOpen = (key: string) => !!openTab && !!hasTab?.(key)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setSnap((s) => (s ? { ...s, draft: { ...s.draft, [key]: value } } : s))
 
@@ -439,6 +486,23 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
   const accentLowContrast = isHex(draft.accent_color) && whiteContrast(draft.accent_color) < 4.5
   const previewName = draft.app_name.trim() || DEFAULT_APP_NAME
   const previewAccent = isHex(draft.accent_color) ? draft.accent_color : DEFAULT_ACCENT
+  // ---- v4:CLIENT-ADMIN ----
+  // Why each section is read-only for this account (null = editable). The save bar only appears for editable edits.
+  const lock = {
+    ai: missing(me, 'manage_ai'),
+    registration: missing(me, 'manage_invites'),
+    maintenance: missing(me, 'manage_settings'),
+    branding: missing(me, 'manage_settings'),
+    announcement: missing(me, 'manage_settings'),
+    safety: isOwner(me) ? null : 'Only the owner can change safety settings. You can see the current values.',
+  }
+  const lockNote = (text: string | null, testid: string) =>
+    text ? (
+      <p className="admin-lock-note" role="note" data-testid={testid}>
+        {text}
+      </p>
+    ) : null
+  // ---- end v4:CLIENT-ADMIN ----
 
   return (
     <form className="admin-settings" onSubmit={save} data-testid="admin-settings" aria-busy={saving || undefined}>
@@ -460,6 +524,9 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
         <div className="settings-sections">
           <section id="settings-ai" className="admin-panel settings-section" aria-labelledby="settings-ai-title">
             <h3 id="settings-ai-title">AI moderation</h3>
+            {lockNote(lock.ai, 'admin-lock-ai')}
+            <KlipyKeyField />
+            <fieldset className="perm-fieldset" disabled={!!lock.ai}>
             <Toggle
               label="Moderation enabled"
               help="Scan new and edited messages with the AI classifier."
@@ -799,10 +866,13 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
                 </label>
               </div>
             </div>
+          </fieldset>
           </section>
 
           <section id="settings-registration" className="admin-panel settings-section" aria-labelledby="settings-registration-title">
             <h3 id="settings-registration-title">Registration</h3>
+            {lockNote(lock.registration, 'admin-lock-registration')}
+            <fieldset className="perm-fieldset" disabled={!!lock.registration}>
             {hasRegistrationMode ? (
               <>
                 <fieldset className="choice-group">
@@ -843,10 +913,13 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
                 onChange={(v) => set('registration_open', v)}
               />
             )}
+          </fieldset>
           </section>
 
           <section id="settings-maintenance" className="admin-panel settings-section" aria-labelledby="settings-maintenance-title">
             <h3 id="settings-maintenance-title">Maintenance</h3>
+            {lockNote(lock.maintenance, 'admin-lock-maintenance')}
+            <fieldset className="perm-fieldset" disabled={!!lock.maintenance}>
             {has('maintenance_mode') ? (
               <>
                 {current.maintenance_mode && (
@@ -879,10 +952,13 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
             ) : (
               <p className="help-text">Maintenance mode needs a newer server version.</p>
             )}
+          </fieldset>
           </section>
 
           <section id="settings-branding" className="admin-panel settings-section" aria-labelledby="settings-branding-title">
             <h3 id="settings-branding-title">Branding</h3>
+            {lockNote(lock.branding, 'admin-lock-branding')}
+            <fieldset className="perm-fieldset" disabled={!!lock.branding}>
             {hasBranding ? (
               <>
                 {has('app_name') && (
@@ -979,10 +1055,13 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
             ) : (
               <p className="help-text">Branding needs a newer server version.</p>
             )}
+          </fieldset>
           </section>
 
           <section id="settings-announcement" className="admin-panel settings-section" aria-labelledby="settings-announcement-title">
             <h3 id="settings-announcement-title">Announcement</h3>
+            {lockNote(lock.announcement, 'admin-lock-announcement')}
+            <fieldset className="perm-fieldset" disabled={!!lock.announcement}>
             <p className="help-text">Shown as a banner to every signed-in user. Each person can dismiss it.</p>
             <div className="live-note" data-testid="admin-announcement-live">
               <span className="eyebrow">Live now</span>
@@ -1016,7 +1095,7 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
                   className="btn primary"
                   data-testid="admin-broadcast"
                   onClick={() => void broadcast()}
-                  disabled={!draft.announcement.trim()}
+                  disabled={!draft.announcement.trim() || !can(me, 'broadcast')}
                 >
                   Broadcast now
                 </button>
@@ -1050,7 +1129,9 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
             )}
             <p className="help-text">
               Save settings publishes the text and schedule. Broadcast now sends the text to everyone online straight away.
+              {!can(me, 'broadcast') && ' Broadcast now needs the Broadcast announcements permission.'}
             </p>
+          </fieldset>
           </section>
 
           <section id="settings-content" className="admin-panel settings-section" aria-labelledby="settings-content-title">
@@ -1066,6 +1147,80 @@ export function SettingsTab({ onDirtyChange, openTab, hasTab }: SettingsTabProps
               </div>
             )}
           </section>
+          {/* ---- v4:CLIENT-ADMIN ---- */}
+          <section id="settings-safety" className="admin-panel settings-section" aria-labelledby="settings-safety-title" data-testid="admin-safety">
+            <h3 id="settings-safety-title">Safety</h3>
+            <p className="help-text">
+              Guardrails on what staff can do quickly. Each change is written to the audit log. Each control says what risk it limits.
+            </p>
+            {has('safety_require_reason') ? (
+              <>
+                {lockNote(lock.safety, 'admin-lock-safety')}
+                <fieldset className="perm-fieldset" disabled={!!lock.safety}>
+                  <Toggle
+                    testid="safety-require-reason"
+                    label="Require a reason for bans, suspensions and deletions"
+                    help="Staff must say why before they ban, suspend or delete an account, including in bulk. The reason is kept in the audit log. Risk controlled: punishing people with no record of why."
+                    checked={draft.safety_require_reason}
+                    onChange={(v) => set('safety_require_reason', v)}
+                  />
+
+                  <label className="field">
+                    <span className="label">Destructive actions per hour</span>
+                    <input
+                      className="input safety-number"
+                      type="number"
+                      min={0}
+                      max={1000}
+                      data-testid="safety-destructive-per-hour"
+                      value={draft.safety_destructive_per_hour}
+                      onChange={(e) => set('safety_destructive_per_hour', e.target.value)}
+                    />
+                    <span className="help-text">
+                      Bans, suspensions, account deletions and message deletions an admin or mod may do in a rolling hour. Past the limit they
+                      see a message and must wait or ask the owner. 0 = no limit. The owner is never limited. Risk controlled: a compromised or
+                      runaway account doing damage fast.
+                    </span>
+                  </label>
+
+                  <Toggle
+                    testid="safety-owner-only-delete"
+                    label="Only the owner can delete accounts"
+                    help="Staff with the Delete users permission still cannot delete accounts while this is on. Deletion is permanent. Risk controlled: irreversible loss of an account and its data."
+                    checked={draft.safety_owner_only_delete}
+                    onChange={(v) => set('safety_owner_only_delete', v)}
+                  />
+
+                  <Toggle
+                    testid="safety-transcript-reason"
+                    label="Ask for a reason before reading private conversations"
+                    help="Opening a transcript asks the admin to state why. The reason is recorded with each read. Risk controlled: curiosity-driven access to members’ private messages."
+                    checked={draft.safety_transcript_reason}
+                    onChange={(v) => set('safety_transcript_reason', v)}
+                  />
+
+                  <Toggle
+                    testid="safety-notify-owner"
+                    label="Tell the owner about staff actions"
+                    help="The owner gets a notice for each ban, suspension, deletion and role change made by someone else. Risk controlled: staff acting without anyone senior knowing."
+                    checked={draft.safety_notify_owner}
+                    onChange={(v) => set('safety_notify_owner', v)}
+                  />
+
+                  <Toggle
+                    testid="safety-allow-username-change"
+                    label="Let members change their @handle"
+                    help="When off, members keep their @handle, and only admins can change it from a user’s profile. Risk controlled: people renaming to impersonate others or to dodge a reputation."
+                    checked={draft.allow_username_change}
+                    onChange={(v) => set('allow_username_change', v)}
+                  />
+                </fieldset>
+              </>
+            ) : (
+              <p className="help-text">Safety settings need a newer server version.</p>
+            )}
+          </section>
+          {/* ---- end v4:CLIENT-ADMIN ---- */}
         </div>
       </div>
 
@@ -1141,14 +1296,14 @@ function TestOutcome({ result, testid }: { result: TestResult | undefined; testi
   )
 }
 
-function Toggle({ label, help, checked, onChange }: { label: string; help?: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ label, help, checked, onChange, testid }: { label: string; help?: string; checked: boolean; onChange: (v: boolean) => void; testid?: string }) {
   return (
     <label className="toggle-row">
       <span className="toggle-text">
         <span className="label">{label}</span>
         {help && <span className="help-text">{help}</span>}
       </span>
-      <input type="checkbox" className="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} data-testid={testid} />
     </label>
   )
 }

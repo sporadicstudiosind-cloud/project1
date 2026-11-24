@@ -209,3 +209,10 @@ export const api = {
     return req<Attachment>('POST', '/uploads', form)
   },
 }
+
+// ---- v4:CLIENT-ADMIN ----
+export interface ProfilePatch {
+  /** Own @handle (3–24 letters, digits or underscores). Refused when the owner turned handle changes off. */
+  username?: string
+}
+// ---- end v4:CLIENT-ADMIN ----

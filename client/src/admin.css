@@ -1481,3 +1481,153 @@
 .admin-inline-note {
   margin: 0;
 }
+
+/* ---- v4:CLIENT-ADMIN ---- roles, permissions, safety, guards */
+.guard-wrap {
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.guard-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.guard-wrap > .btn[disabled],
+.guard-wrap > input[disabled],
+.guard-wrap > select[disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.role-badge.role-owner,
+.role-badge.role-admin,
+.role-badge.role-mod {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.role-badge.role-owner {
+  background: color-mix(in srgb, #d69e2e 22%, transparent);
+  color: var(--text-1, inherit);
+}
+.role-badge.role-mod {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-text);
+}
+.me-role-badge {
+  margin-left: 6px;
+}
+.admin-lock-note {
+  margin: 0 0 var(--space-3, 12px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-inset);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.perm-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.role-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+.role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-inset);
+  min-width: 0;
+}
+.role-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.role-card-name {
+  font-weight: 700;
+}
+.role-card-count {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.perm-matrix {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.perm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  min-width: 0;
+}
+.perm-head {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.perm-area-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 0 4px;
+}
+.perm-area-head h4 {
+  margin: 0;
+}
+.perm-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.perm-col {
+  display: flex;
+  justify-content: center;
+}
+.perm-locked {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.roles-save-bar {
+  margin-top: 12px;
+}
+.transfer-grid,
+.edit-grid,
+.delete-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+  min-width: 0;
+}
+.delete-grid .btn {
+  justify-self: start;
+}
+.role-field {
+  margin-top: 12px;
+}
+.role-select {
+  max-width: 260px;
+}
+.safety-number {
+  max-width: 160px;
+}
+@media (max-width: 560px) {
+  .perm-row {
+    grid-template-columns: minmax(0, 1fr) 52px 52px;
+  }
+}
+/* ---- end v4:CLIENT-ADMIN ---- */

@@ -1,8 +1,10 @@
 import { Fragment, useState } from 'react'
 import { adminApi, adminUx2Api, type AuditQuery } from '../../adminApi'
-import { errorMessage } from '../../api'
-import { toast } from '../../ui'
-import { fmtDateTime, Pager, useLoader } from './shared'
+import type { Me } from '../../types'
+// ---- v4:CLIENT-ADMIN imports ----
+import { missing } from './access'
+import { Guard, fmtDateTime, Pager, reportError, useLoader } from './shared'
+// ---- end v4:CLIENT-ADMIN imports ----
 import { AUDIT_ACTION_OPTIONS, auditSentence, detailRows } from './ux2/auditFormat'
 import './ux2/ux2.css'
 
@@ -15,7 +17,7 @@ function dayBound(date: string, end: boolean): string | undefined {
   return Number.isNaN(ts) ? undefined : String(ts)
 }
 
-export function AuditTab() {
+export function AuditTab({ me }: { me: Me }) {
   const [action, setAction] = useState('')
   const [adminId, setAdminId] = useState('')
   const [from, setFrom] = useState('')
@@ -57,7 +59,7 @@ export function AuditTab() {
     try {
       await adminUx2Api.downloadCsv(adminUx2Api.auditCsvPath(query), 'sillychat-audit.csv')
     } catch (err) {
-      toast.error(errorMessage(err))
+      reportError(err)
     }
   }
 
@@ -144,9 +146,11 @@ export function AuditTab() {
           <button type="button" className="btn small" data-testid="admin-audit-filter-clear" disabled={!filtered} onClick={clear}>
             Clear filters
           </button>
-          <button type="button" className="btn small" data-testid="admin-audit-csv" onClick={() => void exportCsv()}>
-            Download CSV
-          </button>
+          <Guard allowed={!missing(me, 'export_data')} reason={missing(me, 'export_data')}>
+            <button type="button" className="btn small" data-testid="admin-audit-csv" onClick={() => void exportCsv()}>
+              Download CSV
+            </button>
+          </Guard>
         </div>
       </div>
 

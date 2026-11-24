@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { COOKIE_NAME, parseCookie, verifyToken, tokenMatchesUser } from './security.js';
+import { can } from './permissions.js';
 
 // userId -> number of live sockets for that user.
 const connections = new Map();
@@ -14,6 +15,27 @@ export function emitToUser(io, userId, event, payload) {
 
 export function emitToConversation(io, conversationId, event, payload) {
   io?.to('conv:' + conversationId).emit(event, payload);
+}
+
+/**
+ * Keeps the user's sockets in the `staff` room exactly when they hold review_flags (moderation:flag goes there).
+ * Called on role and permission changes, so already-connected staff join or leave without reconnecting.
+ */
+export function syncStaffRoom(io, userId) {
+  if (!io) return;
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  try {
+    const room = io.in('user:' + userId);
+    if (row && can(row, 'review_flags')) room.socketsJoin('staff');
+    else room.socketsLeave('staff');
+  } catch {
+    // presence/room bookkeeping only; a stale membership is corrected on the next sync or reconnect
+  }
+}
+/** Re-syncs every staff account (used after role_permissions changes). */
+export function syncStaffRooms(io) {
+  if (!io) return;
+  for (const { id } of db.prepare("SELECT id FROM users WHERE role != 'user'").all()) syncStaffRoom(io, id);
 }
 
 function conversationIdsFor(userId) {
@@ -67,7 +89,8 @@ export function attachSocket(io) {
     const userId = socket.data.userId;
     try {
       socket.join('user:' + userId);
-      if (db.prepare('SELECT role FROM users WHERE id = ?').get(userId)?.role === 'admin') socket.join('admins');
+      const me0 = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+      if (me0 && can(me0, 'review_flags')) socket.join('staff');
       for (const cid of conversationIdsFor(userId)) socket.join('conv:' + cid);
 
       const prev = connections.get(userId) || 0;

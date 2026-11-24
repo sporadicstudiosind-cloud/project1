@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { defaultRolePermissions } from './permissions.js';
 
 // Typed app settings stored in the `settings` table. Env vars provide initial defaults.
 export const SETTING_DEFAULTS = {
@@ -32,6 +33,16 @@ export const SETTING_DEFAULTS = {
   welcome_message: '',               // shown to new users (<= 500 chars)
   announcement_starts_at: null,      // ms epoch or null: announcement is only public inside [starts, ends)
   announcement_ends_at: null,        // ms epoch or null
+  klipy_api_key: '',                 // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
+  gifs_enabled: true,                // effective only when a KLIPY key is set
+  // v4: roles and guardrails. role_permissions is owner-only; safety_* keys are owner-only.
+  role_permissions: defaultRolePermissions(), // { admin: string[], mod: string[] } grantable keys per role (owner has all)
+  safety_require_reason: true,       // ban, suspend and delete need a reason (>= 3 chars)
+  safety_destructive_per_hour: 20,   // per staff actor: bans + suspensions + deletions over a rolling hour (0 = unlimited)
+  safety_owner_only_delete: true,    // only the owner may delete accounts
+  safety_transcript_reason: false,   // private transcripts need ?reason= (recorded in the audit)
+  safety_notify_owner: true,         // owner gets staff:action for destructive actions by other staff
+  allow_username_change: true,       // users may change their own username (PATCH /api/users/me)
 };
 
 const REGISTRATION_MODES = ['open', 'invite', 'closed'];
@@ -86,8 +97,11 @@ export function getPublicSettings() {
   const g = s.gemini_api_key || '';
   const hint = (x) => (x ? `${x.slice(0, 6)}…${x.slice(-4)}` : '');
   return {
-    ...s, openrouter_api_key: undefined, gemini_api_key: undefined, ai_usage: undefined,
+    ...s, openrouter_api_key: undefined, gemini_api_key: undefined, klipy_api_key: undefined, ai_usage: undefined,
     openrouter_key_set: !!k, openrouter_key_hint: hint(k), gemini_key_set: !!g, gemini_key_hint: hint(g),
+    // KLIPY: the hint shows only the last 4 characters (the key may come from the env fallback).
+    klipy_key_set: !!(s.klipy_api_key || process.env.KLIPY_API_KEY),
+    klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : (process.env.KLIPY_API_KEY ? `…${process.env.KLIPY_API_KEY.slice(-4)}` : ''),
   };
 }
 /** The announcement text if it is inside its schedule window (null bounds = unbounded), else ''. */

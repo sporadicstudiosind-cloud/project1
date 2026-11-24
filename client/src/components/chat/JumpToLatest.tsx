@@ -1,19 +1,26 @@
+import { usePresence } from '../../motion/usePresence'
 import './scroll.css'
 
 interface JumpToLatestProps {
+  /** Whether the button should show. It stays mounted for a short fade-out after this turns false. */
+  open: boolean
   /** Messages that arrived while the viewer was scrolled up. */
   count: number
   onClick: () => void
 }
 
 /** Floating button shown when the viewer is far from the newest message. */
-export function JumpToLatest({ count, onClick }: JumpToLatestProps) {
+export function JumpToLatest({ open, count, onClick }: JumpToLatestProps) {
+  const { present, closing } = usePresence(open, 160)
+  if (!present) return null
   const label = count > 0 ? `${count} new ${count === 1 ? 'message' : 'messages'}, jump to latest` : 'Jump to latest'
   return (
     <button
       type="button"
       className={`jump-latest${count > 0 ? ' has-new' : ''}`}
       data-testid="jump-to-latest"
+      data-closing={closing ? '' : undefined}
+      inert={closing}
       aria-label={label}
       onClick={onClick}
     >

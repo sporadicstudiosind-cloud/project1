@@ -87,7 +87,7 @@ describe('self-protection', () => {
     const me = (await admin.agent.get(`/api/admin/users/${admin.user.id}`)).body.user;
     expect(me.suspendedUntil).toBeNull();
     expect(me.bannedAt).toBeNull();
-    expect(me.role).toBe('admin');
+    expect(me.role).toBe('owner');
   });
 
   it('an admin may lift their own suspension value (null), which is a no-op here', async () => {
@@ -291,7 +291,7 @@ describe('first account in a fresh database', () => {
 
     const first = await request(freshApp).post('/api/auth/register').send({ username: uniq('root'), password: PASSWORD });
     expect(first.status).toBe(201);
-    expect(first.body.user.role).toBe('admin');
+    expect(first.body.user.role).toBe('owner');
 
     const second = await request(freshApp).post('/api/auth/register').send({ username: uniq('next'), password: PASSWORD });
     expect(second.status).toBe(403);
@@ -364,7 +364,7 @@ describe('bulk users and logout-all', () => {
     expect(unban.body.users.every((u) => u.bannedAt === null)).toBe(true);
 
     const before = Date.now();
-    const suspend = await admin.agent.post('/api/admin/users/bulk').send({ ids: [ben.user.id, cat.user.id], action: 'suspend', hours: 2 });
+    const suspend = await admin.agent.post('/api/admin/users/bulk').send({ ids: [ben.user.id, cat.user.id], action: 'suspend', hours: 2, reason: 'cooling off' });
     for (const u of suspend.body.users) {
       expect(u.suspendedUntil).toBeGreaterThanOrEqual(before + 2 * 3600e3 - 1000);
       expect(u.suspendedUntil).toBeLessThanOrEqual(Date.now() + 2 * 3600e3 + 1000);
@@ -706,7 +706,7 @@ describe('users CSV export', () => {
     const res = await admin.agent.get('/api/admin/users').query({ format: 'csv', filter: 'admins' });
     const lines = res.text.split('\r\n').filter(Boolean).slice(1);
     expect(lines.length).toBeGreaterThanOrEqual(1);
-    expect(lines.every((l) => l.split(',')[3] === 'admin')).toBe(true);
+    expect(lines.every((l) => ['owner', 'admin'].includes(l.split(',')[3]))).toBe(true);
   });
 });
 

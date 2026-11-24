@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { isOnline, emitToUser } from './socket.js';
+import { effectivePermissions, isSiteAdmin } from './permissions.js';
 
 /** Custom status, or null when unset or expired. */
 export function customStatusOf(u, nowMs = Date.now()) {
@@ -24,8 +25,25 @@ export const toMe = (u) => ({
   ...toPublicUser(u), status: u.status, createdAt: u.created_at,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0,
+  permissions: effectivePermissions(u),
 });
-export const isAdmin = (viewer) => viewer?.role === 'admin';
+/** Owner or admin: sees hidden message bodies and the flag id on messages. */
+export const isAdmin = (viewer) => isSiteAdmin(viewer);
+
+/**
+ * Pushes one user's public profile (role, name, handle...) to everyone who shares a conversation with them,
+ * the user included, as `user:updated`.
+ */
+export function broadcastUserUpdated(io, userId) {
+  if (!io) return;
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!row) return;
+  const payload = toPublicUser(row);
+  const ids = new Set([userId]);
+  for (const r of db.prepare(`SELECT DISTINCT b.user_id AS id FROM conversation_members a
+    JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ?`).all(userId)) ids.add(r.id);
+  for (const id of ids) emitToUser(io, id, 'user:updated', payload);
+}
 const userById = db.prepare('SELECT * FROM users WHERE id = ?');
 const starredByViewer = db.prepare('SELECT 1 AS hit FROM stars WHERE user_id = ? AND message_id = ?');
 const replyCountOf = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_to_id = ?');

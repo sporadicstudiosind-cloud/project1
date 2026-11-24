@@ -123,12 +123,19 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   const latestIdRef = useRef<number | undefined>(conv.lastMessage?.id)
   // Distance from the bottom before prepending older messages, so the view does not jump.
   const anchorRef = useRef<{ firstId: number | undefined; distance: number } | null>(null)
+  // Newest confirmed message id once the list has settled (motion: anything newer is a live arrival).
+  const settleRef = useRef<{ conv: number; lastId: number } | null>(null)
 
   const firstId = items[0]?.id
   const lastId = items.at(-1)?.id
   const lastUserId = items.at(-1)?.userId
   const latestId = conv.lastMessage?.id
   const latestIsMine = conv.lastMessage?.userId === me.id
+
+  // Live arrivals for motion. A window reload that adds many messages at once is not treated as live.
+  const liveFloor = settleRef.current?.conv === conv.id ? settleRef.current.lastId : Infinity
+  const animateLive = items.reduce((n, m) => (m.id > liveFloor ? n + 1 : n), 0) <= 4
+  const isLive = (m: Message) => m.id < 0 || (animateLive && m.id > liveFloor)
 
   // Keeps the view pinned to the newest message, or holds it steady when the viewer is reading history.
   useLayoutEffect(() => {
@@ -155,6 +162,13 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
       setNewCount(0)
     }
   }, [firstId, lastId, lastUserId, me.id, hasNewer, bucket])
+
+  // After the first placement, remember the newest confirmed message. Later messages above that id are live
+  // arrivals, which MessageItem animates in (data-new). Older pages prepend below it and do not animate.
+  useLayoutEffect(() => {
+    if (!positionedRef.current) return
+    settleRef.current = { conv: conv.id, lastId: items.findLast((m) => m.id > 0)?.id ?? 0 }
+  })
 
   // Jump requests (search, pins, reply quotes, message links): scroll to the target and flash it once it is rendered.
   useLayoutEffect(() => {
@@ -314,19 +328,24 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
             if (row.kind === 'unread') return <UnreadDivider key={row.key} count={row.count} />
             return (
               <Fragment key={row.key}>
-                <MessageItem msg={row.msg} first={row.first} me={me} conv={conv} onReply={setReplyTo} />
+                <MessageItem msg={row.msg} first={row.first} me={me} conv={conv} onReply={setReplyTo} live={isLive(row.msg)} />
                 {row.msg.id === lastOwnId && seenBy.length > 0 && <SeenByStack members={seenBy} />}
               </Fragment>
             )
           })}
         </div>
-        {showJump && <JumpToLatest count={newCount} onClick={jumpToBottom} />}
+        <JumpToLatest open={showJump} count={newCount} onClick={jumpToBottom} />
       </div>
 
       <div className="typing-slot">
         {typingText && (
           <div className="typing" data-testid="typing-indicator">
             {typingText}
+            <span className="typing-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
           </div>
         )}
       </div>

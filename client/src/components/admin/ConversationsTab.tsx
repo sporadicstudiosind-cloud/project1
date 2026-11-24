@@ -5,7 +5,11 @@ import { dayLabel, formatTime, isSameDay } from '../../format'
 import { renderMarkdown } from '../../markdown'
 import type { AdminConversation, Message } from '../../types'
 import { confirmDialog } from '../../ui'
-import { fmtDateTime, Notice, Pager, useLoader, useNotice } from './shared'
+import type { Me } from '../../types'
+// ---- v4:CLIENT-ADMIN imports ----
+import { missing, useSafety } from './access'
+import { askReason, fmtDateTime, Guard, Notice, Pager, useLoader, useNotice } from './shared'
+// ---- end v4:CLIENT-ADMIN imports ----
 import { takeTranscriptFocus } from './ux2/transcriptFocus'
 import './ux2/ux2.css'
 
@@ -20,13 +24,15 @@ interface View {
   messageId: number | null
   /** Changes on every selection so re-opening the same conversation remounts the transcript. */
   nonce: number
+  /** v4: the reason given to open this transcript (sent with every window request when required). */
+  reason?: string
 }
 
 function titleOf(c: AdminConversation): string {
   return c.name ?? (c.type === 'dm' ? c.members.map((m) => m.displayName).join(' & ') : 'Group')
 }
 
-export function ConversationsTab({ focusId, onFocusConsumed }: { focusId: number | null; onFocusConsumed: () => void }) {
+export function ConversationsTab({ me, focusId, onFocusConsumed }: { me: Me; focusId: number | null; onFocusConsumed: () => void }) {
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
@@ -35,6 +41,9 @@ export function ConversationsTab({ focusId, onFocusConsumed }: { focusId: number
   const [summaries, setSummaries] = useState<Record<number, AdminConversation>>({})
   const nonce = useRef(0)
   const list = useLoader(() => adminApi.conversations(q, page), [q, page])
+  // ---- v4:CLIENT-ADMIN ----
+  const policy = useSafety()
+  // ---- end v4:CLIENT-ADMIN ----
 
   useEffect(() => {
     const items = list.data?.conversations
@@ -58,16 +67,29 @@ export function ConversationsTab({ focusId, onFocusConsumed }: { focusId: number
   useEffect(() => {
     if (focusId === null) return
     const messageId = takeTranscriptFocus(focusId)
-    nonce.current += 1
-    setView({ conversationId: focusId, messageId, nonce: nonce.current })
     onFocusConsumed()
+    void openView(focusId, messageId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, onFocusConsumed])
 
-  const select = (c: AdminConversation) => {
+  // ---- v4:CLIENT-ADMIN ----
+  /** Opens a transcript. With safety_transcript_reason on, the admin first states why (kept in the audit log). */
+  const openView = async (conversationId: number, messageId: number | null) => {
+    let reason: string | undefined
+    if (policy.transcriptReason) {
+      const entered = await askReason({ title: 'Why are you reading this conversation?', confirmLabel: 'Open transcript', required: true })
+      if (entered === null) return
+      reason = entered
+    }
     nonce.current += 1
-    setSummaries((cur) => ({ ...cur, [c.id]: c }))
-    setView({ conversationId: c.id, messageId: null, nonce: nonce.current })
+    setView({ conversationId, messageId, nonce: nonce.current, reason })
   }
+
+  const select = (c: AdminConversation) => {
+    setSummaries((cur) => ({ ...cur, [c.id]: c }))
+    void openView(c.id, null)
+  }
+  // ---- end v4:CLIENT-ADMIN ----
 
   const activeId = view?.conversationId ?? null
   const summary = view ? summaries[view.conversationId] ?? null : null
@@ -118,6 +140,9 @@ export function ConversationsTab({ focusId, onFocusConsumed }: { focusId: number
             key={`${view.conversationId}:${view.nonce}`}
             conversationId={view.conversationId}
             messageId={view.messageId}
+            reason={view.reason}
+            hideReason={missing(me, 'hide_messages')}
+            deleteReason={missing(me, 'delete_messages')}
             summary={summary}
             onBack={() => setView(null)}
           />
@@ -130,11 +155,18 @@ export function ConversationsTab({ focusId, onFocusConsumed }: { focusId: number
 function Transcript({
   conversationId,
   messageId,
+  reason,
+  hideReason,
+  deleteReason,
   summary,
   onBack,
 }: {
   conversationId: number
   messageId: number | null
+  reason?: string
+  /** Why hiding is unavailable (null = allowed). */
+  hideReason: string | null
+  deleteReason: string | null
   summary: AdminConversation | null
   onBack: () => void
 }) {
@@ -161,7 +193,7 @@ function Transcript({
     setLoading(true)
     setError(null)
     adminUx2Api
-      .conversationWindow(conversationId, messageId ? { around: messageId, limit: MSG_PAGE } : { limit: MSG_PAGE })
+      .conversationWindow(conversationId, messageId ? { around: messageId, limit: MSG_PAGE, reason } : { limit: MSG_PAGE, reason })
       .then((res) => {
         if (cancelled) return
         setMessages(res.messages)
@@ -179,7 +211,7 @@ function Transcript({
     return () => {
       cancelled = true
     }
-  }, [conversationId, messageId])
+  }, [conversationId, messageId, reason])
 
   // Place the viewport: centre the jump target, or open at the newest message. Prepends keep the reader's place.
   useLayoutEffect(() => {
@@ -212,7 +244,7 @@ function Transcript({
     const el = listRef.current
     anchorRef.current = el ? { height: el.scrollHeight } : null
     try {
-      const res = await adminUx2Api.conversationWindow(conversationId, { before: first.id, limit: MSG_PAGE })
+      const res = await adminUx2Api.conversationWindow(conversationId, { before: first.id, limit: MSG_PAGE, reason })
       if (res.messages.length === 0) anchorRef.current = null
       mergeOlder(res.messages)
       setHasOlder(res.hasMore)
@@ -229,7 +261,7 @@ function Transcript({
     if (!last || loadingNewer) return
     setLoadingNewer(true)
     try {
-      const res = await adminUx2Api.conversationWindow(conversationId, { after: last.id, limit: MSG_PAGE })
+      const res = await adminUx2Api.conversationWindow(conversationId, { after: last.id, limit: MSG_PAGE, reason })
       setMessages((cur) => {
         const seen = new Set(cur.map((m) => m.id))
         return [...cur, ...res.messages.filter((m) => !seen.has(m.id))]
@@ -246,7 +278,7 @@ function Transcript({
   const jumpToLatest = async () => {
     setLoadingNewer(true)
     try {
-      const res = await adminUx2Api.conversationWindow(conversationId, { limit: MSG_PAGE })
+      const res = await adminUx2Api.conversationWindow(conversationId, { limit: MSG_PAGE, reason })
       placed.current = false
       toBottom.current = true
       setMessages(res.messages)
@@ -391,12 +423,18 @@ function Transcript({
                 </div>
                 {!m.deleted && (
                   <div className="t-actions">
-                    <button type="button" className="btn small ghost" data-testid="admin-msg-hide" onClick={() => void toggleHidden(m)}>
-                      {hidden ? 'Unhide' : 'Hide'}
-                    </button>
-                    <button type="button" className="btn small ghost danger" data-testid="admin-msg-delete" onClick={() => void remove(m)}>
-                      Delete
-                    </button>
+                    {/* ---- v4:CLIENT-ADMIN ---- */}
+                    <Guard allowed={!hideReason} reason={hideReason}>
+                      <button type="button" className="btn small ghost" data-testid="admin-msg-hide" onClick={() => void toggleHidden(m)}>
+                        {hidden ? 'Unhide' : 'Hide'}
+                      </button>
+                    </Guard>
+                    <Guard allowed={!deleteReason} reason={deleteReason}>
+                      <button type="button" className="btn small ghost danger" data-testid="admin-msg-delete" onClick={() => void remove(m)}>
+                        Delete
+                      </button>
+                    </Guard>
+                    {/* ---- end v4:CLIENT-ADMIN ---- */}
                   </div>
                 )}
               </article>

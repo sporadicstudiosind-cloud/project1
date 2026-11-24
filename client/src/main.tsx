@@ -4,6 +4,7 @@ import './index.css'
 import { initTheme } from './theme'
 import { registerPwa } from './pwa'
 import App from './App.tsx'
+import './motion.css'
 
 initTheme()
 registerPwa()

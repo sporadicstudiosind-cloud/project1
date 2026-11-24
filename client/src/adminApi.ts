@@ -31,6 +31,12 @@ export interface AdminUserPatch {
   suspendedUntil?: number | null
   resetStrikes?: boolean
   displayName?: string
+  // ---- v4:CLIENT-ADMIN ----
+  /** @handle change (same rules as register). */
+  username?: string
+  /** Required (>= 3 characters) for ban, suspend and delete when safety_require_reason is on. */
+  reason?: string
+  // ---- end v4:CLIENT-ADMIN ----
 }
 
 /**
@@ -132,7 +138,13 @@ function qs(params: Record<string, string | number | undefined | null>): string 
 /** Admin API under /api/admin, plus the few public moderation endpoints the admin UI and the message views use. */
 export const adminApi = {
   meta: () =>
-    req<{ announcement: string; registrationOpen: boolean; moderationEnabled: boolean }>('GET', '/meta'),
+    req<{
+      announcement: string
+      registrationOpen: boolean
+      moderationEnabled: boolean
+      /** v4: false when the owner turned @handle changes off. Absent on older servers (treated as on). */
+      allowUsernameChange?: boolean
+    }>('GET', '/meta'),
   reportMessage: (conversationId: number, messageId: number, reason: string) =>
     req<{ ok: boolean }>(
       'POST',
@@ -147,7 +159,8 @@ export const adminApi = {
   user: (id: number) =>
     req<{ user: AdminUser; flags: Flag[]; conversations: AdminUserConversation[] }>('GET', `/admin/users/${id}`),
   updateUser: (id: number, patch: AdminUserPatch) => req<AdminUser>('PATCH', `/admin/users/${id}`, patch),
-  deleteUser: (id: number) => req<void>('DELETE', `/admin/users/${id}`),
+  /** v4: the reason travels in the query string (required when safety_require_reason is on). */
+  deleteUser: (id: number, reason?: string) => req<void>('DELETE', `/admin/users/${id}${qs({ reason })}`),
   resetPassword: (id: number, newPassword: string) =>
     req<void>('POST', `/admin/users/${id}/reset-password`, { newPassword }),
 
@@ -156,10 +169,10 @@ export const adminApi = {
       'GET',
       `/admin/conversations${qs({ q, page })}`,
     ),
-  conversationMessages: (id: number, opts: { before?: number; limit?: number }) =>
+  conversationMessages: (id: number, opts: { before?: number; limit?: number; reason?: string }) =>
     req<{ messages: Message[]; hasMore: boolean }>(
       'GET',
-      `/admin/conversations/${id}/messages${qs({ before: opts.before, limit: opts.limit })}`,
+      `/admin/conversations/${id}/messages${qs({ before: opts.before, limit: opts.limit, reason: opts.reason })}`,
     ),
   deleteMessage: (id: number) => req<void>('DELETE', `/admin/messages/${id}`),
   setMessageHidden: (id: number, hidden: boolean) =>
@@ -254,10 +267,14 @@ export const adminUx2Api = {
    * Transcript window. `around` centres on a message (returns older and newer context);
    * `before` / `after` page from an existing message id.
    */
-  conversationWindow: (id: number, opts: { around?: number; before?: number; after?: number; limit?: number }) =>
+  conversationWindow: (
+    id: number,
+    opts: { around?: number; before?: number; after?: number; limit?: number; reason?: string },
+  ) =>
     req<{ messages: Message[]; hasMore: boolean; hasNewer?: boolean }>(
       'GET',
-      `/admin/conversations/${id}/messages${qs({ around: opts.around, before: opts.before, after: opts.after, limit: opts.limit })}`,
+      // v4: `reason` is sent when safety_transcript_reason is on; the server records it in the audit entry.
+      `/admin/conversations/${id}/messages${qs({ around: opts.around, before: opts.before, after: opts.after, limit: opts.limit, reason: opts.reason })}`,
     ),
 
   auditQuery: (f: AuditQuery) =>
@@ -271,3 +288,53 @@ export const adminUx2Api = {
   downloadCsv,
 }
 // ---- end v3:ADMIN-UX2 ----
+
+// ---- v4:CLIENT-ADMIN ----
+/** Permission key lists per role, as the server reports them. */
+export interface RolePermissions {
+  admin: string[]
+  mod: string[]
+}
+
+export interface RoleSummary {
+  role: UserRole
+  rank: number
+  /** Accounts holding this role. */
+  count: number
+}
+
+export interface RolesResponse {
+  roles: RoleSummary[]
+  permissions: RolePermissions
+  /** Every permission key the server knows, in server order. */
+  allKeys: string[]
+  /** Keys that can never be granted to admin or mod (owner-only). */
+  ownerOnly: string[]
+}
+
+/** v4 settings. Older servers omit these keys; the UI then hides the controls. */
+export interface V4SettingsFields {
+  role_permissions: RolePermissions
+  safety_require_reason: boolean
+  safety_destructive_per_hour: number
+  safety_owner_only_delete: boolean
+  safety_transcript_reason: boolean
+  safety_notify_owner: boolean
+  allow_username_change: boolean
+}
+
+export type AdminSettingsV4 = Partial<V4SettingsFields> & Record<string, unknown>
+
+export const adminV4Api = {
+  /** Role counts and the permission matrix (view_users). */
+  roles: () => req<RolesResponse>('GET', '/admin/roles'),
+  /** Owner only. Sends the whole matrix for admin and mod; owner-only keys are ignored by the server. */
+  saveRolePermissions: (role_permissions: RolePermissions) =>
+    req<AdminSettingsV4>('PATCH', '/admin/settings', { role_permissions }),
+  /** Owner only. Re-checks the owner's password; the target becomes owner and the caller becomes admin. */
+  transferOwner: (userId: number, password: string) =>
+    req<{ ok?: boolean }>('POST', '/admin/owner/transfer', { userId, password }),
+  /** Settings read for the safety switches (staff may read). */
+  settings: () => req<AdminSettingsV4>('GET', '/admin/settings'),
+}
+// ---- end v4:CLIENT-ADMIN ----

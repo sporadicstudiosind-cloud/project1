@@ -141,7 +141,6 @@ beforeAll(async () => {
 
   // The first account of this file's fresh database is the admin.
   admin = await makeUser(app, { prefix: 'modadmin' });
-  db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(admin.user.id);
 });
 
 beforeEach(() => {

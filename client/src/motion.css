@@ -1,0 +1,453 @@
+/* ==========================================================================
+   SillyChat motion layer (v4 MOTION).
+
+   Animations and transitions for the chat, sidebar, panels, dialogs, banners and auth screens. Every
+   motion rule sits inside ONE gate:
+
+     @media (prefers-reduced-motion: no-preference) {
+       html:not([data-reduce-motion='true']) <rule> { ... }
+     }
+
+   Motion is off when either the OS asks for reduced motion or the app's Reduce motion setting is on
+   (settings.css / appearance.ts). Layout-neutral pieces (the folder underline's position, the typing dots'
+   size) are not gated, so the page looks the same with motion off; only their movement is.
+
+   Only transform and opacity animate (GPU-friendly). The exceptions are the poll bar width and the folder
+   underline width, both already short. Durations use the tokens in index.css: --dur-fast 120ms (press),
+   --dur-base 150ms (colour, fades), --dur-slow 250ms (panels, entrances), --dur-progress 300ms (bars).
+   Enter curves are --ease-out, moves --ease-standard.
+
+   Exits: components keep an element mounted for the exit duration with usePresence(open, ms) and mark it
+   `data-closing` (also `inert`, so it takes no input while leaving). Under reduced motion the exit is skipped.
+   Live message arrivals get `data-new` (MessageItem); reaction and unread counts pop through `data-bump`
+   (Bump and useBump in src/motion/).
+   ========================================================================== */
+
+/* ---------- keyframes (inert until a gated rule uses them) ---------- */
+@keyframes motion-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-crossfade {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes motion-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes motion-jump-pulse {
+  0%,
+  20% {
+    background-color: color-mix(in srgb, var(--accent-solid) 24%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes motion-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-panel-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes motion-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-sheet-down {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes motion-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-banner-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes motion-jump-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-jump-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+@keyframes motion-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+/* ---------- ungated, layout-neutral pieces ---------- */
+
+/* Counts and emoji that pop (see Bump). inline-block so transform applies to the span. */
+.motion-bump {
+  display: inline-block;
+}
+
+/* Folder tabs: the underline sits in a strip under the tabs. Position is set by FolderTabs (--ft-x, --ft-w). */
+.folder-tabs {
+  position: relative;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+
+.folder-indicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--ft-w, 0px);
+  border-radius: 2px;
+  background: var(--accent-solid);
+  transform: translateX(var(--ft-x, 0px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.folder-tabs[data-ready] .folder-indicator {
+  opacity: 1;
+}
+
+/* Typing dots: static when motion is off; they bounce in the gated rules below. */
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.typing-dots i {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+/* ---------- gated motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  /* Messages: live arrivals slide up and fade in. History pages (no data-new) do not move. */
+  html:not([data-reduce-motion='true']) .message[data-new] {
+    animation: motion-msg-in var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  /* Deleted or hidden: the body crossfades to its new content. */
+  html:not([data-reduce-motion='true']) .message[data-bump] .bubble {
+    animation: motion-crossfade var(--dur-base) var(--ease-out);
+  }
+
+  /* Pending to failed or back again: the bubble's opacity eases instead of snapping. */
+  html:not([data-reduce-motion='true']) .message .bubble {
+    transition: opacity var(--dur-base) var(--ease-standard);
+  }
+
+  /* Reaction chips: the emoji pops when the viewer's own reaction toggles, the count pops when it changes. */
+  html:not([data-reduce-motion='true']) .reaction-chip {
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard);
+  }
+
+  html:not([data-reduce-motion='true']) .reaction-chip:not(:disabled):active {
+    transform: scale(0.94);
+  }
+
+  html:not([data-reduce-motion='true']) .motion-bump[data-bump] {
+    animation: motion-pop var(--dur-base) var(--ease-out);
+  }
+
+  /* Jump-to-message highlight: a softer, slightly longer pulse than the original flash. */
+  html:not([data-reduce-motion='true']) .message.jump-target {
+    animation: motion-jump-pulse 1.4s var(--ease-out);
+  }
+
+  /* Poll bars: width eases over the progress token. */
+  html:not([data-reduce-motion='true']) .poll-bar {
+    transition: width var(--dur-progress) var(--ease-standard);
+  }
+
+  /* Typing indicator: three dots bounce in sequence. */
+  html:not([data-reduce-motion='true']) .typing-dots i {
+    animation: motion-bounce 1.2s var(--ease-standard) infinite;
+  }
+
+  html:not([data-reduce-motion='true']) .typing-dots i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  html:not([data-reduce-motion='true']) .typing-dots i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  /* Sidebar rows: colour eases on hover and when a row becomes active. */
+  html:not([data-reduce-motion='true']) .conv-list .conv-item {
+    transition: background-color var(--dur-base) var(--ease-standard);
+  }
+
+  /* Unread badge: pops when the count grows (the key remounts it, see ConversationRow). */
+  html:not([data-reduce-motion='true']) .unread-badge[data-bump] {
+    animation: motion-pop var(--dur-base) var(--ease-out);
+  }
+
+  /* Folder tabs: the underline glides between tabs; the active tab's colours ease. */
+  html:not([data-reduce-motion='true']) .folder-tab {
+    transition:
+      background-color var(--dur-base) var(--ease-standard),
+      border-color var(--dur-base) var(--ease-standard),
+      color var(--dur-base) var(--ease-standard);
+  }
+
+  html:not([data-reduce-motion='true']) .folder-indicator {
+    transition:
+      transform var(--dur-slow) var(--ease-standard),
+      width var(--dur-slow) var(--ease-standard);
+  }
+
+  /* Side panel: slides in from the right on desktop, up from the bottom on phones (it is full screen there). */
+  html:not([data-reduce-motion='true']) .side-panel {
+    animation: motion-panel-in var(--dur-slow) var(--ease-standard) backwards;
+  }
+
+  html:not([data-reduce-motion='true']) .side-panel[data-closing] {
+    animation: motion-panel-out var(--dur-base) var(--ease-standard) forwards;
+    pointer-events: none;
+  }
+
+  @media (max-width: 767px) {
+    html:not([data-reduce-motion='true']) .side-panel {
+      animation-name: motion-sheet-up;
+    }
+
+    html:not([data-reduce-motion='true']) .side-panel[data-closing] {
+      animation-name: motion-sheet-down;
+    }
+  }
+
+  /* Dialogs: scale and fade in (the scrim fades via .modal-backdrop). Phones get a short rise instead. */
+  html:not([data-reduce-motion='true']) .modal {
+    animation: motion-modal-in var(--dur-base) var(--ease-out) backwards;
+  }
+
+  @media (max-width: 767px) {
+    html:not([data-reduce-motion='true']) .modal {
+      animation-name: motion-sheet-up;
+    }
+  }
+
+  /* Connection banner: slides down from the top edge on entry, fades out when it hides. */
+  html:not([data-reduce-motion='true']) .connection-banner {
+    animation: motion-banner-in var(--dur-base) var(--ease-out) backwards;
+  }
+
+  html:not([data-reduce-motion='true']) .connection-banner[data-closing] {
+    animation: motion-banner-out var(--dur-base) var(--ease-standard) forwards;
+  }
+
+  /* Jump to latest: rises and fades in; fades out when the viewer is back at the bottom. */
+  html:not([data-reduce-motion='true']) .jump-latest {
+    animation: motion-jump-in var(--dur-base) var(--ease-out) backwards;
+    transition: background-color var(--dur-base) var(--ease-standard);
+  }
+
+  html:not([data-reduce-motion='true']) .jump-latest[data-closing] {
+    animation: motion-jump-out var(--dur-fast) var(--ease-standard) forwards;
+    pointer-events: none;
+  }
+
+  /* Toasts: slide in from the bottom edge. */
+  html:not([data-reduce-motion='true']) .ui-toast {
+    animation: motion-toast-in var(--dur-slow) var(--ease-standard) backwards;
+  }
+
+  /* Lightbox: the image zooms in each time it changes (it is keyed by image id). */
+  html:not([data-reduce-motion='true']) .lightbox-stage img {
+    animation: motion-zoom-in var(--dur-base) var(--ease-out) backwards;
+  }
+
+  /* Auth card: rises into place. */
+  html:not([data-reduce-motion='true']) .auth-card {
+    animation: motion-rise var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  /* Welcome panel: its parts arrive one after another. */
+  html:not([data-reduce-motion='true']) .welcome > * {
+    animation: motion-rise var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  html:not([data-reduce-motion='true']) .welcome > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+
+  html:not([data-reduce-motion='true']) .welcome > :nth-child(3) {
+    animation-delay: 80ms;
+  }
+
+  html:not([data-reduce-motion='true']) .welcome > :nth-child(4) {
+    animation-delay: 120ms;
+  }
+
+  /* Buttons: a subtle press (scale 0.97). Cards have no click target in the client, so there is no hover lift. */
+  html:not([data-reduce-motion='true']) .btn {
+    transition:
+      background-color var(--dur-base) var(--ease-standard),
+      border-color var(--dur-base) var(--ease-standard),
+      color var(--dur-base) var(--ease-standard),
+      opacity var(--dur-base) var(--ease-standard),
+      transform var(--dur-fast) var(--ease-standard);
+  }
+
+  html:not([data-reduce-motion='true']) .btn:not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  html:not([data-reduce-motion='true']) .icon-btn:not(:disabled):active {
+    transform: scale(0.94);
+  }
+
+  /* Theme switch: colours cross-fade for a moment after the user picks a theme (theme.ts sets the marker;
+     it is never set on page load). */
+  html:not([data-reduce-motion='true'])[data-theme-switching] *,
+  html:not([data-reduce-motion='true'])[data-theme-switching] *::before,
+  html:not([data-reduce-motion='true'])[data-theme-switching] *::after {
+    transition:
+      background-color 200ms var(--ease-standard),
+      color 200ms var(--ease-standard),
+      border-color 200ms var(--ease-standard) !important;
+  }
+}

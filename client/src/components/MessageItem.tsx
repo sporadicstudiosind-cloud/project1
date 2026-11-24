@@ -14,6 +14,8 @@ import { Icon, IconButton } from './Icon'
 import { ReceiptTicks } from './ReceiptTicks'
 import { ReportMessageButton } from './moderation/ReportMessage'
 import { canPinIn, MessageTags, RepliesLink } from './MessageExtras'
+import { Bump } from '../motion/Bump'
+import { useBump } from '../motion/useBump'
 import { PollCard } from './PollCard'
 import { EmojiPicker } from './chat/EmojiPicker'
 import { Lightbox } from './chat/Lightbox'
@@ -30,6 +32,10 @@ import {
   type MessageAction,
 } from './chat/MessageMenu'
 import './chat/message.css'
+// ---- v4:CLIENT-ADMIN imports ----
+import { isStaff } from './admin/access'
+import { RoleBadge } from './RoleBadge'
+// ---- end v4:CLIENT-ADMIN imports ----
 
 /** Quick reactions shown in the reaction popover; "+" opens the full emoji picker. */
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉']
@@ -46,14 +52,18 @@ interface MessageItemProps {
   me: Me
   conv: Conversation
   onReply: (msg: Message) => void
+  /** Set by ChatView for messages that arrived after the list settled. Read once, at mount (data-new). */
+  live?: boolean
 }
 
 type ReactMode = 'quick' | 'full' | null
 
-export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps) {
+export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItemProps) {
   const mine = msg.userId === me.id
   const pending = !!msg.pending
   const failed = !!msg.failed
+  // Snapshot at mount: only live arrivals enter with motion; history pages do not.
+  const [isNew] = useState(!!live)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(msg.body)
   const [reactMode, setReactMode] = useState<ReactMode>(null)
@@ -67,9 +77,13 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
   const moreRef = useRef<HTMLButtonElement>(null)
   const reportWrapRef = useRef<HTMLSpanElement>(null)
 
-  const isAdmin = me.role === 'admin'
+  // ---- v4:CLIENT-ADMIN ----
+  const isAdmin = isStaff(me.role)
+  // ---- end v4:CLIENT-ADMIN ----
   // Hidden messages: admins see the body with a tag, everyone else sees a notice (the server blanks the body).
   const hiddenForMe = !!msg.moderation?.hidden && !isAdmin && !mine
+  // Bumps when the message is deleted or hidden, so the body crossfades (see data-bump in motion.css).
+  const goneBump = useBump(!!msg.deleted || hiddenForMe)
   const canChange = mine && !msg.deleted && !pending && !failed
   const hasActions = !msg.deleted && !pending && !failed && !editing
   const canPin = canPinIn(conv)
@@ -233,6 +247,8 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
       className={classes}
       data-testid="message-item"
       data-message-id={msg.id}
+      data-new={isNew ? '' : undefined}
+      data-bump={goneBump || undefined}
       onContextMenu={onContextMenu}
       {...longPress}
     >
@@ -247,7 +263,9 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
         {first && (
           <div className="msg-head">
             <span className="msg-author">{msg.author.displayName}</span>
-            {msg.author.role === 'admin' && <span className="admin-tag">Admin</span>}
+            {/* ---- v4:CLIENT-ADMIN ---- */}
+            <RoleBadge role={msg.author.role} />
+            {/* ---- end v4:CLIENT-ADMIN ---- */}
             <MessageTime ts={msg.createdAt} />
             {pending && <PendingClock />}
             {mine && !pending && <ReceiptTicks msg={msg} conv={conv} me={me} />}
@@ -346,10 +364,12 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
                     disabled={pending || failed}
                     onClick={() => toggleReaction(r.emoji)}
                   >
-                    <span aria-hidden="true">{r.emoji}</span>
-                    <span className="reaction-count" aria-hidden="true">
+                    <Bump value={reacted} aria-hidden="true">
+                      {r.emoji}
+                    </Bump>
+                    <Bump value={r.count} className="reaction-count" aria-hidden="true">
                       {r.count}
-                    </span>
+                    </Bump>
                   </button>
                 </Tooltip>
               )

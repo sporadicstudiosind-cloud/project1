@@ -1,6 +1,9 @@
 import { activeCustomStatus } from '../../conv'
 import type { Me } from '../../types'
 import { Avatar, PresenceDot } from '../Avatar'
+// ---- v4:CLIENT-ADMIN imports ----
+import { RoleBadge } from '../RoleBadge'
+// ---- end v4:CLIENT-ADMIN imports ----
 
 const STATUS_LABEL: Record<string, string> = { online: 'Online', away: 'Away', dnd: 'Do not disturb', invisible: 'Invisible' }
 
@@ -32,6 +35,9 @@ export function MeCard({ me, onOpenSettings }: MeCardProps) {
         <span className="me-text">
           <span className="me-name" data-testid="me-displayname">
             {me.displayName}
+            {/* ---- v4:CLIENT-ADMIN ---- */}
+            <RoleBadge role={me.role} className="me-role-badge" />
+            {/* ---- end v4:CLIENT-ADMIN ---- */}
             {cs?.emoji && (
               <span className="cs-emoji" title={cs.text || 'Status'} aria-label={cs.text ? `Status: ${cs.text}` : 'Status set'}>
                 {' '}

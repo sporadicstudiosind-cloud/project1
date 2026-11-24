@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { adminUx2Api } from '../../../adminApi'
 import type { AdminNote, AdminUser, Flag } from '../../../types'
 import { confirmDialog } from '../../../ui'
-import { fmtDate, fmtDateTime, SeverityChip, useLoader, useNotice, Notice } from '../shared'
+import { fmtDate, fmtDateTime, Guard, SeverityChip, useLoader, useNotice, Notice } from '../shared'
 import { sourceLabel } from '../ModerationTab'
 
 export const NOTE_MAX = 2000
@@ -73,7 +73,9 @@ export function StrikesTimeline({ flags, strikes }: { flags: Flag[] | null; stri
 }
 
 /** Private notes and formal warnings. A warning is pushed to the user live. */
-export function NotesSection({ userId, onChanged }: { userId: number; onChanged: () => void }) {
+// ---- v4:CLIENT-ADMIN ----
+/** `warnReason` explains why warnings are unavailable (they need Suspend users); notes stay open to anyone who can view the user. */
+export function NotesSection({ userId, onChanged, warnReason = null }: { userId: number; onChanged: () => void; warnReason?: string | null }) {
   const notes = useLoader(() => adminUx2Api.userNotes(userId), [userId])
   const [body, setBody] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -189,9 +191,11 @@ export function NotesSection({ userId, onChanged }: { userId: number; onChanged:
         <button type="button" className="btn" data-testid="admin-note-add" disabled={busy || !body.trim() || over} onClick={() => void submit('note')}>
           Save note
         </button>
-        <button type="button" className="btn danger" data-testid="admin-note-warn" disabled={busy || !body.trim() || over} onClick={() => void submit('warning')}>
-          Send warning...
-        </button>
+        <Guard allowed={!warnReason} reason={warnReason}>
+          <button type="button" className="btn danger" data-testid="admin-note-warn" disabled={busy || !body.trim() || over} onClick={() => void submit('warning')}>
+            Send warning...
+          </button>
+        </Guard>
       </div>
     </section>
   )

@@ -126,7 +126,6 @@ beforeAll(async () => {
   app = createApp();
 
   admin = await makeUser(app, { prefix: 'aiadmin' });
-  db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(admin.user.id);
 });
 
 beforeEach(() => {

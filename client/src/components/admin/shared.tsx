@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { errorMessage } from '../../api'
-import { confirmDialog } from '../../ui'
+import { cloneElement, useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react'
+import { ApiError, errorMessage } from '../../api'
+import { confirmDialog, promptDialog, toast, Tooltip } from '../../ui'
 import type { Severity } from '../../types'
 
 export function ShieldIcon({ size = 18 }: { size?: number }) {
@@ -77,10 +77,59 @@ export function StatusChip({ tone = 'neutral', title, children }: { tone?: ChipT
   )
 }
 
-export function RoleBadge({ role }: { role: 'user' | 'admin' }) {
-  if (role !== 'admin') return null
-  return <span className="role-badge admin">Admin</span>
+// ---- v4:CLIENT-ADMIN ----
+/**
+ * Wraps a control the account may not use. The control stays visible but disabled, and hovering or focusing
+ * the wrapper explains which permission or rule is missing. Renders the child unchanged when `allowed`.
+ */
+export function Guard({ allowed, reason, children }: { allowed: boolean; reason: string | null; children: ReactElement<{ disabled?: boolean }> }) {
+  if (allowed || !reason) return children
+  return (
+    <Tooltip label={reason}>
+      <span className="guard-wrap" tabIndex={0}>
+        {cloneElement(children, { disabled: true })}
+      </span>
+    </Tooltip>
+  )
 }
+
+/** Shows server refusals that the user should understand at once: action limits (429) and permission errors (403). */
+export function notifyFriendly(err: unknown): void {
+  if (err instanceof ApiError && (err.status === 429 || err.status === 403)) {
+    toast.error(err.message, { duration: 9000 })
+  }
+}
+
+/** Action-limit and permission refusals become a toast with the server's own wording. Everything else stays inline. */
+export function reportError(err: unknown): void {
+  notifyFriendly(err)
+  if (!(err instanceof ApiError && (err.status === 429 || err.status === 403))) toast.error(errorMessage(err))
+}
+
+export const MIN_REASON = 3
+
+/**
+ * Asks for a reason. `required` enforces the minimum length (re-asks with a hint). Resolves to the trimmed reason,
+ * or null when the admin cancels.
+ */
+export async function askReason(opts: { title: string; confirmLabel: string; required: boolean }): Promise<string | null> {
+  let initial = ''
+  for (;;) {
+    const value = await promptDialog({
+      title: opts.title,
+      label: opts.required ? `Reason (at least ${MIN_REASON} characters, kept in the audit log)` : 'Reason (optional, kept in the audit log)',
+      initial,
+      placeholder: 'For example: repeated spam',
+      confirmLabel: opts.confirmLabel,
+    })
+    if (value === null) return null
+    const text = value.trim()
+    if (!opts.required || text.length >= MIN_REASON) return text.slice(0, 300)
+    toast.error(`Please give a reason of at least ${MIN_REASON} characters.`)
+    initial = value
+  }
+}
+// ---- end v4:CLIENT-ADMIN ----
 
 export interface ConfirmOptions {
   title: string
@@ -215,7 +264,11 @@ export function useLoader<T>(load: () => Promise<T>, deps: unknown[]): Loader<T>
 export function useNotice() {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const ok = (text: string) => setNotice({ ok: true, text })
-  const fail = (err: unknown) => setNotice({ ok: false, text: errorMessage(err) })
+  // v4: 429 and 403 also raise a toast, so a refused action is not missed below the fold.
+  const fail = (err: unknown) => {
+    setNotice({ ok: false, text: errorMessage(err) })
+    notifyFriendly(err)
+  }
   return { notice, setNotice, ok, fail }
 }
 

@@ -50,7 +50,7 @@ beforeAll(async () => {
 
 describe('bootstrap', () => {
   it('first registered account is admin, later ones are users', () => {
-    expect(admin.user.role).toBe('admin');
+    expect(admin.user.role).toBe('owner');
     expect(bob.user.role).toBe('user');
     expect(grace.user.role).toBe('user');
   });
@@ -120,7 +120,7 @@ describe('users list and detail', () => {
   it('filters admins only', async () => {
     const res = await admin.agent.get('/api/admin/users').query({ filter: 'admins' });
     expect(res.status).toBe(200);
-    expect(res.body.users.every((u) => u.role === 'admin')).toBe(true);
+    expect(res.body.users.every((u) => ['owner', 'admin'].includes(u.role))).toBe(true);
     expect(res.body.users.map((u) => u.id)).toContain(admin.user.id);
   });
 
@@ -196,7 +196,7 @@ describe('suspension', () => {
   it('suspended user cannot post; lifting the suspension restores posting', async () => {
     dmDaveBob = await createDM(dave, bob);
     const until = Date.now() + 60 * 60 * 1000;
-    const res = await admin.agent.patch(`/api/admin/users/${dave.user.id}`).send({ suspendedUntil: until });
+    const res = await admin.agent.patch(`/api/admin/users/${dave.user.id}`).send({ suspendedUntil: until, reason: 'test suspension' });
     expect(res.status).toBe(200);
     expect(res.body.suspendedUntil).toBe(until);
 
@@ -212,20 +212,16 @@ describe('suspension', () => {
 });
 
 describe('roles', () => {
-  it('promotes a user to admin and demotes them back', async () => {
+  it('owner promotes a user to admin, admin cannot act on the owner, owner demotes them back', async () => {
     const promote = await admin.agent.patch(`/api/admin/users/${bob.user.id}`).send({ role: 'admin' });
     expect(promote.status).toBe(200);
     expect(promote.body.role).toBe('admin');
     expect((await bob.agent.get('/api/admin/stats')).status).toBe(200);
 
-    // Bob (now an admin) demotes the original admin; Bob remains, so this is allowed.
-    const demote = await bob.agent.patch(`/api/admin/users/${admin.user.id}`).send({ role: 'user' });
-    expect(demote.status).toBe(200);
-    expect((await admin.agent.get('/api/admin/stats')).status).toBe(403);
+    // Hierarchy: an admin may not act on the owner (or on equals).
+    expect((await bob.agent.patch(`/api/admin/users/${admin.user.id}`).send({ role: 'user' })).status).toBe(403);
+    expect((await bob.agent.patch(`/api/admin/users/${admin.user.id}`).send({ displayName: 'x' })).status).toBe(403);
 
-    // Restore the original admin and demote Bob again.
-    expect((await bob.agent.patch(`/api/admin/users/${admin.user.id}`).send({ role: 'admin' })).status).toBe(200);
-    expect((await admin.agent.get('/api/admin/stats')).status).toBe(200);
     expect((await admin.agent.patch(`/api/admin/users/${bob.user.id}`).send({ role: 'user' })).status).toBe(200);
     expect((await bob.agent.get('/api/admin/stats')).status).toBe(403);
   });
@@ -570,7 +566,7 @@ describe('account deletion by admin', () => {
     const sid = soloG.body.conversation.id;
     expect((await grace.agent.delete(`/api/conversations/${sid}/members/${grace.user.id}`)).status).toBe(204);
 
-    const res = await admin.agent.delete(`/api/admin/users/${frank.user.id}`);
+    const res = await admin.agent.delete(`/api/admin/users/${frank.user.id}`).send({ reason: 'test cleanup' });
     expect(res.status).toBe(204);
 
     expect((await admin.agent.get(`/api/admin/users/${frank.user.id}`)).status).toBe(404);

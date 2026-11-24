@@ -12,6 +12,11 @@ import { ModerationTab } from './ModerationTab'
 import { SettingsTab } from './SettingsTab'
 import { ShieldIcon } from './shared'
 import { UsersTab } from './UsersTab'
+// ---- v4:CLIENT-ADMIN imports ----
+import { can } from './access'
+import { RolesTab } from './RolesTab'
+import { RoleBadge } from '../RoleBadge'
+// ---- end v4:CLIENT-ADMIN imports ----
 // ---- v3:ADMIN-FEAT tabs ----
 import { BlocklistTab } from './BlocklistTab'
 import { InsightsTab } from './InsightsTab'
@@ -25,6 +30,9 @@ export type AdminTab =
   | 'users'
   | 'conversations'
   | 'moderation'
+  // ---- v4:CLIENT-ADMIN ----
+  | 'roles'
+  // ---- end v4:CLIENT-ADMIN ----
   | 'settings'
   | 'audit'
   // ---- v3:ADMIN-FEAT tabs ----
@@ -51,6 +59,8 @@ interface TabDef {
   label: string
   /** Optional count shown as a badge on the tab. */
   count?: (ctx: TabContext) => number | null
+  /** v4: a tab is listed only when this returns true (default: always). Based on `me.permissions`. */
+  visible?: (me: Me) => boolean
   render: (ctx: TabContext) => ReactNode
 }
 
@@ -58,27 +68,50 @@ interface TabDef {
 // ---- v3:ADMIN-FEAT tabs ----
 // Append new sections here, e.g. { key: 'blocklist', label: 'Blocklist', render: () => <BlocklistTab /> },
 // ---- end v3:ADMIN-FEAT tabs ----
+// ---- v4:CLIENT-ADMIN ----
+// Each section lists only when the account holds the matching permission (the owner holds all of them).
+const SETTINGS_PERMISSIONS = ['manage_settings', 'manage_ai', 'manage_invites', 'manage_blocklist', 'broadcast']
 const TABS: TabDef[] = [
-  { key: 'dashboard', label: 'Dashboard', render: (c) => <DashboardTab onTab={c.openTab} /> },
-  { key: 'users', label: 'Users', render: (c) => <UsersTab meId={c.me.id} /> },
+  { key: 'dashboard', label: 'Dashboard', visible: (me) => can(me, 'view_dashboard'), render: (c) => <DashboardTab onTab={c.openTab} /> },
+  { key: 'users', label: 'Users', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} /> },
   {
     key: 'conversations',
     label: 'Conversations',
-    render: (c) => <ConversationsTab focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} />,
+    visible: (me) => can(me, 'view_conversations'),
+    render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} />,
   },
-  { key: 'moderation', label: 'Moderation', count: (c) => c.openFlags, render: (c) => <ModerationTab onOpenConversation={c.openConversation} /> },
+  {
+    key: 'moderation',
+    label: 'Moderation',
+    count: (c) => c.openFlags,
+    visible: (me) => can(me, 'review_flags'),
+    render: (c) => <ModerationTab onOpenConversation={c.openConversation} />,
+  },
   // ---- v3:ADMIN-FEAT tabs ----
-  { key: 'insights', label: 'Insights', render: () => <InsightsTab /> },
-  { key: 'blocklist', label: 'Blocklist', render: () => <BlocklistTab /> },
-  { key: 'invites', label: 'Invites', render: (c) => <InvitesTab onTab={c.openTab} /> },
+  { key: 'insights', label: 'Insights', visible: (me) => can(me, 'view_dashboard'), render: () => <InsightsTab /> },
+  { key: 'blocklist', label: 'Blocklist', visible: (me) => can(me, 'manage_blocklist'), render: () => <BlocklistTab /> },
+  { key: 'invites', label: 'Invites', visible: (me) => can(me, 'manage_invites'), render: (c) => <InvitesTab onTab={c.openTab} /> },
   // ---- end v3:ADMIN-FEAT tabs ----
+  {
+    key: 'roles',
+    label: 'Roles & permissions',
+    visible: (me) => can(me, 'view_users'),
+    render: (c) => <RolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
+  },
   {
     key: 'settings',
     label: 'Settings',
-    render: (c) => <SettingsTab onDirtyChange={c.setSettingsDirty} openTab={c.openTab} hasTab={c.hasTab} />,
+    visible: (me) => me.role === 'owner' || SETTINGS_PERMISSIONS.some((k) => can(me, k)),
+    render: (c) => <SettingsTab me={c.me} onDirtyChange={c.setSettingsDirty} openTab={c.openTab} hasTab={c.hasTab} />,
   },
-  { key: 'audit', label: 'Audit', render: () => <AuditTab /> },
+  { key: 'audit', label: 'Audit', visible: (me) => can(me, 'view_audit'), render: (c) => <AuditTab me={c.me} /> },
 ]
+
+/** Sections this account may open, in tab-bar order. */
+function visibleTabsFor(me: Me): TabDef[] {
+  return TABS.filter((t) => !t.visible || t.visible(me))
+}
+// ---- end v4:CLIENT-ADMIN ----
 
 const SCROLL_STEP = 0.7
 
@@ -97,7 +130,10 @@ interface AdminConsoleProps {
 
 /** Full-screen admin console. State-driven (no route); opened from the sidebar shield button. */
 export function AdminConsole({ me, onClose }: AdminConsoleProps) {
-  const [tab, setTab] = useState<AdminTab>('dashboard')
+  // ---- v4:CLIENT-ADMIN ----
+  const tabs = visibleTabsFor(me)
+  const [tab, setTab] = useState<AdminTab>(() => visibleTabsFor(me)[0]?.key ?? 'dashboard')
+  // ---- end v4:CLIENT-ADMIN ----
   const [focusConversation, setFocusConversation] = useState<number | null>(null)
   const [openFlags, setOpenFlags] = useState<number | null>(null)
   // Mirrors of state for handlers that must read the latest value without re-binding.
@@ -141,15 +177,15 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     }
   }, [refreshOpenFlags])
 
-  /** Asks before discarding Settings edits. Resolves true when it is safe to leave. */
+  /** Asks before discarding unsaved edits (Settings or Roles). Resolves true when it is safe to leave. */
   const confirmDiscardSettings = useCallback(async (): Promise<boolean> => {
     if (!dirtyRef.current) return true
     if (confirmOpenRef.current) return false
     confirmOpenRef.current = true
     try {
       const discard = await confirmDialog({
-        title: 'Discard unsaved settings?',
-        body: 'Changes you made in Settings have not been saved. Leaving now discards them.',
+        title: 'Discard unsaved changes?',
+        body: 'Changes on this section have not been saved. Leaving now discards them.',
         confirmLabel: 'Discard changes',
         danger: true,
       })
@@ -160,14 +196,23 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     }
   }, [])
 
+  // ---- v4:CLIENT-ADMIN ----
+  // Losing a permission (e.g. after a role change) moves the console to the first section still open.
+  const tabKeys = tabs.map((t) => t.key).join(',')
+  useEffect(() => {
+    if (!tabs.some((t) => t.key === tab) && tabs[0]) setTab(tabs[0].key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabKeys, tab])
+
   const navigate = useCallback(
     async (next: AdminTab, after?: () => void): Promise<void> => {
-      if (next !== tab && tab === 'settings' && !(await confirmDiscardSettings())) return
+      if (next !== tab && !(await confirmDiscardSettings())) return
       setTab(next)
       after?.()
     },
     [tab, confirmDiscardSettings],
   )
+  // ---- end v4:CLIENT-ADMIN ----
 
   /** Closing the console asks first when Settings has unsaved changes. */
   const requestClose = useCallback(async () => {
@@ -197,15 +242,18 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     [navigate],
   )
   const consumeFocus = useCallback(() => setFocusConversation(null), [])
-  const hasTab = useCallback((key: string) => TABS.some((t) => t.key === key), [])
-  /** Unknown keys are ignored, so a link to a section that is not registered yet is harmless. */
+  // ---- v4:CLIENT-ADMIN ----
+  const hasTab = useCallback((key: string) => tabKeys.split(',').includes(key), [tabKeys])
+  /** Unknown or hidden keys are ignored, so a link to a section this account cannot open is harmless. */
   const openTab = useCallback(
     (key: string) => {
-      const def = TABS.find((t) => t.key === key)
+      const def = tabs.find((t) => t.key === key)
       if (def) void navigate(def.key)
     },
-    [navigate],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [navigate, tabKeys],
   )
+  // ---- end v4:CLIENT-ADMIN ----
 
   // Keep the active tab visible on narrow screens.
   useEffect(() => {
@@ -244,13 +292,13 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
   /** Arrow keys, Home and End move between tabs (roving focus); focus follows the selection. */
   const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = -1
-    if (e.key === 'ArrowRight') next = (index + 1) % TABS.length
-    else if (e.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length
+    if (e.key === 'ArrowRight') next = (index + 1) % tabs.length
+    else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
     else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = TABS.length - 1
+    else if (e.key === 'End') next = tabs.length - 1
     if (next < 0) return
     e.preventDefault()
-    const key = TABS[next].key
+    const key = tabs[next].key
     void navigate(key).then(() => tabRefs.current[key]?.focus())
   }
 
@@ -264,7 +312,7 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     hasTab,
     openFlags,
   }
-  const active = TABS.find((t) => t.key === tab) ?? TABS[0]
+  const active = tabs.find((t) => t.key === tab) ?? tabs[0]
 
   return (
     <div className="admin-overlay" role="dialog" aria-modal="true" aria-label="Admin console" data-testid="admin-console">
@@ -275,7 +323,9 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
           </span>
           <div>
             <h2>Admin console</h2>
-            <span className="muted-text admin-title-sub">Signed in as {me.displayName}</span>
+            <span className="muted-text admin-title-sub">
+              Signed in as {me.displayName} <RoleBadge role={me.role} />
+            </span>
           </div>
         </div>
         <IconButton label="Close admin console" testid="admin-close" onClick={() => void requestClose()}>
@@ -295,7 +345,7 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
           <ChevronIcon direction="left" />
         </button>
         <nav className="admin-tabs" role="tablist" aria-label="Admin sections" ref={barRef}>
-          {TABS.map((t, index) => {
+          {tabs.map((t, index) => {
             const selected = tab === t.key
             const count = t.count?.(ctx) ?? null
             return (
@@ -338,9 +388,13 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
       </div>
 
       <div className="admin-body" role="tabpanel" id="admin-panel" aria-labelledby={`admin-tabbtn-${tab}`} tabIndex={-1}>
-        <ErrorBoundary label={`The ${active.label} tab`} resetKey={tab}>
-          {active.render(ctx)}
-        </ErrorBoundary>
+        {active ? (
+          <ErrorBoundary label={`The ${active.label} tab`} resetKey={tab}>
+            {active.render(ctx)}
+          </ErrorBoundary>
+        ) : (
+          <p className="muted-text">No sections are open to your role yet. Ask the owner for the permissions you need.</p>
+        )}
       </div>
     </div>
   )
