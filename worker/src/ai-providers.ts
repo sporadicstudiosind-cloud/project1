@@ -395,7 +395,11 @@ const callWorkersAi: Caller = async (env, s, ai, items) => {
     countRequest(ai, 'workers_ai');
     try { res = await call(false); } catch (err2) { throw workersAiError(err2); }
   }
-  const out = res?.response ?? res;
+  // Workers AI models answer in one of two shapes:
+  //   classic:          { response: string | object }
+  //   OpenAI-style:     { choices: [{ message: { content, reasoning_content } }] }  ← Gemma 4 and newer chat models
+  // Only the final answer is used; reasoning_content (the model's thinking) is ignored.
+  const out = res?.choices?.[0]?.message?.content ?? res?.response ?? res?.result?.response;
   if (typeof out === 'string') {
     if (out.trim()) return out;
   } else if (out && typeof out === 'object') {
@@ -491,13 +495,24 @@ export async function classifyBatch(env: Env, ai: AiCtx, items: Item[], only?: P
   const order = only ? [only] : providerOrder(s);
   let lastErr: ModerationError | null = null;
   let soonest = Infinity;
+  const skipped: string[] = [];
+  const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16) + ' UTC';
   for (const p of order) {
     const u = unavailable(env, ai, p);
-    if (u) { soonest = Math.min(soonest, u.until); continue; }
+    // An explicit single-provider request (the admin "Test" button) ignores cooldowns and local daily budgets,
+    // so a fixed key or model can be checked right away; a missing key/binding still can't be tested.
+    const hardStop = u && !Number.isFinite(u.until);
+    if (u && (!only || hardStop)) {
+      soonest = Math.min(soonest, u.until);
+      skipped.push(`${PROVIDERS[p].label}: ${u.reason}${Number.isFinite(u.until) ? ` (until ${hhmm(u.until)})` : ''}`);
+      continue;
+    }
     await waitTurn(p);
     try {
       const raw = await CALLERS[p](env, s, ai, items);
-      return { verdicts: parseBatchOutput(raw, ids), provider: p, model: String(s[PROVIDERS[p].modelSetting]) };
+      const verdicts = parseBatchOutput(raw, ids);
+      if (ai.st.cool[p]) delete ai.st.cool[p]; // it works again: clear any cooldown
+      return { verdicts, provider: p, model: String(s[PROVIDERS[p].modelSetting]) };
     } catch (err) {
       const e = err instanceof ModerationError ? err : new ModerationError(String((err as Error)?.message ?? 'unexpected error'), 0);
       lastErr = e;
@@ -508,7 +523,8 @@ export async function classifyBatch(env: Env, ai: AiCtx, items: Item[], only?: P
       if (u2) soonest = Math.min(soonest, u2.until);
     }
   }
-  const e = new ModerationError(lastErr ? `No AI provider succeeded (${lastErr.message})` : 'No AI provider available right now', 503);
+  const why = [lastErr ? `last error: ${lastErr.message}` : '', ...skipped].filter(Boolean).join('; ');
+  const e = new ModerationError(`${lastErr ? 'No AI provider succeeded' : 'No AI provider available right now'}${why ? ` (${why})` : ''}`, 503);
   e.until = Number.isFinite(soonest) ? soonest : Date.now() + 60e3;
   throw e;
 }
