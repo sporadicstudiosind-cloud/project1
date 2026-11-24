@@ -1,0 +1,32 @@
+import type { ChatHub } from './hub';
+
+export interface Env {
+  DB: D1Database;
+  HUB: DurableObjectNamespace<ChatHub>;
+  ASSETS: Fetcher;
+  AI?: Ai;                       // Workers AI binding (free daily allocation)
+  UPLOADS?: R2Bucket;            // optional R2 binding (STORAGE_DRIVER=r2)
+  // vars / secrets
+  JWT_SECRET?: string;
+  PUBLIC_URL?: string;
+  STORAGE_DRIVER?: 'r2' | 's3' | 'd1';
+  S3_ENDPOINT?: string;          // e.g. https://s3.us-west-004.backblazeb2.com
+  S3_BUCKET?: string;
+  S3_REGION?: string;
+  S3_ACCESS_KEY_ID?: string;
+  S3_SECRET_ACCESS_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  OPENROUTER_BASE_URL?: string;  // tests / local fake
+  GEMINI_BASE_URL?: string;
+  DEV_INSECURE_COOKIES?: string; // "1" in local dev (http)
+}
+
+export interface UserRow {
+  id: number; username: string; display_name: string; password_hash: string; bio: string;
+  avatar_color: string; avatar_url: string | null; status: string; last_seen: number | null; created_at: number;
+  token_version: number; role: string; banned_at: number | null; ban_reason: string | null;
+  suspended_until: number | null; strikes: number; read_receipts: number;
+}
+
+export type AppEnv = { Bindings: Env; Variables: { user: UserRow; online: Set<number> | undefined } };

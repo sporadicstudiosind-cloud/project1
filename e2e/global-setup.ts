@@ -31,6 +31,8 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
       ban_threshold: 0,
       // Flags appear after a batch is scanned; don't let batch-filling delay the e2e timing.
       moderation_batch_wait_seconds: 0,
+      // The Worker defaults to Cloudflare Workers AI, which isn't reachable in local tests: use the fake OpenRouter.
+      moderation_provider: 'openrouter',
     }),
   });
   if (!patch.ok) throw new Error(`settings patch failed: ${patch.status} ${await patch.text()}`);

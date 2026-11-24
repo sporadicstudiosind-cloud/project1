@@ -1,0 +1,79 @@
+import type { Env } from './env';
+import { all, first, stmt, batch } from './db';
+import { emitToUsers } from './hub';
+
+// Port of server/src/mentions.js. `@username` where the @ is not preceded by a word character
+// (so emails like a@bob are ignored). `@everyone` / `@all` expand to all members, group conversations only.
+const MENTION_RE = /(^|[^\w])@([a-zA-Z0-9_]{3,24})\b/g;
+const EVERYONE_WORDS = new Set(['everyone', 'all']);
+
+const positiveInt = (v: unknown) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+/**
+ * Parses @mentions in `body`, replaces the message_mentions rows for `messageId` (one atomic batch), and returns the
+ * unique mentioned user ids (the author is never included). Never throws; returns [] on bad input.
+ */
+export async function saveMentions(env: Env, messageId: number, conversationId: number, body: unknown): Promise<number[]> {
+  try {
+    const mid = positiveInt(messageId);
+    const cid = positiveInt(conversationId);
+    if (!mid || !cid) return [];
+    const text = typeof body === 'string' ? body : '';
+
+    const [members, conv, msg] = await Promise.all([
+      all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
+        JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, cid),
+      first<{ type: string }>(env.DB, 'SELECT type FROM conversations WHERE id = ?', cid),
+      first<{ user_id: number | null }>(env.DB, 'SELECT user_id FROM messages WHERE id = ?', mid),
+    ]);
+    const byName = new Map(members.map((m) => [String(m.username).toLowerCase(), m.id]));
+    const isGroup = conv?.type === 'group';
+    const author = msg?.user_id ?? null;
+
+    const ids = new Set<number>();
+    for (const match of text.matchAll(MENTION_RE)) {
+      const name = match[2].toLowerCase();
+      if (isGroup && EVERYONE_WORDS.has(name)) {
+        for (const m of members) ids.add(m.id);
+        continue;
+      }
+      const uid = byName.get(name);
+      if (uid !== undefined) ids.add(uid);
+    }
+    if (author != null) ids.delete(author);
+
+    await batch(env.DB, [
+      stmt(env.DB, 'DELETE FROM message_mentions WHERE message_id = ?', mid),
+      ...[...ids].map((uid) => stmt(env.DB, 'INSERT OR IGNORE INTO message_mentions (message_id, user_id) VALUES (?, ?)', mid, uid)),
+    ]);
+    return [...ids];
+  } catch {
+    return [];
+  }
+}
+
+/** Notifies each mentioned user (one hub call). Skips the author. Never throws: notifications are best-effort. */
+export async function emitMentions(
+  env: Env,
+  messageId: number,
+  conversationId: number,
+  author: { id: number | null; display_name: string },
+  ids: number[],
+): Promise<void> {
+  try {
+    if (!Array.isArray(ids) || !ids.length) return;
+    const authorId = positiveInt(author.id);
+    const targets = ids.filter((uid) => uid !== authorId);
+    if (!targets.length) return;
+    await emitToUsers(env, targets, 'mention', {
+      conversationId: Number(conversationId),
+      messageId: Number(messageId),
+      from: { id: authorId ?? author.id ?? null, displayName: author.display_name ?? '' },
+    });
+  } catch {
+    // best-effort
+  }
+}

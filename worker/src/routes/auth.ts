@@ -1,0 +1,202 @@
+import { Hono } from 'hono';
+import { setCookie, deleteCookie } from 'hono/cookie';
+import { z } from 'zod';
+import type { AppEnv } from '../env';
+import type { UserRow } from '../env';
+import { first, all, batch, stmt, inList } from '../db';
+import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security';
+import { toMe, perMemberConversations } from '../serialize';
+import { getSetting, hasAdmin } from '../settings';
+import { emitToUsers, disconnectUser } from '../hub';
+import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
+
+const r = new Hono<AppEnv>();
+
+const AVATAR_PALETTE = [
+  '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
+  '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b',
+];
+
+const registerSchema = z.object({
+  username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores'),
+  password: z.string().min(8).max(128),
+  displayName: z.string().trim().min(1).max(40).optional(),
+});
+const loginSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(1).max(128),
+});
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
+});
+const deleteAccountSchema = z.object({
+  password: z.string().min(1).max(128),
+});
+
+// Lazily computed hash used to keep unknown-user logins on the same PBKDF2 path as real ones.
+let dummyHash: Promise<string> | null = null;
+const getDummyHash = () => (dummyHash ??= hashPassword(crypto.randomUUID()));
+
+/** Best-effort per-isolate fixed-window limiter (Workers have no shared memory; each isolate counts on its own). */
+const hits = new Map<string, { n: number; reset: number }>();
+function rateLimit(c: Ctx, bucket: 'login' | 'sensitive', limit: number, message: string) {
+  if ((c.env as any).DISABLE_RATE_LIMIT === '1') return;
+  const nowMs = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const key = `${bucket}:${c.req.header('CF-Connecting-IP') ?? 'unknown'}`;
+  let e = hits.get(key);
+  if (!e || e.reset <= nowMs) {
+    if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset <= nowMs) hits.delete(k);
+    e = { n: 0, reset: nowMs + windowMs };
+    hits.set(key, e);
+  }
+  e.n++;
+  if (e.n > limit) throw new HttpError(429, message);
+}
+
+async function setSession(c: Ctx, userId: number) {
+  const row = await first<{ token_version: number }>(c.env.DB, 'SELECT token_version FROM users WHERE id = ?', userId);
+  const tv = row?.token_version ?? 0;
+  setCookie(c, COOKIE_NAME, await signToken(c.env, userId, tv), cookieOptions(c.env));
+}
+function clearSession(c: Ctx) {
+  const o = cookieOptions(c.env);
+  deleteCookie(c, COOKIE_NAME, { httpOnly: o.httpOnly, sameSite: o.sameSite, secure: o.secure, path: o.path });
+}
+
+const AVATAR_PICK = () => AVATAR_PALETTE[crypto.getRandomValues(new Uint32Array(1))[0] % AVATAR_PALETTE.length];
+
+// POST /api/auth/register
+r.post('/register', async (c) => {
+  rateLimit(c, 'sensitive', 10, 'Too many attempts, please try again later');
+  const { username, password, displayName } = await body(c, registerSchema);
+  const db = c.env.DB;
+  if (await first(db, 'SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', username)) {
+    throw new HttpError(409, 'Username is already taken');
+  }
+  const isFirst = !(await first(db, 'SELECT 1 AS x FROM users LIMIT 1'));
+  if (!isFirst && (await getSetting(c.env, 'registration_open')) === false) {
+    throw new HttpError(403, 'Registration is currently closed');
+  }
+  const passwordHash = await hashPassword(password);
+  const avatarColor = AVATAR_PICK();
+  // D1 has no transactions: decide "first user" right before the insert (the hash above is the slow part, so a
+  // concurrent registration can still slip in; the post-insert check below repairs that).
+  const countNow = await first<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM users');
+  const role = countNow?.n === 0 ? 'admin' : 'user';
+  let user: UserRow | null;
+  try {
+    user = await stmt(db, `INSERT INTO users (username, display_name, password_hash, avatar_color, created_at, role)
+      VALUES (?, ?, ?, ?, ?, ?) RETURNING *`, username, displayName ?? username, passwordHash, avatarColor, Date.now(), role)
+      .first<UserRow>();
+  } catch (e) {
+    // Lost a race with another registration of the same username.
+    if (/UNIQUE constraint failed/.test((e as Error).message)) throw new HttpError(409, 'Username is already taken');
+    throw e;
+  }
+  if (!user) throw new HttpError(500, 'Internal server error');
+  if (user.role === 'user' && !(await hasAdmin(c.env))) {
+    // Race: two first registrations both saw zero users. Promote the oldest account so the instance has an admin.
+    const promoted = await first<{ id: number }>(db, "UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) RETURNING id");
+    if (promoted?.id === user.id) user.role = 'admin';
+  }
+  await setSession(c, user.id);
+  return c.json({ user: toMe(user, await online(c)) }, 201);
+});
+
+// POST /api/auth/login
+r.post('/login', async (c) => {
+  rateLimit(c, 'login', 20, 'Too many login attempts, please try again later');
+  const { username, password } = await body(c, loginSchema);
+  const user = await first<UserRow>(c.env.DB, 'SELECT * FROM users WHERE username = ? COLLATE NOCASE', username);
+  // Always run one PBKDF2 verification so unknown usernames are not distinguishable by timing.
+  const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
+  if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
+  if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
+  await setSession(c, user.id);
+  return c.json({ user: toMe(user, await online(c)) });
+});
+
+// POST /api/auth/logout
+r.post('/logout', (c) => {
+  clearSession(c);
+  return c.body(null, 204);
+});
+
+// GET /api/auth/me
+r.get('/me', requireAuth, async (c) => {
+  return c.json({ user: toMe(c.get('user'), await online(c)) });
+});
+
+// POST /api/auth/change-password
+r.post('/change-password', requireAuth, async (c) => {
+  rateLimit(c, 'sensitive', 10, 'Too many attempts, please try again later');
+  const { currentPassword, newPassword } = await body(c, changePasswordSchema);
+  const user = c.get('user');
+  if (!(await verifyPassword(currentPassword, user.password_hash))) {
+    throw new HttpError(401, 'Current password is incorrect');
+  }
+  const newHash = await hashPassword(newPassword);
+  // Bumping token_version revokes every other session (their tokens carry the old version).
+  await first(c.env.DB, 'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ? RETURNING id', newHash, user.id);
+  await setSession(c, user.id); // keep this session signed in
+  await disconnectUser(c.env, user.id);
+  return c.body(null, 204);
+});
+
+// DELETE /api/auth/account
+r.delete('/account', requireAuth, async (c) => {
+  rateLimit(c, 'sensitive', 10, 'Too many attempts, please try again later');
+  const { password } = await body(c, deleteAccountSchema);
+  const user = c.get('user');
+  if (!(await verifyPassword(password, user.password_hash))) {
+    throw new HttpError(401, 'Password is incorrect');
+  }
+  const uid = user.id;
+  const db = c.env.DB;
+  const memberRows = await all<{ conversation_id: number; role: string }>(db,
+    'SELECT conversation_id, role FROM conversation_members WHERE user_id = ?', uid);
+  const memberOf = memberRows.map((m) => m.conversation_id);
+  const ownedIds = memberRows.filter((m) => m.role === 'owner').map((m) => m.conversation_id);
+
+  // Same order as the Node server, as one atomic batch:
+  //  1. delete the user (cascades memberships, messages, reactions);
+  //  2. if a group they owned has no owner left, promote its oldest member;
+  //  3. drop conversations that have no members left.
+  await batch(db, [
+    stmt(db, 'DELETE FROM users WHERE id = ?', uid),
+    stmt(db, `UPDATE conversation_members SET role = 'owner'
+      WHERE conversation_id IN (SELECT value FROM json_each(?)) AND user_id = (
+        SELECT m2.user_id FROM conversation_members m2 WHERE m2.conversation_id = conversation_members.conversation_id
+        ORDER BY m2.joined_at, m2.user_id LIMIT 1
+      ) AND NOT EXISTS (SELECT 1 FROM conversation_members o WHERE o.conversation_id = conversation_members.conversation_id AND o.role = 'owner')`,
+      JSON.stringify(ownedIds)),
+    stmt(db, `DELETE FROM conversations WHERE id IN (SELECT value FROM json_each(?))
+      AND NOT EXISTS (SELECT 1 FROM conversation_members x WHERE x.conversation_id = conversations.id)`, JSON.stringify(memberOf)),
+  ]);
+  await disconnectUser(c.env, uid);
+
+  // Tell the remaining members of each surviving conversation (per-viewer payloads, one serializer pass each).
+  if (memberOf.length) {
+    later(c, (async () => {
+      const left = await all<{ conversation_id: number; user_id: number }>(db,
+        `SELECT conversation_id, user_id FROM conversation_members WHERE conversation_id IN (SELECT value FROM json_each(?))`, JSON.stringify(memberOf));
+      const byConv = new Map<number, number[]>();
+      for (const row of left) {
+        if (!byConv.has(row.conversation_id)) byConv.set(row.conversation_id, []);
+        byConv.get(row.conversation_id)!.push(row.user_id);
+      }
+      const on = await online(c);
+      for (const [cid, ids] of byConv) {
+        const payloads = await perMemberConversations(c.env, cid, ids, on);
+        await emitToUsers(c.env, ids, 'conversation:updated', null, payloads);
+      }
+    })());
+  }
+
+  clearSession(c);
+  return c.body(null, 204);
+});
+
+export default r;

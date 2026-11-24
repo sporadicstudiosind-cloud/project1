@@ -1,0 +1,218 @@
+import type { Env, UserRow } from './env';
+import { all, first, inList } from './db';
+
+// Port of server/src/serialize.js. D1 allows ~50 queries per Worker invocation on the free plan, so everything is
+// BULK: serializing 1 or 50 messages costs the same fixed handful of queries.
+// `online` is a presence snapshot from the ChatHub (see http.ts `online(c)`).
+
+export type Viewer = Pick<UserRow, 'id' | 'role'> & Partial<Pick<UserRow, 'read_receipts'>>;
+export const isAdmin = (v?: Viewer | null) => v?.role === 'admin';
+
+export function toPublicUser(u: any, online: Set<number> = new Set()) {
+  if (!u) return null;
+  return {
+    id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
+    avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
+    lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && online.has(u.id),
+    role: u.role ?? 'user',
+  };
+}
+export const toMe = (u: UserRow, online: Set<number> = new Set()) => ({
+  ...toPublicUser(u, online)!, status: u.status, createdAt: u.created_at,
+  suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
+  strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0,
+});
+
+const group = <T, K>(rows: T[], key: (r: T) => K) => {
+  const m = new Map<K, T[]>();
+  for (const r of rows) { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); }
+  return m;
+};
+
+/** Serialize message rows for a viewer (null = generic broadcast, treated as non-admin). Order is preserved. */
+export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | null, online: Set<number> = new Set()) {
+  if (!rows.length) return [];
+  const db = env.DB;
+  const ids = rows.map((m) => m.id);
+  const replyIds = [...new Set(rows.map((m) => m.reply_to_id).filter(Boolean))];
+  const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
+  const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
+  const [users, reactions, mentions, polls, options, votes, flags] = await Promise.all([
+    userIds.length ? all<any>(db, `SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
+    all<any>(db, `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`, JSON.stringify(ids)),
+    all<any>(db, `SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
+    all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
+    all<any>(db, `SELECT * FROM poll_options WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY position`, JSON.stringify(ids)),
+    all<any>(db, `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
+    isAdmin(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
+  ]);
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const replyMap = new Map(replies.map((r) => [r.id, r]));
+  const rxBy = group(reactions, (r) => r.message_id);
+  const mentionBy = group(mentions, (r) => r.message_id);
+  const pollMap = new Map(polls.map((p) => [p.message_id, p]));
+  const optBy = group(options, (o) => o.message_id);
+  const voteBy = group(votes, (v) => v.message_id);
+  const flagMap = new Map(flags.map((f) => [f.message_id, f.id]));
+  const admin = isAdmin(viewer);
+
+  return rows.map((m) => {
+    const hidden = m.hidden_at != null;
+    const deleted = m.deleted_at != null;
+    const blank = deleted || (hidden && !admin && viewer?.id !== m.user_id);
+    const r = m.reply_to_id ? replyMap.get(m.reply_to_id) : null;
+    const ra = r ? userMap.get(r.user_id) : null;
+    const rx = new Map<string, number[]>();
+    for (const x of rxBy.get(m.id) ?? []) { if (!rx.has(x.emoji)) rx.set(x.emoji, []); rx.get(x.emoji)!.push(x.user_id); }
+    const p = pollMap.get(m.id);
+    let poll: Record<string, unknown> | null = null;
+    if (p && !blank) {
+      const vs = voteBy.get(m.id) ?? [];
+      poll = {
+        question: p.question, multiple: !!p.multiple, anonymous: !!p.anonymous, closed: p.closed_at != null,
+        totalVoters: new Set(vs.map((v) => v.user_id)).size,
+        options: (optBy.get(m.id) ?? []).map((o) => {
+          const voters = vs.filter((v) => v.option_id === o.id).map((v) => v.user_id);
+          return { id: o.id, text: o.text, votes: voters.length, voterIds: p.anonymous ? [] : voters, mine: voters.includes(viewer?.id ?? 0) };
+        }),
+      };
+    }
+    return {
+      id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online),
+      body: blank ? '' : m.body,
+      replyTo: r ? { id: r.id, body: r.deleted_at ? '' : r.body, author: { id: ra?.id ?? 0, displayName: ra?.display_name ?? 'Deleted user' } } : null,
+      attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
+      createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
+      reactions: [...rx].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
+      kind: m.kind ?? 'user',
+      moderation: { status: m.moderation_status ?? null, hidden, ...(admin ? { flagId: flagMap.get(m.id) ?? null } : {}) },
+      mentions: (mentionBy.get(m.id) ?? []).map((x) => x.user_id),
+      poll,
+      pinned: m.pinned_at != null ? { at: m.pinned_at, by: m.pinned_by } : null,
+      forwarded: m.forwarded_from_id != null,
+    };
+  });
+}
+export async function serializeMessageRow(env: Env, row: any, viewer: Viewer | null, online?: Set<number>) {
+  return (await serializeMessages(env, [row], viewer, online))[0];
+}
+export async function serializeMessage(env: Env, id: number, viewer: Viewer | null, online?: Set<number>) {
+  const m = await first<any>(env.DB, 'SELECT * FROM messages WHERE id = ?', id);
+  return m ? serializeMessageRow(env, m, viewer, online) : null;
+}
+
+/** Serialize several conversations for one viewer in a fixed number of queries. Order follows `convIds`. */
+export async function serializeConversations(env: Env, convIds: number[], viewerId: number, online: Set<number> = new Set()) {
+  if (!convIds.length) return [];
+  const db = env.DB;
+  const L = '(SELECT value FROM json_each(?))';
+  const J = JSON.stringify(convIds);
+  const [convs, members, lasts, unread, pinnedRows, viewerRow] = await Promise.all([
+    all<any>(db, `SELECT * FROM conversations WHERE id IN ${L}`, J),
+    all<any>(db, `SELECT u.*, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
+        cm.muted, cm.pinned AS conv_pinned, cm.archived
+      FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L} ORDER BY cm.joined_at`, J),
+    all<any>(db, `SELECT m.* FROM messages m JOIN (SELECT conversation_id, MAX(id) AS id FROM messages WHERE conversation_id IN ${L} GROUP BY conversation_id) x ON x.id = m.id`, J),
+    all<any>(db, `SELECT m.conversation_id, COUNT(*) AS n FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+      WHERE m.conversation_id IN ${L} AND m.id > cm.last_read_message_id AND m.user_id != ? AND m.deleted_at IS NULL GROUP BY m.conversation_id`, viewerId, J, viewerId),
+    all<any>(db, `SELECT * FROM messages WHERE conversation_id IN ${L} AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC`, J),
+    first<any>(db, 'SELECT id, role, read_receipts FROM users WHERE id = ?', viewerId),
+  ]);
+  const viewer: Viewer | null = viewerRow;
+  const showReads = viewerRow?.read_receipts !== 0;
+  const pinnedBy = group(pinnedRows, (m) => m.conversation_id);
+  const pinnedTrimmed = [...pinnedBy.values()].flatMap((list) => list.slice(0, 3));
+  const msgs = await serializeMessages(env, [...lasts, ...pinnedTrimmed], viewer, online);
+  const msgMap = new Map(msgs.map((m) => [m.id, m]));
+  const convMap = new Map(convs.map((c) => [c.id, c]));
+  const membersBy = group(members, (m) => m.conversation_id);
+  const lastBy = new Map(lasts.map((m) => [m.conversation_id, m.id]));
+  const unreadBy = new Map(unread.map((u) => [u.conversation_id, u.n]));
+
+  return convIds.filter((id) => convMap.has(id)).map((id) => {
+    const c = convMap.get(id);
+    const ms = membersBy.get(id) ?? [];
+    const me = ms.find((m) => m.id === viewerId);
+    return {
+      id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
+      members: ms.map((m) => ({
+        ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role,
+        lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
+        lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
+      })),
+      lastMessage: lastBy.has(id) ? msgMap.get(lastBy.get(id)!) ?? null : null,
+      unreadCount: me ? unreadBy.get(id) ?? 0 : 0,
+      muted: !!me?.muted, myRole: me?.member_role ?? null,
+      pinned: !!me?.conv_pinned, archived: !!me?.archived,
+      pinnedMessages: (pinnedBy.get(id) ?? []).slice(0, 3).map((pm) => msgMap.get(pm.id)).filter(Boolean),
+    };
+  });
+}
+export async function serializeConversation(env: Env, convId: number, viewerId: number, online?: Set<number>) {
+  return (await serializeConversations(env, [convId], viewerId, online))[0] ?? null;
+}
+/** Emit a conversation event to every member with their own view (unreadCount etc. differ per viewer). */
+// Serializes ONCE and patches the per-viewer fields from one extra query, to stay within D1's per-request query budget.
+export async function perMemberConversations(env: Env, convId: number, memberIds: number[], online?: Set<number>) {
+  const out: Record<number, any> = {};
+  if (!memberIds.length) return out;
+  const base = await serializeConversation(env, convId, memberIds[0], online);
+  if (!base) return out;
+  const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.pinned, cm.archived, u.read_receipts, u.role AS user_role,
+      (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
+         AND m.user_id != cm.user_id AND m.deleted_at IS NULL) AS unread
+    FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
+  const readsRaw = new Map((await all<any>(env.DB, 'SELECT user_id, last_read_message_id, (SELECT read_receipts FROM users WHERE id = user_id) AS rr FROM conversation_members WHERE conversation_id = ?', convId))
+    .map((r) => [r.user_id, r]));
+  for (const p of prefs) {
+    if (!memberIds.includes(p.user_id)) continue;
+    const showReads = p.read_receipts !== 0;
+    out[p.user_id] = {
+      ...base,
+      unreadCount: p.unread, muted: !!p.muted, pinned: !!p.pinned, archived: !!p.archived, myRole: p.role,
+      members: base.members.map((m: any) => {
+        const raw = readsRaw.get(m.id);
+        const visible = m.id === p.user_id || (showReads && raw?.rr !== 0);
+        return { ...m, lastReadMessageId: visible ? raw?.last_read_message_id ?? 0 : 0 };
+      }),
+      // Hidden-message bodies in lastMessage/pinned were serialized for members[0]; blank them for everyone else
+      // except their authors (admins refetch via REST and see full bodies there).
+      lastMessage: blankFor(base.lastMessage, p.user_id),
+      pinnedMessages: base.pinnedMessages.map((m: any) => blankFor(m, p.user_id)),
+    };
+  }
+  return out;
+}
+function blankFor(m: any, viewerId: number) {
+  if (!m || !m.moderation?.hidden || m.userId === viewerId) return m;
+  return { ...m, body: '', attachment: null, poll: null };
+}
+
+/**
+ * One message, many viewers, fixed query count (serialize once with full visibility, then derive each viewer's copy).
+ * Per-viewer differences: hidden-message blanking (authors/admins see the body), admin-only flagId, poll option `mine`.
+ */
+export async function serializeMessageForViewers(env: Env, row: any, viewers: Viewer[], online: Set<number> = new Set()) {
+  const full = await serializeMessageRow(env, row, { id: -1, role: 'admin' }, online);
+  const votes = full.poll
+    ? await all<{ option_id: number; user_id: number }>(env.DB,
+      'SELECT v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id = ?', row.id)
+    : [];
+  const out: Record<number, any> = {};
+  for (const v of viewers) {
+    const admin = isAdmin(v);
+    const blank = full.moderation.hidden && !full.deleted && !admin && v.id !== full.userId;
+    const { flagId, ...modPublic } = full.moderation as any;
+    out[v.id] = {
+      ...full,
+      body: blank ? '' : full.body,
+      attachment: blank ? null : full.attachment,
+      moderation: admin ? full.moderation : modPublic,
+      poll: blank || !full.poll ? null : {
+        ...(full.poll as any),
+        options: (full.poll as any).options.map((o: any) => ({ ...o, mine: votes.some((x) => x.option_id === o.id && x.user_id === v.id) })),
+      },
+    };
+  }
+  return out;
+}

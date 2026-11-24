@@ -11,7 +11,8 @@
     "build": "npm run build -w client",
     "start": "npm start -w server",
     "test": "npm test -w server",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "e2e:worker": "playwright test -c playwright.worker.config.ts --trace off"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0"

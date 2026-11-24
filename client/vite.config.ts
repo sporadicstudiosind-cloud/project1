@@ -11,6 +11,7 @@ export default defineConfig({
       '/api': backend,
       '/uploads': backend,
       '/socket.io': { target: backend, ws: true },
+      '/ws': { target: backend, ws: true },
     },
   },
 })

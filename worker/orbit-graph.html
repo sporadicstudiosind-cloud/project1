@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit Graph</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--node:#161b22;--stroke:#30363d;--spoke:#262c36;--text:#e6edf3;--dim:#8b949e;--accent:#f5a524;--ok:#3fb950;--err:#f85149;--agent:#a78bfa;--route:#58a6ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100%}
+@media (max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 42%}}
+#stage{position:relative;min-height:0;touch-action:none;cursor:grab}
+#stage.dragging{cursor:grabbing}
+svg{width:100%;height:100%;display:block}
+.node{fill:var(--node);stroke:var(--stroke);stroke-width:1.5}
+.n{cursor:pointer}
+.n:hover .node{stroke:var(--route);stroke-width:2.5}
+.n.sel .node{stroke:var(--route);stroke-width:3}
+.n.unused{opacity:.4}
+.n.err .node{stroke:var(--err)}
+.n.dim{opacity:.18}
+.n:focus{outline:none}
+.n:focus-visible .node{stroke:var(--route);stroke-width:3}
+text{fill:var(--text);font-size:12.5px;pointer-events:none}
+.sub{fill:var(--dim);font-size:10.5px}
+.link{stroke:var(--spoke);stroke-linecap:round}
+.link.agent{stroke:var(--agent);stroke-opacity:.55}
+#hud{position:absolute;left:12px;top:10px;right:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+#hud>*{pointer-events:auto}
+.pill{background:color-mix(in srgb,var(--panel) 85%,transparent);border:1px solid var(--stroke);border-radius:999px;padding:4px 10px;font-size:12.5px;color:var(--dim)}
+.pill b{color:var(--text)}
+button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--stroke);border-radius:8px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:var(--route)}
+input{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--stroke);border-radius:8px;padding:5px 10px;width:180px}
+aside{background:var(--panel);border-left:1px solid var(--stroke);padding:16px;overflow:auto;min-height:0}
+@media (max-width:760px){aside{border-left:0;border-top:1px solid var(--stroke)}}
+aside h2{font-size:17px;margin:0 0 4px}
+aside .about{color:var(--dim);margin:0 0 12px}
+.stat{display:flex;gap:14px;margin:0 0 12px;font-variant-numeric:tabular-nums}
+.stat div span{display:block;color:var(--dim);font-size:11.5px}
+.stat div b{font-size:18px}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:1.1em minmax(0,1fr) auto;gap:8px;padding:4px 0;border-bottom:1px dashed var(--stroke)}
+li .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ok{color:var(--ok)}.err{color:var(--err)}.run{color:var(--accent)}.dimt{color:var(--dim)}
+.note{color:var(--dim);font-size:12px;margin-top:14px}
+kbd{border:1px solid var(--stroke);border-radius:4px;padding:0 4px;font-size:11px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <svg id="svg" aria-label="Orbit activity graph"><g id="world"><g id="links"></g><g id="nodes"></g></g></svg>
+    <div id="hud">
+      <span class="pill" id="summary"></span>
+      <input id="q" type="search" placeholder="Highlight…" aria-label="Highlight categories or calls">
+      <button id="fit" title="Fit to window">Fit</button>
+      <button id="shake" title="Shake the layout">Shake</button>
+    </div>
+  </div>
+  <aside id="panel" aria-live="polite"></aside>
+</div>
+<script>
+// ORBIT_DATA_START
+const DATA = {"title":"Orbit graph","model":"opus-5-5","contextPct":54,"source":"measured","stations":[{"id":"you","name":"You","about":"Your messages to Claude.","icon":"you"},{"id":"read","name":"Read files","about":"Claude opening files to look at them.","icon":"read"},{"id":"edit","name":"Write files","about":"Claude creating or changing files.","icon":"edit"},{"id":"search","name":"Search","about":"Looking for something across the project (grep, find, file search).","icon":"search"},{"id":"shell","name":"Terminal","about":"Running commands: builds, tests, scripts.","icon":"shell"},{"id":"web","name":"Internet","about":"Anything that goes online: web search, fetching pages, git push, installs.","icon":"web"},{"id":"agents","name":"Subagents","about":"Helper Claudes launched for side jobs; each orbits here with its task.","icon":"agents"},{"id":"mcp","name":"Connected apps","about":"Outside services through connectors: Slack, Drive, GitHub, a browser.","icon":"mcp"},{"id":"memory","name":"Memory","about":"Long-term notes and context housekeeping: CLAUDE.md, memory files, compaction.","icon":"memory"},{"id":"skills","name":"Skills","about":"Instruction packs loaded for a specialised job.","icon":"skills"},{"id":"tasks","name":"Planning","about":"Its to-do list and task tracking.","icon":"tasks"},{"id":"other","name":"Other tools","about":"Built-in tools that fit nowhere else (tool search, monitors).","icon":"other"}],"calls":[{"station":"mcp","label":"claude-code-remote · update_environment","status":"ok","ms":934},{"station":"shell","label":"cd sillychat 2> · 1 · git status","status":"ok","ms":2809},{"station":"web","label":"curl developers.cloudflare.com","status":"ok","ms":990},{"station":"you","label":"your message","status":"ok","ms":0},{"station":"read","label":"prompt.md","status":"ok","ms":50},{"station":"shell","label":"which claude · claude 2> · 1","status":"ok","ms":4022},{"station":"shell","label":"claude plugin install · 1 · tail","status":"ok","ms":6159},{"station":"shell","label":"cd server · npx vitest run · 1","status":"ok","ms":41067},{"station":"shell","label":"cd sillychat · printf n >> · git add","status":"ok","ms":310},{"station":"shell","label":"node package.json')).version)}catch(e){console.log(p,'m…","status":"ok","ms":540},{"station":"edit","label":"write env.ts","status":"ok","ms":43},{"station":"edit","label":"write db.ts","status":"ok","ms":22},{"station":"edit","label":"write security.ts","status":"ok","ms":24},{"station":"edit","label":"write hub.ts","status":"ok","ms":24},{"station":"edit","label":"write http.ts","status":"ok","ms":28},{"station":"edit","label":"write settings.ts","status":"ok","ms":30},{"station":"shell","label":"cd src · cat serialize.js","status":"ok","ms":117},{"station":"edit","label":"write serialize.ts","status":"ok","ms":24},{"station":"edit","label":"edit serialize.ts","status":"ok","ms":25},{"station":"edit","label":"write index.ts","status":"ok","ms":21},{"station":"shell","label":"cd worker · cat > tsconfig.json · {","status":"ok","ms":170},{"station":"agents","label":"W1: port auth+users routes","status":"ok","ms":64872},{"station":"agents","label":"W2: port conversations+messages","status":"ok","ms":49131},{"station":"agents","label":"W3: port features, mentions, uploads","status":"ok","ms":35237},{"station":"agents","label":"W4: port admin routes","status":"ok","ms":26224},{"station":"agents","label":"W5: port moderation + Workers AI","status":"ok","ms":10405},{"station":"agents","label":"W6: client WebSocket transport","status":"ok","ms":647},{"station":"shell","label":"cat PORTING.md · echo · ls worker src","status":"ok","ms":350,"agent":"general-purpose"},{"station":"shell","label":"cat PORTING.md · echo · ls worker src","status":"ok","ms":493,"agent":"general-purpose"},{"station":"shell","label":"cat PORTING.md · echo · ls src routes","status":"ok","ms":258,"agent":"general-purpose"},{"station":"shell","label":"cd sillychat · cat PORTING.md · head","status":"ok","ms":1355,"agent":"general-purpose"},{"station":"shell","label":"cat PORTING.md · echo · ls worker src","status":"ok","ms":996,"agent":"general-purpose"},{"station":"shell","label":"cat PORTING.md · echo · ls src src","status":"ok","ms":240,"agent":"general-purpose"},{"station":"shell","label":"cd src · wc *.ts · cat env.ts db.ts","status":"ok","ms":713,"agent":"general-purpose"},{"station":"shell","label":"cd client · cat socket.ts · echo","status":"ok","ms":1005,"agent":"general-purpose"},{"station":"shell","label":"cd src · for f in · do echo === $f","status":"run","agent":"general-purpose"},{"station":"search","label":"ls routes test · cat env.ts db.ts · cat wrangler.jsonc …","status":"run","agent":"general-purpose"},{"station":"shell","label":"cd src · for f in · do echo === $f","status":"run","agent":"general-purpose"},{"station":"shell","label":"cd sillychat · cat ai-providers.js","status":"ok","ms":692,"agent":"general-purpose"},{"station":"read","label":"cat serialize.ts hub.ts","status":"run","agent":"general-purpose"},{"station":"shell","label":"cd sillychat · cat moderation.js","status":"ok","ms":346,"agent":"general-purpose"},{"station":"shell","label":"cd src · cat hub.ts index.ts","status":"run","agent":"general-purpose"},{"station":"read","label":"cat 0001_init.sql · ls src routes · cat mentions.js fea…","status":"run","agent":"general-purpose"},{"station":"shell","label":"cd src · cat serialize.ts","status":"run","agent":"general-purpose"}],"agents":[{"id":"ac85a5c8f3e1a1a38","type":"general-purpose","description":"W1: port auth+users routes","state":"running","station":"shell","calls":2},{"id":"ad2aebbcc9acdde66","type":"general-purpose","description":"W2: port conversations+messages","state":"running","station":"shell","calls":1},{"id":"aafac2584220b7811","type":"general-purpose","description":"W3: port features, mentions, uploads","state":"running","station":"read","calls":1},{"id":"a440276f8f464ba27","type":"general-purpose","description":"W4: port admin routes","state":"running","station":"shell","calls":1},{"id":"a21a250a5f9c651b0","type":"general-purpose","description":"W5: port moderation + Workers AI","state":"running","station":"shell","calls":3},{"id":"a2896fd1f783a3a6b","type":"general-purpose","description":"W6: client WebSocket transport","state":"running","station":"shell","calls":2}]};
+// ORBIT_DATA_END
+const ICONS = {"you":"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0","read":"M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7","edit":"M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4","search":"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5","shell":"M3 5h18v14H3zM7 10l3 2-3 2M12 15h5","web":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18","agents":"M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20a6 6 0 0 1 12 0M10 20a6 6 0 0 1 12 0","mcp":"M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4","memory":"M12 3c5 0 8 1.5 8 3s-3 3-8 3-8-1.5-8-3 3-3 8-3zM4 6v12c0 1.5 3 3 8 3s8-1.5 8-3V6M4 12c0 1.5 3 3 8 3s8-1.5 8-3","skills":"M13 2L4 14h7l-1 8 9-12h-7z","tasks":"M10 6h10M10 12h10M10 18h10M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17","other":"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z","custom":"M12 3l2.5 6H21l-5 4 2 7-6-4-6 4 2-7-5-4h6.5z"};
+const DEFAULT_STATIONS=[["you","You","Your messages to Claude.","you"],["read","Read files","Claude opening files to look at them.","read"],["edit","Write files","Claude creating or changing files.","edit"],["search","Search","Looking for something across the project.","search"],["shell","Terminal","Running commands: builds, tests, scripts.","shell"],["web","Internet","Anything that goes online: web search, fetching pages, git push, installs.","web"],["agents","Subagents","Helper Claudes launched for side jobs.","agents"],["mcp","Connected apps","Outside services through connectors.","mcp"],["memory","Memory","CLAUDE.md, memory files, compaction.","memory"],["skills","Skills","Instruction packs loaded for a specialised job.","skills"],["tasks","Planning","Its to-do list and task tracking.","tasks"],["other","Other tools","Built-in tools that fit nowhere else.","other"]].map(([id,name,about,icon])=>({id,name,about,icon}));
+const STATIONS=(DATA.stations&&DATA.stations.length?DATA.stations:DEFAULT_STATIONS);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const fmt=ms=>ms==null?"":ms<1000?Math.round(ms)+"ms":ms<60000?(ms/1000).toFixed(ms<10000?1:0)+"s":Math.floor(ms/60000)+"m"+String(Math.round(ms%60000/1000)).padStart(2,"0")+"s";
+const GLYPH={ok:"✓",err:"✕",block:"⊘",unknown:"◌",run:"●"};
+const calls=(DATA.calls||[]).map(c=>({...c,station:STATIONS.some(s=>s.id===c.station)?c.station:"other",status:GLYPH[c.status]?c.status:"ok"}));
+const mainCalls=calls.filter(c=>!c.agent);
+const count=id=>mainCalls.filter(c=>c.station===id).length;
+const errs=id=>mainCalls.filter(c=>c.station===id&&(c.status==="err"||c.status==="block")).length;
+const svg=document.getElementById("svg"),world=document.getElementById("world"),gl=document.getElementById("links"),gn=document.getElementById("nodes"),stage=document.getElementById("stage");
+document.getElementById("summary").innerHTML=[DATA.model&&("<b>"+esc(DATA.model)+"</b>"),mainCalls.length+" calls",(calls.length-mainCalls.length)?(calls.length-mainCalls.length)+" by subagents":"",DATA.contextPct!=null&&("ctx "+Math.round(DATA.contextPct)+"%")].filter(Boolean).join(" · ");
+
+// ---- graph model
+const nodes=[],links=[];
+const hub={id:"hub",kind:"hub",r:42,label:DATA.model||"claude",x:0,y:0,vx:0,vy:0};nodes.push(hub);
+STATIONS.forEach((s,i)=>{const n=count(s.id)+(s.id==="agents"?(DATA.agents||[]).length:0);const a=-Math.PI/2+i/STATIONS.length*Math.PI*2;
+  const node={id:s.id,kind:"station",def:s,r:20+Math.min(16,Math.sqrt(n)*3),n,errors:errs(s.id),x:Math.cos(a)*220,y:Math.sin(a)*220,vx:0,vy:0};
+  nodes.push(node);links.push({a:hub,b:node,len:190-Math.min(60,Math.sqrt(n)*8),w:1+Math.min(5,Math.log1p(n)),kind:""})});
+const byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
+(DATA.agents||[]).forEach((g,i)=>{const p=byId.agents;const a=Math.PI/2+(i-((DATA.agents.length-1)/2))*0.5;
+  const node={id:"ag:"+g.id,kind:"agent",agent:g,r:15,x:p.x+Math.cos(a)*90,y:p.y+Math.sin(a)*90,vx:0,vy:0};nodes.push(node);links.push({a:p,b:node,len:85,w:1.5,kind:"agent"});
+  if(g.station&&byId[g.station])links.push({a:node,b:byId[g.station],len:260,w:1,kind:"agent",soft:true})});
+
+// ---- drawing
+function iconPath(key,size,color){const d=ICONS[key]||ICONS.other||"";const s=size/24;return '<g transform="translate('+(-size/2)+' '+(-size/2)+') scale('+s.toFixed(3)+')" style="color:'+color+'"><path d="'+d+'" fill="none" stroke="currentColor" stroke-width="'+(1.9/Math.max(.6,s)).toFixed(2)+'" stroke-linecap="round" stroke-linejoin="round"/></g>'}
+function initials(t){const w=t.replace(/[^A-Za-z0-9]+/g," ").trim().split(" ");return w.length>1?(w[0][0]+w[1][0]).toUpperCase():(w[0][0].toUpperCase()+(w[0][1]||"")).slice(0,2)}
+const linkEls=links.map(l=>{const e=document.createElementNS("http://www.w3.org/2000/svg","line");e.setAttribute("class","link "+l.kind);e.setAttribute("stroke-width",l.w);if(l.soft)e.setAttribute("stroke-dasharray","3 5");gl.appendChild(e);return e});
+const nodeEls=nodes.map(n=>{const g=document.createElementNS("http://www.w3.org/2000/svg","g");g.setAttribute("class","n"+(n.kind==="station"&&!n.n?" unused":"")+(n.errors?" err":""));g.dataset.id=n.id;g.setAttribute("tabindex","0");g.setAttribute("role","button");
+  if(n.kind==="hub"){g.innerHTML='<circle r="'+n.r+'" class="node" stroke-width="2"/>'+(DATA.contextPct!=null?'<circle r="'+(n.r+7)+'" fill="none" stroke="var(--ok)" stroke-width="4" stroke-linecap="round" stroke-dasharray="'+(2*Math.PI*(n.r+7)*Math.min(100,DATA.contextPct)/100)+' 999" transform="rotate(-90)"/>':'')+'<text y="-2" text-anchor="middle" style="font-weight:700;font-size:15px">'+esc(n.label)+'</text><text y="15" text-anchor="middle" class="sub">'+calls.length+' calls</text>';g.setAttribute("aria-label","Model "+n.label)}
+  else if(n.kind==="station"){g.innerHTML='<circle r="'+n.r+'" class="node"/>'+iconPath(n.def.icon,n.r*0.95,n.errors?"var(--err)":"var(--text)")+'<text y="'+(n.r+16)+'" text-anchor="middle">'+esc(n.def.name)+'</text>'+(n.n?'<text y="'+(n.r+29)+'" text-anchor="middle" class="sub">'+n.n+'</text>':'');g.setAttribute("aria-label",n.def.name+": "+n.n)}
+  else{const st=n.agent.state;const col=st==="running"?"var(--agent)":st==="failed"?"var(--err)":st==="waiting"?"var(--dim)":"var(--ok)";g.innerHTML='<circle r="15" fill="var(--node)" stroke="'+col+'" stroke-width="2"/><text y="4" text-anchor="middle" style="font-weight:700;font-size:10.5px">'+esc(initials(n.agent.type))+'</text><text y="28" text-anchor="middle" class="sub">'+esc((n.agent.description||n.agent.type).slice(0,18))+'</text>';g.setAttribute("aria-label","Subagent "+n.agent.type+": "+n.agent.description)}
+  gn.appendChild(g);return g});
+
+// ---- physics
+let alpha=1,dragNode=null;
+function tick(){
+  for(const l of links){const dx=l.b.x-l.a.x,dy=l.b.y-l.a.y,d=Math.hypot(dx,dy)||.01,k=(l.soft?.004:.03)*alpha,f=(d-l.len)*k;const fx=dx/d*f,fy=dy/d*f;l.a.vx+=fx;l.a.vy+=fy;l.b.vx-=fx;l.b.vy-=fy}
+  for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){const a=nodes[i],b=nodes[j],dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy||.01,d=Math.sqrt(d2),min=a.r+b.r+34;let f=1800/d2;if(d<min)f+=(min-d)*.08;f*=alpha;a.vx-=dx/d*f;a.vy-=dy/d*f;b.vx+=dx/d*f;b.vy+=dy/d*f}
+  for(const n of nodes){if(n===dragNode)continue;if(n.kind==="hub"){n.vx+=-n.x*.02*alpha;n.vy+=-n.y*.02*alpha}n.vx*=.82;n.vy*=.82;n.x+=n.vx;n.y+=n.vy}
+  alpha=Math.max(.02,alpha*.992);
+}
+function draw(){links.forEach((l,i)=>{const e=linkEls[i];e.setAttribute("x1",l.a.x.toFixed(1));e.setAttribute("y1",l.a.y.toFixed(1));e.setAttribute("x2",l.b.x.toFixed(1));e.setAttribute("y2",l.b.y.toFixed(1))});nodes.forEach((n,i)=>nodeEls[i].setAttribute("transform","translate("+n.x.toFixed(1)+" "+n.y.toFixed(1)+")"))}
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function loop(){tick();draw();requestAnimationFrame(loop)}
+if(reduce){for(let i=0;i<400;i++)tick();draw();}else loop();
+
+// ---- view: pan, zoom, fit
+let view={x:0,y:0,k:1};
+function apply(){world.setAttribute("transform","translate("+view.x+" "+view.y+") scale("+view.k+")")}
+function fit(){const r=stage.getBoundingClientRect();let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;for(const n of nodes){minX=Math.min(minX,n.x-n.r-60);maxX=Math.max(maxX,n.x+n.r+60);minY=Math.min(minY,n.y-n.r-30);maxY=Math.max(maxY,n.y+n.r+40)}
+  const k=Math.min(2.2,Math.min(r.width/(maxX-minX),(r.height-40)/(maxY-minY)));view={k,x:r.width/2-(minX+maxX)/2*k,y:(r.height+30)/2-(minY+maxY)/2*k};apply()}
+if(reduce)fit();else setTimeout(fit,900);
+addEventListener("resize",fit);
+document.getElementById("fit").onclick=fit;
+document.getElementById("shake").onclick=()=>{for(const n of nodes){n.vx+=(Math.random()-.5)*30;n.vy+=(Math.random()-.5)*30}alpha=1};
+const pointers=new Map();let pan=null,pinch=null,moved=false,downId=null,downAt=null;
+const toWorld=(cx,cy)=>{const r=svg.getBoundingClientRect();return{x:(cx-r.left-view.x)/view.k,y:(cy-r.top-view.y)/view.k}};
+stage.addEventListener("pointerdown",e=>{if(e.target.closest("#hud"))return;stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=false;
+  if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),k:view.k,mx:(a.x+b.x)/2,my:(a.y+b.y)/2,vx:view.x,vy:view.y};dragNode=null;pan=null;return}
+  const g=e.target.closest(".n");downId=g?g.dataset.id:null;downAt={x:e.clientX,y:e.clientY};if(g){dragNode=byId[g.dataset.id]||nodes.find(n=>n.id===g.dataset.id);alpha=Math.max(alpha,.5)}else{pan={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y}}stage.classList.add("dragging")});
+stage.addEventListener("pointermove",e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(downAt&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)>4)moved=true;
+  if(pinch&&pointers.size===2){const [a,b]=[...pointers.values()];const k=Math.max(.3,Math.min(3,pinch.k*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d));view.k=k;view.x=pinch.mx-(pinch.mx-pinch.vx)*k/pinch.k;view.y=pinch.my-(pinch.my-pinch.vy)*k/pinch.k;apply();return}
+  if(dragNode){const p=toWorld(e.clientX,e.clientY);dragNode.x=p.x;dragNode.y=p.y;dragNode.vx=dragNode.vy=0;if(reduce)draw()}else if(pan){view.x=pan.vx+e.clientX-pan.x;view.y=pan.vy+e.clientY-pan.y;apply()}});
+function up(e){const wasDrag=dragNode;pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;if(!moved&&downId)select(downId);downId=null;downAt=null;dragNode=null;pan=null;stage.classList.remove("dragging");void wasDrag}
+stage.addEventListener("pointerup",up);stage.addEventListener("pointercancel",up);
+svg.addEventListener("wheel",e=>{e.preventDefault();const r=svg.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,k=Math.max(.3,Math.min(3,view.k*Math.exp(-e.deltaY*.0015)));view.x=mx-(mx-view.x)*k/view.k;view.y=my-(my-view.y)*k/view.k;view.k=k;apply()},{passive:false});
+gn.addEventListener("keydown",e=>{const g=e.target.closest(".n");if(g&&(e.key==="Enter"||e.key===" ")){e.preventDefault();select(g.dataset.id)}});
+
+// ---- details panel
+const panel=document.getElementById("panel");
+function rows(list){return list.length?"<ul>"+list.slice(-40).reverse().map(c=>'<li><span class="'+(c.status==="block"?"err":c.status)+'">'+GLYPH[c.status]+'</span><span class="l" title="'+esc(c.label)+'">'+(c.agent?'<span class="dimt">↳ '+esc(c.agent)+': </span>':'')+esc(c.label)+'</span><span class="dimt">'+fmt(c.ms)+'</span></li>').join("")+"</ul>":'<p class="dimt">No calls here.</p>'}
+function select(id){nodeEls.forEach(g=>g.classList.toggle("sel",g.dataset.id===id));const n=nodes.find(x=>x.id===id);if(!n)return;
+  if(n.kind==="hub"){panel.innerHTML='<h2>'+esc(n.label)+'</h2><p class="about">The model, joined to every category. Lines are thicker where it worked more; categories it used more drift closer.</p><div class="stat"><div><span>calls</span><b>'+mainCalls.length+'</b></div><div><span>failed</span><b>'+mainCalls.filter(c=>c.status==="err"||c.status==="block").length+'</b></div><div><span>subagents</span><b>'+(DATA.agents||[]).length+'</b></div></div>'+rows(calls)}
+  else if(n.kind==="station"){const list=calls.filter(c=>c.station===id);const timed=list.filter(c=>c.ms!=null);panel.innerHTML='<h2>'+esc(n.def.name)+'</h2><p class="about">'+esc(n.def.about)+'</p><div class="stat"><div><span>calls</span><b>'+n.n+'</b></div>'+(list.some(c=>c.agent)?'<div><span>by subagents</span><b>'+list.filter(c=>c.agent).length+'</b></div>':'')+'<div><span>failed</span><b class="'+(n.errors?"err":"")+'">'+n.errors+'</b></div><div><span>avg</span><b>'+(timed.length?fmt(timed.reduce((s,c)=>s+c.ms,0)/timed.length):"—")+'</b></div></div>'+(id==="agents"?agentList():"")+rows(list)}
+  else{const g=n.agent;panel.innerHTML='<h2>'+esc(g.type)+'</h2><p class="about">'+esc(g.description)+'</p><div class="stat"><div><span>state</span><b>'+esc(g.state)+'</b></div><div><span>calls</span><b>'+(g.calls??calls.filter(c=>c.agent===g.type).length)+'</b></div></div>'+rows(calls.filter(c=>c.agent&&(c.agent===g.id||c.agent===g.type)))}}
+function agentList(){const a=DATA.agents||[];return a.length?'<ul style="margin-bottom:12px">'+a.map(g=>'<li><span class="'+(g.state==="running"?"run":g.state==="failed"?"err":"ok")+'">●</span><span class="l">'+esc(g.type)+' · '+esc(g.description)+'</span><span class="dimt">'+(g.calls??"")+'</span></li>').join("")+'</ul>':""}
+panel.innerHTML='<h2>'+esc(DATA.title||"Orbit")+'</h2><p class="about">Drag nodes to rearrange them, drag the background to pan, scroll or pinch to zoom. Click any node for details.</p><p class="about"><kbd>Fit</kbd> recentres; <kbd>Shake</kbd> lets the layout settle again.</p><p class="note">'+(DATA.source==="measured"?"Measured live by Orbit's hooks.":"Reconstructed by Claude from its own record of the session: counts are reliable, durations approximate.")+'</p>';
+
+// ---- highlight
+document.getElementById("q").addEventListener("input",e=>{const q=e.target.value.trim().toLowerCase();nodes.forEach((n,i)=>{let hit=!q;if(q){if(n.kind==="station")hit=n.def.name.toLowerCase().includes(q)||calls.some(c=>c.station===n.id&&c.label.toLowerCase().includes(q));else if(n.kind==="agent")hit=(n.agent.type+" "+n.agent.description).toLowerCase().includes(q);else hit=true}nodeEls[i].classList.toggle("dim",!hit)})});
+</script>
+</body>
+</html>

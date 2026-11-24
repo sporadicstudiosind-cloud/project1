@@ -1,0 +1,344 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { AppEnv } from '../env';
+import { all, batch, first, inList, now, run, stmt } from '../db';
+import {
+  HttpError, body, requireAuth, requireMember, assertCanPost, isBlockedBetween, online, later, type Ctx,
+} from '../http';
+import {
+  serializeConversation, serializeMessage, serializeMessageRow, serializeMessageForViewers, serializeMessages, perMemberConversations, toPublicUser,
+} from '../serialize';
+import { conversationMemberIds, emitToUsers } from '../hub';
+import { saveMentions, emitMentions } from '../mentions';
+import { queueModeration } from '../moderation';
+
+// Port of server/src/routes/features.js. Mounted at the app root, so every path here is complete.
+// Auth is applied per route (requireAuth), never via router-wide middleware.
+
+const r = new Hono<AppEnv>();
+const MAX_PINNED = 3;
+
+/** Positive integer path param, or 400 "Invalid id" (same message as the Node server). */
+function parseId(c: Ctx, name: string) {
+  const n = Number(c.req.param(name));
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Invalid id');
+  return n;
+}
+const posId = z.coerce.number().int().positive();
+
+/** DMs: either side having blocked the other prevents sending. */
+async function assertNotBlockedInDm(c: Ctx, conv: { id: number; type: string }, me: number) {
+  if (conv.type !== 'dm') return;
+  const others = await all<{ user_id: number }>(c.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?', conv.id, me);
+  for (const o of others) {
+    if (await isBlockedBetween(c, me, o.user_id)) throw new HttpError(403, 'You cannot message this user');
+  }
+}
+
+/** Serialized message per member viewer (poll `mine`, moderation flags) and emitted to each. One hub call. */
+async function emitMessageToMembers(c: Ctx, convId: number, event: string, messageId: number) {
+  const env = c.env;
+  const row = await first<any>(env.DB, 'SELECT * FROM messages WHERE id = ?', messageId);
+  if (!row) return;
+  const viewers = await all<{ id: number; role: string; read_receipts: number }>(env.DB,
+    `SELECT u.id AS id, u.role AS role, u.read_receipts AS read_receipts FROM conversation_members cm
+     JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
+  const on = await online(c);
+  const perUser = await serializeMessageForViewers(env, row, viewers, on); // fixed query count for any group size
+  await emitToUsers(env, viewers.map((v) => v.id), event, null, perUser);
+}
+
+/** Viewer-specific conversation:updated to every member (unread counts, mute/pin differ per member). */
+async function emitConversationToMembers(c: Ctx, convId: number) {
+  const ids = await conversationMemberIds(c.env, convId);
+  const perUser = await perMemberConversations(c.env, convId, ids, await online(c));
+  await emitToUsers(c.env, ids, 'conversation:updated', null, perUser);
+}
+
+/** Loads a poll message and checks the caller is a member of its conversation. */
+async function loadPollForMember(c: Ctx) {
+  const mid = parseId(c, 'messageId');
+  const row = await first<any>(c.env.DB, 'SELECT * FROM messages WHERE id = ?', mid);
+  if (!row) throw new HttpError(404, 'Poll not found');
+  const poll = await first<any>(c.env.DB, 'SELECT * FROM polls WHERE message_id = ?', mid);
+  if (!poll) throw new HttpError(404, 'Poll not found');
+  const { conv, member } = await requireMember(c, row.conversation_id);
+  return { mid, row, poll, conv, member };
+}
+
+// ============================================================ PINS
+
+const pinSchema = z.object({ pinned: z.boolean() });
+
+r.post('/api/conversations/:id/messages/:messageId/pin', requireAuth, async (c) => {
+  const input = await body(c, pinSchema);
+  const env = c.env;
+  const convId = parseId(c, 'id');
+  const mid = parseId(c, 'messageId');
+  const me = c.get('user').id;
+  const { conv, member } = await requireMember(c, convId);
+  if (conv.type === 'group' && !['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
+  const row = await first<any>(env.DB, 'SELECT * FROM messages WHERE id = ? AND conversation_id = ?', mid, convId);
+  if (!row) throw new HttpError(404, 'Message not found');
+  if (row.deleted_at != null) throw new HttpError(400, 'Cannot pin a deleted message');
+
+  const changed: number[] = [];
+  const writes: D1PreparedStatement[] = [];
+  const clear = (id: number) => stmt(env.DB, 'UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = ?', id);
+  if (input.pinned) {
+    if (row.pinned_at == null) {
+      const others = (await all<{ id: number }>(env.DB,
+        `SELECT id FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL AND id != ?
+         ORDER BY pinned_at ASC, id ASC`, convId, mid)).map((x) => x.id);
+      // The new pin takes one slot, so evict the oldest pins beyond MAX_PINNED - 1 others.
+      const evict = others.length - (MAX_PINNED - 1);
+      for (let k = 0; k < evict; k++) { writes.push(clear(others[k])); changed.push(others[k]); }
+      writes.push(stmt(env.DB, 'UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?', now(), me, mid));
+      changed.push(mid);
+    }
+  } else if (row.pinned_at != null) {
+    writes.push(clear(mid));
+    changed.push(mid);
+  }
+  if (writes.length) await batch(env.DB, writes);
+
+  if (changed.length > 0) {
+    const on = await online(c);
+    const memberIds = await conversationMemberIds(env, convId);
+    for (const id of changed) {
+      await emitToUsers(env, memberIds, 'message:updated', await serializeMessage(env, id, null, on));
+    }
+    await emitConversationToMembers(c, convId);
+  }
+  return c.json({ message: await serializeMessage(env, mid, c.get('user'), await online(c)) });
+});
+
+// ============================================================ POLLS
+
+const pollSchema = z.object({
+  question: z.string().trim().min(1).max(200),
+  options: z.array(z.string().trim().min(1).max(100)).min(2).max(10),
+  multiple: z.boolean().optional().default(false),
+  anonymous: z.boolean().optional().default(false),
+}).superRefine((v, ctx) => {
+  const seen = new Set<string>();
+  v.options.forEach((o, idx) => {
+    const key = o.toLowerCase();
+    if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['options', idx], message: 'options must be unique' });
+    seen.add(key);
+  });
+});
+
+r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
+  const input = await body(c, pollSchema);
+  const env = c.env;
+  const user = c.get('user');
+  assertCanPost(user);
+  const convId = parseId(c, 'id');
+  const me = user.id;
+  const { conv } = await requireMember(c, convId);
+  await assertNotBlockedInDm(c, conv, me);
+  const { question, options, multiple, anonymous } = input;
+
+  const t = now();
+  const inserted = await first<{ id: number }>(env.DB,
+    `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, forwarded_from_id, kind)
+     VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL, 'user') RETURNING id`, convId, me, question, t);
+  const mid = Number(inserted!.id);
+  await batch(env.DB, [
+    stmt(env.DB, 'INSERT INTO polls (message_id, question, multiple, anonymous) VALUES (?, ?, ?, ?)', mid, question, multiple ? 1 : 0, anonymous ? 1 : 0),
+    ...options.map((text, position) => stmt(env.DB, 'INSERT INTO poll_options (message_id, text, position) VALUES (?, ?, ?)', mid, text, position)),
+    stmt(env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
+    stmt(env.DB, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
+  ]);
+
+  // Mentions first so the serialized message (response and event) carries them. A brand-new poll has no votes or
+  // flags, so one serialization is correct for every member.
+  const mentioned = await saveMentions(env, mid, convId, question);
+  const msg = await serializeMessage(env, mid, user, await online(c));
+  await emitToUsers(env, await conversationMemberIds(env, convId), 'message:new', msg);
+  await emitMentions(env, mid, convId, { id: me, display_name: user.display_name }, mentioned);
+  later(c, queueModeration(env, mid));
+  return c.json({ message: msg }, 201);
+});
+
+const voteSchema = z.object({ optionIds: z.array(posId).max(10) });
+
+r.post('/api/polls/:messageId/vote', requireAuth, async (c) => {
+  const input = await body(c, voteSchema);
+  const env = c.env;
+  const user = c.get('user');
+  assertCanPost(user);
+  const { mid, row, poll } = await loadPollForMember(c);
+  if (row.deleted_at != null) throw new HttpError(400, 'Poll was deleted');
+  if (poll.closed_at != null) throw new HttpError(400, 'Poll is closed');
+
+  const ids = [...new Set(input.optionIds)];
+  const valid = new Set((await all<{ id: number }>(env.DB, 'SELECT id FROM poll_options WHERE message_id = ?', mid)).map((o) => o.id));
+  for (const id of ids) {
+    if (!valid.has(id)) throw new HttpError(400, 'optionIds: option does not belong to this poll');
+  }
+  if (!poll.multiple && ids.length !== 1) throw new HttpError(400, 'optionIds: a single-choice poll needs exactly one option');
+
+  const t = now();
+  await batch(env.DB, [
+    stmt(env.DB, 'DELETE FROM poll_votes WHERE user_id = ? AND option_id IN (SELECT id FROM poll_options WHERE message_id = ?)', user.id, mid),
+    ...ids.map((id) => stmt(env.DB, 'INSERT OR IGNORE INTO poll_votes (option_id, user_id, created_at) VALUES (?, ?, ?)', id, user.id, t)),
+  ]);
+
+  await emitMessageToMembers(c, row.conversation_id, 'message:updated', mid);
+  return c.json({ message: await serializeMessage(env, mid, user, await online(c)) });
+});
+
+r.post('/api/polls/:messageId/close', requireAuth, async (c) => {
+  const env = c.env;
+  const user = c.get('user');
+  const { mid, row, poll, conv, member } = await loadPollForMember(c);
+  if (row.deleted_at != null) throw new HttpError(400, 'Poll was deleted');
+  const isCreator = row.user_id === user.id;
+  const isGroupMod = conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  if (!isCreator && !isGroupMod) throw new HttpError(403, 'Only the poll creator or a group owner/admin can close this poll');
+
+  if (poll.closed_at == null) {
+    await run(env.DB, 'UPDATE polls SET closed_at = ? WHERE message_id = ?', now(), mid);
+    await emitMessageToMembers(c, row.conversation_id, 'message:updated', mid);
+  }
+  return c.json({ message: await serializeMessage(env, mid, user, await online(c)) });
+});
+
+// ============================================================ FORWARD
+
+const forwardSchema = z.object({
+  conversationIds: z.array(posId).min(1).max(10),
+}).superRefine((v, ctx) => {
+  if (new Set(v.conversationIds).size !== v.conversationIds.length) {
+    ctx.addIssue({ code: 'custom', path: ['conversationIds'], message: 'conversationIds must be unique' });
+  }
+});
+
+r.post('/api/messages/:messageId/forward', requireAuth, async (c) => {
+  const input = await body(c, forwardSchema);
+  const env = c.env;
+  const user = c.get('user');
+  assertCanPost(user);
+  const mid = parseId(c, 'messageId');
+  const me = user.id;
+  const src = await first<any>(env.DB, 'SELECT * FROM messages WHERE id = ?', mid);
+  if (!src) throw new HttpError(404, 'Message not found');
+  await requireMember(c, src.conversation_id);
+  if (src.deleted_at != null || src.hidden_at != null) throw new HttpError(400, 'This message cannot be forwarded');
+
+  // Validate every target (existence, membership, DM blocks) before writing anything. Bulk queries, in target order.
+  const cids = input.conversationIds;
+  const L = '(SELECT value FROM json_each(?))';
+  const [convRows, memberRows, srcPoll] = await Promise.all([
+    all<any>(env.DB, `SELECT * FROM conversations WHERE id IN ${L}`, JSON.stringify(cids)),
+    all<{ conversation_id: number }>(env.DB, `SELECT conversation_id FROM conversation_members WHERE user_id = ? AND conversation_id IN ${L}`, me, JSON.stringify(cids)),
+    first<any>(env.DB, 'SELECT * FROM polls WHERE message_id = ?', mid),
+  ]);
+  const convById = new Map(convRows.map((x) => [x.id, x]));
+  const memberOf = new Set(memberRows.map((x) => x.conversation_id));
+  const targets = cids.map((cid) => {
+    const conv = convById.get(cid);
+    if (!conv) throw new HttpError(404, 'Conversation not found');
+    if (!memberOf.has(cid)) throw new HttpError(403, 'Not a member of this conversation');
+    return conv;
+  });
+  const dmIds = targets.filter((t) => t.type === 'dm').map((t) => t.id);
+  if (dmIds.length) {
+    const others = await all<{ user_id: number }>(env.DB,
+      `SELECT user_id FROM conversation_members WHERE conversation_id IN (SELECT value FROM json_each(?)) AND user_id != ?`, JSON.stringify(dmIds), me);
+    for (const o of others) {
+      if (await isBlockedBetween(c, me, o.user_id)) throw new HttpError(403, 'You cannot message this user');
+    }
+  }
+
+  const forwardedFrom = src.forwarded_from_id ?? src.id;
+  const srcOptions = srcPoll ? await all<any>(env.DB, 'SELECT * FROM poll_options WHERE message_id = ? ORDER BY position', mid) : [];
+
+  // Batch 1: insert the copies and read back their ids (D1 batches cannot reference each other's ids).
+  const t = now();
+  const inserted = await batch(env.DB, targets.map((conv) => stmt(env.DB,
+    `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, forwarded_from_id, kind)
+     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'user') RETURNING id`,
+    conv.id, me, src.body, src.attachment_url, src.attachment_name, src.attachment_type, t, forwardedFrom)));
+  const newIds = inserted.map((res) => Number((res.results as any[])[0].id));
+
+  // Batch 2: polls, options, conversation touch, read marker, un-archive for everyone else.
+  const rest: D1PreparedStatement[] = [];
+  targets.forEach((conv, i) => {
+    const nid = newIds[i];
+    if (srcPoll) {
+      rest.push(stmt(env.DB, 'INSERT INTO polls (message_id, question, multiple, anonymous) VALUES (?, ?, ?, ?)', nid, srcPoll.question, srcPoll.multiple, srcPoll.anonymous));
+      for (const [position, o] of srcOptions.entries()) {
+        rest.push(stmt(env.DB, 'INSERT INTO poll_options (message_id, text, position) VALUES (?, ?, ?)', nid, o.text, position));
+      }
+    }
+    rest.push(stmt(env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, conv.id));
+    rest.push(stmt(env.DB, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', nid, conv.id, me));
+    rest.push(stmt(env.DB, 'UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?', conv.id, me));
+  });
+  if (rest.length) await batch(env.DB, rest);
+
+  // Copies have no votes or flags yet, so one serialization serves the sender and every recipient.
+  const rows = await all<any>(env.DB, `SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(newIds));
+  const byId = new Map(rows.map((x) => [x.id, x]));
+  const messages = await serializeMessages(env, newIds.map((id) => byId.get(id)), user, await online(c));
+
+  const memberRowsAll = await all<{ conversation_id: number; user_id: number }>(env.DB,
+    `SELECT conversation_id, user_id FROM conversation_members WHERE conversation_id IN (SELECT value FROM json_each(?))`, JSON.stringify(cids));
+  for (const [i, conv] of targets.entries()) {
+    const ids = memberRowsAll.filter((m) => m.conversation_id === conv.id).map((m) => m.user_id);
+    await emitToUsers(env, ids, 'message:new', messages[i]);
+    later(c, queueModeration(env, newIds[i]));
+  }
+  return c.json({ messages }, 201);
+});
+
+// ============================================================ BLOCKS
+
+r.get('/api/blocks', requireAuth, async (c) => {
+  const rows = await all<any>(c.env.DB, `SELECT u.* FROM blocks b JOIN users u ON u.id = b.blocked_id
+    WHERE b.blocker_id = ? ORDER BY b.created_at DESC, u.id`, c.get('user').id);
+  return c.json({ users: rows.map((u) => toPublicUser(u)) });
+});
+
+r.post('/api/blocks/:userId', requireAuth, async (c) => {
+  const env = c.env;
+  const target = parseId(c, 'userId');
+  const me = c.get('user').id;
+  if (target === me) throw new HttpError(400, 'You cannot block yourself');
+  if (!(await first(env.DB, 'SELECT id FROM users WHERE id = ?', target))) throw new HttpError(404, 'User not found');
+  await run(env.DB, 'INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)', me, target, now());
+  return c.body(null, 204);
+});
+
+r.delete('/api/blocks/:userId', requireAuth, async (c) => {
+  const target = parseId(c, 'userId');
+  await run(c.env.DB, 'DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?', c.get('user').id, target);
+  return c.body(null, 204);
+});
+
+// ============================================================ CHAT PREFS (sidebar pin / archive)
+
+const prefsSchema = z.object({
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+}).refine((v) => v.pinned !== undefined || v.archived !== undefined, { message: 'pinned or archived is required' });
+
+r.patch('/api/conversations/:id/prefs', requireAuth, async (c) => {
+  const input = await body(c, prefsSchema);
+  const env = c.env;
+  const convId = parseId(c, 'id');
+  const me = c.get('user').id;
+  await requireMember(c, convId);
+  await run(env.DB, 'UPDATE conversation_members SET pinned = COALESCE(?, pinned), archived = COALESCE(?, archived) WHERE conversation_id = ? AND user_id = ?',
+    input.pinned === undefined ? null : input.pinned ? 1 : 0,
+    input.archived === undefined ? null : input.archived ? 1 : 0,
+    convId, me);
+  const conversation = await serializeConversation(env, convId, me, await online(c));
+  await emitToUsers(env, [me], 'conversation:updated', conversation);
+  return c.json({ conversation });
+});
+
+export default r;

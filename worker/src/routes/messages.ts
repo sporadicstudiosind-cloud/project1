@@ -1,0 +1,254 @@
+// Port of server/src/routes/messages.js. Mounted at /api/conversations/:id/messages.
+// Realtime: message events go to the conversation's current members (emitToConversation reads them from D1).
+// Moderation and fan-out run after the response via later(). Block mode screens before insert (fail-open).
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { AppEnv } from '../env';
+import { all, batch, first, now, run, stmt } from '../db';
+import {
+  assertCanPost, body as readBody, HttpError, isBlockedBetween, later, online, query, requireAuth, requireMember, type Ctx,
+} from '../http';
+import { serializeMessage, serializeMessages } from '../serialize';
+import { emitToConversation } from '../hub';
+import { getSetting } from '../settings';
+import { isModerationActive, queueModeration, classifyNow, flagMessage } from '../moderation';
+import { saveMentions, emitMentions } from '../mentions';
+import { searchMessagesHandler } from './conversations';
+
+const r = new Hono<AppEnv>();
+
+// GET /api/conversations/search/messages also matches this router (its :id is "search"). Answer it with the
+// conversations search handler; any other method on that path is a 404, as the Node router fell through to 404.
+r.use(async (c, next) => {
+  if (c.req.param('id') !== 'search') return next();
+  if (c.req.method !== 'GET' || !/\/messages\/?$/.test(new URL(c.req.url).pathname)) throw new HttpError(404, 'Not found');
+  let res: Response | undefined;
+  await requireAuth(c, async () => { res = await searchMessagesHandler(c); });
+  return res;
+});
+r.use(requireAuth);
+
+function parseId(value: string | undefined) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Invalid id');
+  return n;
+}
+
+const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/** Parses :id and checks membership (404 / 403). */
+async function ctx(c: Ctx) {
+  const convId = parseId(c.req.param('id'));
+  const { conv, member } = await requireMember(c, convId);
+  return { convId, conv, member };
+}
+async function loadMessage(c: Ctx, convId: number, messageId: number) {
+  const row = await first<any>(c.env.DB, 'SELECT * FROM messages WHERE id = ? AND conversation_id = ?', messageId, convId);
+  if (!row) throw new HttpError(404, 'Message not found');
+  return row;
+}
+/** Run work after the response. Errors are logged by later(), never thrown into the request. */
+function after(c: Ctx, fn: () => Promise<unknown>) {
+  later(c, (async () => fn())());
+}
+/** Broadcast a message event; the payload is serialized once with no viewer, after the response. */
+function emitMessage(c: Ctx, convId: number, event: string, messageId: number, presence: Set<number>) {
+  after(c, async () => emitToConversation(c.env, convId, event, await serializeMessage(c.env, messageId, null, presence)));
+}
+async function isHidden(c: Ctx, messageId: number) {
+  return ((await first<{ hidden_at: number | null }>(c.env.DB, 'SELECT hidden_at FROM messages WHERE id = ?', messageId))?.hidden_at ?? null) != null;
+}
+
+// 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
+async function moderationPlan(c: Ctx, text: string) {
+  if (!text || !(await isModerationActive(c.env))) return null;
+  return (await getSetting(c.env, 'moderation_mode')) === 'block' ? 'block' : 'async';
+}
+/** Shape of a moderation verdict (moderation.ts types classifyNow loosely). */
+type Verdict = { violation: boolean; categories: string[]; severity: 'low' | 'medium' | 'high'; reason: string; model?: string };
+
+/** Block mode: classifyNow returns null when the check fails; the message is then delivered with status 'error'. */
+async function screenForBlockMode(c: Ctx, text: string) {
+  const verdict = (await classifyNow(c.env, text)) as Verdict | null;
+  return { verdict, status: verdict ? 'clean' : 'error' };
+}
+/** Flag a violation found by a block-mode check (silent: the author is not told about it). */
+async function flagBlockViolation(c: Ctx, verdict: Verdict, messageId: number, userId: number, convId: number, text: string) {
+  const model = await getSetting(c.env, 'moderation_model');
+  after(c, () => flagMessage(c.env, {
+    messageId, userId, conversationId: convId, body: text, categories: verdict.categories, severity: verdict.severity,
+    reason: verdict.reason, source: 'ai', model, silent: true,
+  }));
+}
+
+// --- schemas ---
+const listQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+const attachmentSchema = z.object({
+  url: z.string().regex(/^\/uploads\/[a-f0-9]{32}(\.[a-z0-9]{1,8})?$/, 'attachment.url must be an uploaded file'),
+  name: z.string().trim().min(1).max(255),
+  type: z.string().max(255),
+});
+const postSchema = z.object({
+  body: z.string().trim().max(4000).default(''),
+  replyToId: z.coerce.number().int().positive().nullable().optional(),
+  attachment: attachmentSchema.nullable().optional(),
+});
+const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
+const reactionSchema = z.object({ emoji: z.string().trim().min(1).max(16) });
+const reportSchema = z.object({ reason: z.string().trim().max(500).optional() });
+
+// --- list (paginated, ascending in response) ---
+r.get('/', async (c) => {
+  const { before, limit } = query(c, listQuery);
+  const { convId } = await ctx(c);
+  const db = c.env.DB;
+  const rows = before
+    ? await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?', convId, before, limit + 1)
+    : await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?', convId, limit + 1);
+  const hasMore = rows.length > limit;
+  const messages = await serializeMessages(c.env, rows.slice(0, limit).reverse(), c.get('user'), await online(c));
+  return c.json({ messages, hasMore });
+});
+
+// --- create ---
+r.post('/', async (c) => {
+  const input = await readBody(c, postSchema);
+  const user = c.get('user');
+  assertCanPost(user);
+  const { convId, conv } = await ctx(c);
+  const db = c.env.DB;
+  const me = user.id;
+  const { body: text, replyToId, attachment } = input;
+  if (!text && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
+  if (conv.type === 'dm') {
+    const other = await first<{ user_id: number }>(db, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1', convId, me);
+    if (other && await isBlockedBetween(c, me, other.user_id)) throw new HttpError(403, 'You cannot message this user');
+  }
+  if (replyToId) {
+    const target = await first<{ conversation_id: number }>(db, 'SELECT conversation_id FROM messages WHERE id = ?', replyToId);
+    if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
+  }
+
+  const mode = await moderationPlan(c, text);
+  let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
+  let status: string | null = mode ? 'pending' : null;
+  if (mode === 'block') {
+    screen = await screenForBlockMode(c, text);
+    status = screen.status;
+  }
+
+  const t = now();
+  const mid = (await run(db, insertMsgSql, convId, me, text, replyToId ?? null,
+    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status)).lastInsertRowid;
+  await batch(db, [
+    stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
+    stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
+    // A new message un-archives the chat for everyone else.
+    stmt(db, 'UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?', convId, me),
+  ]);
+
+  if (screen?.verdict?.violation) await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
+
+  const hidden = await isHidden(c, mid);
+  const presence = await online(c);
+  const ids = await saveMentions(c.env, mid, convId, text);
+  emitMessage(c, convId, 'message:new', mid, presence);
+  if (!hidden && ids.length) after(c, () => emitMentions(c.env, mid, convId, { id: me, display_name: user.display_name }, ids));
+  if (mode === 'async') after(c, () => queueModeration(c.env, mid));
+
+  return c.json({ message: await serializeMessage(c.env, mid, user, presence) }, 201);
+});
+
+// --- edit (author only) ---
+r.patch('/:messageId', async (c) => {
+  const input = await readBody(c, editSchema);
+  const user = c.get('user');
+  assertCanPost(user);
+  const { convId } = await ctx(c);
+  const mid = parseId(c.req.param('messageId'));
+  const row = await loadMessage(c, convId, mid);
+  if (row.user_id !== user.id) throw new HttpError(403, 'Only the author can edit this message');
+  if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
+  const text = input.body;
+
+  const mode = await moderationPlan(c, text);
+  let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
+  let status: string | null = mode ? 'pending' : null;
+  if (mode === 'block') {
+    screen = await screenForBlockMode(c, text);
+    status = screen.status;
+  }
+
+  await run(c.env.DB, 'UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?',
+    text, now(), status, mid);
+  if (screen?.verdict?.violation) await flagBlockViolation(c, screen.verdict, mid, user.id, convId, text);
+
+  const presence = await online(c);
+  await saveMentions(c.env, mid, convId, text);
+  emitMessage(c, convId, 'message:updated', mid, presence);
+  if (mode === 'async') after(c, () => queueModeration(c.env, mid));
+
+  return c.json({ message: await serializeMessage(c.env, mid, user, presence) });
+});
+
+// --- delete (soft; author, or owner/admin of a group) ---
+r.delete('/:messageId', async (c) => {
+  const { convId, conv, member } = await ctx(c);
+  const user = c.get('user');
+  const mid = parseId(c.req.param('messageId'));
+  const row = await loadMessage(c, convId, mid);
+  const isAuthor = row.user_id === user.id;
+  const isGroupMod = conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  if (!isAuthor && !isGroupMod) throw new HttpError(403, 'Not allowed to delete this message');
+  if (row.deleted_at == null) {
+    await batch(c.env.DB, [
+      stmt(c.env.DB, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`, now(), mid),
+      stmt(c.env.DB, 'DELETE FROM reactions WHERE message_id = ?', mid),
+    ]);
+    emitMessage(c, convId, 'message:updated', mid, await online(c));
+  }
+  return c.body(null, 204);
+});
+
+// --- reactions (toggle) ---
+r.post('/:messageId/reactions', async (c) => {
+  const input = await readBody(c, reactionSchema);
+  const user = c.get('user');
+  assertCanPost(user);
+  const { convId } = await ctx(c);
+  const mid = parseId(c.req.param('messageId'));
+  const row = await loadMessage(c, convId, mid);
+  if (row.deleted_at != null) throw new HttpError(400, 'Cannot react to a deleted message');
+  const { emoji } = input;
+  const exists = await first(c.env.DB, 'SELECT 1 AS hit FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', mid, user.id, emoji);
+  if (exists) await run(c.env.DB, 'DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', mid, user.id, emoji);
+  else await run(c.env.DB, 'INSERT INTO reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)', mid, user.id, emoji, now());
+  const presence = await online(c);
+  emitMessage(c, convId, 'message:updated', mid, presence);
+  return c.json({ message: await serializeMessage(c.env, mid, user, presence) });
+});
+
+// --- report (member; not own message). Records a flag for admins; does not hide or strike. ---
+r.post('/:messageId/report', async (c) => {
+  const input = await readBody(c, reportSchema);
+  const { convId } = await ctx(c);
+  const mid = parseId(c.req.param('messageId'));
+  const row = await loadMessage(c, convId, mid);
+  const me = c.get('user').id;
+  if (row.user_id === me) throw new HttpError(400, 'You cannot report your own message');
+  if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
+  const dup = await first(c.env.DB, "SELECT 1 FROM moderation_flags WHERE message_id = ? AND reporter_id = ? AND source = 'report'", mid, me);
+  if (dup) return c.json({ ok: true });
+  // flagMessage inserts the open 'report' flag and emits 'moderation:flag' to admins itself.
+  after(c, () => flagMessage(c.env, {
+    messageId: mid, userId: row.user_id, conversationId: convId, body: row.body, categories: ['reported'],
+    severity: 'medium', reason: input.reason ?? '', source: 'report', reporterId: me,
+  }));
+  return c.json({ ok: true }, 201);
+});
+
+export default r;
