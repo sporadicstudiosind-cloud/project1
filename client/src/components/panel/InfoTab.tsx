@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useState } from 'react'
+import { actions } from '../../actions'
+import { api } from '../../api'
+import { convAvatar, otherMember, presenceLabel, presenceState } from '../../conv'
+import { useAppState, useUserSearch } from '../../hooks'
+import type { Conversation, Member, MutualConversation, NotifyLevel, UserProfile } from '../../types'
+import { confirmDialog, Menu } from '../../ui'
+import { Avatar, PresenceDot } from '../Avatar'
+import { UserResults } from '../UserResults'
+import { IconButton } from '../Icon'
+import { FIcon } from '../featureIcons'
+import { dispatchProfile } from './panelEvents'
+import {
+  changeNotifyLevel,
+  changeSlowMode,
+  leaveGroup,
+  notifyLevelOf,
+  runGroupChange,
+  setArchivedChat,
+  setBlockedUser,
+  setMutedChat,
+  setPinnedChat,
+  slowModeOf,
+} from './panelActions'
+import { closePanel } from './panelState'
+
+const SLOW_OPTIONS = [0, 10, 30, 60, 300]
+
+function slowLabel(seconds: number): string {
+  if (seconds === 0) return 'Off'
+  if (seconds < 60) return `${seconds} seconds`
+  if (seconds % 60 === 0) return `${seconds / 60} ${seconds / 60 === 1 ? 'minute' : 'minutes'}`
+  return `${seconds} seconds`
+}
+
+function canManageOf(conv: Conversation): boolean {
+  return conv.myRole === 'owner' || conv.myRole === 'admin'
+}
+
+/** Info tab body: a DM shows the other person's profile; a group shows details and members. */
+export function InfoTab({ conv, meId }: { conv: Conversation; meId: number }) {
+  if (conv.type === 'dm') return <DmInfo conv={conv} meId={meId} />
+  return <GroupInfo conv={conv} meId={meId} />
+}
+
+// ---------- shared: notification, slow mode, pin/archive/mute ----------
+
+function ChatSettings({ conv }: { conv: Conversation }) {
+  const level = notifyLevelOf(conv)
+  const slow = slowModeOf(conv)
+  const canManage = canManageOf(conv)
+  const slowOptions = SLOW_OPTIONS.includes(slow) ? SLOW_OPTIONS : [...SLOW_OPTIONS, slow].sort((a, b) => a - b)
+
+  return (
+    <section className="sp-section" aria-label="Chat settings">
+      <div className="sp-section-title">Chat settings</div>
+      <label className="sp-field">
+        <span className="label">Notifications</span>
+        <select
+          className="input"
+          data-testid="notify-level"
+          value={level}
+          onChange={(e) => void changeNotifyLevel(conv, e.target.value as NotifyLevel)}
+        >
+          <option value="all">All messages</option>
+          <option value="mentions">Mentions only</option>
+          <option value="none">Nothing</option>
+        </select>
+      </label>
+
+      {conv.type === 'group' &&
+        (canManage ? (
+          <label className="sp-field">
+            <span className="label">Slow mode</span>
+            <select
+              className="input"
+              data-testid="slow-mode-select"
+              value={slow}
+              onChange={(e) => void changeSlowMode(conv, Number(e.target.value))}
+            >
+              {slowOptions.map((s) => (
+                <option key={s} value={s}>
+                  {s === 0 ? 'Off' : slowLabel(s)}
+                </option>
+              ))}
+            </select>
+            <span className="muted-text sp-hint">Members can post one message per interval. Owners and admins are not limited.</span>
+          </label>
+        ) : (
+          slow > 0 && <div className="muted-text">Slow mode: one message every {slowLabel(slow)}.</div>
+        ))}
+
+      <div className="sp-toggles">
+        <button
+          type="button"
+          className="btn ghost small"
+          aria-pressed={conv.pinned}
+          data-testid="panel-pin"
+          onClick={() => void setPinnedChat(conv, !conv.pinned)}
+        >
+          {conv.pinned ? 'Unpin chat' : 'Pin chat'}
+        </button>
+        <button
+          type="button"
+          className="btn ghost small"
+          aria-pressed={conv.archived}
+          data-testid="panel-archive"
+          onClick={() => void setArchivedChat(conv, !conv.archived)}
+        >
+          {conv.archived ? 'Unarchive' : 'Archive'}
+        </button>
+        <button
+          type="button"
+          className="btn ghost small"
+          aria-pressed={conv.muted}
+          data-testid="panel-mute"
+          onClick={() => void setMutedChat(conv, !conv.muted)}
+        >
+          {conv.muted ? 'Unmute' : 'Mute'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+// ---------- DM ----------
+
+function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
+  const state = useAppState()
+  const other = otherMember(conv, meId)
+  const [profile, setProfile] = useState<{ user: UserProfile; mutualConversations: MutualConversation[] } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const otherId = other?.id
+  useEffect(() => {
+    if (otherId === undefined) return
+    let cancelled = false
+    setProfile(null)
+    api
+      .userProfile(otherId)
+      .then((res) => {
+        if (!cancelled) setProfile(res)
+      })
+      .catch(() => {
+        // The header still shows what the member list knows.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [otherId])
+
+  if (!other) return <div className="muted-text">This conversation has no other member.</div>
+
+  const blocked = state.blockedIds.includes(other.id)
+  const custom = other.customStatus ?? null
+  const groups = (profile?.mutualConversations ?? []).filter((c) => c.type === 'group')
+
+  const toggleBlock = async () => {
+    if (!blocked) {
+      const ok = await confirmDialog({
+        title: `Block ${other.displayName}?`,
+        body: 'They will not be able to message you.',
+        confirmLabel: 'Block',
+        danger: true,
+      })
+      if (!ok) return
+    }
+    setBusy(true)
+    await setBlockedUser(other.id, !blocked)
+    setBusy(false)
+  }
+
+  return (
+    <div className="info-tab">
+      <section className="sp-hero">
+        <div className="avatar-wrap sp-hero-avatar">
+          <Avatar name={other.displayName} color={other.avatarColor} url={other.avatarUrl} size={84} />
+          <PresenceDot user={other} />
+        </div>
+        <div className="sp-hero-name" data-testid="panel-profile-name">{other.displayName}</div>
+        <div className="muted-text">@{other.username}</div>
+        <div className="sp-presence">{presenceLabel(other)}</div>
+        {custom && (
+          <div className="sp-custom" data-testid="panel-custom-status">
+            {custom.emoji && <span aria-hidden="true">{custom.emoji} </span>}
+            {custom.text}
+          </div>
+        )}
+        {other.bio && <p className="sp-bio">{other.bio}</p>}
+        {profile && (
+          <div className="muted-text">
+            Joined {new Date(profile.user.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+          </div>
+        )}
+      </section>
+
+      <section className="sp-section" aria-label="In common">
+        <div className="sp-section-title">{profile ? `${groups.length} group${groups.length === 1 ? '' : 's'} in common` : 'In common'}</div>
+        {profile && groups.length === 0 && <div className="muted-text">No groups in common.</div>}
+        {groups.map((g) => (
+          <button key={g.id} type="button" className="pc-group" onClick={() => void actions.openConversation(g.id)}>
+            {g.name ?? 'Group'}
+          </button>
+        ))}
+      </section>
+
+      <section className="sp-section" aria-label="Privacy">
+        <button
+          type="button"
+          className={blocked ? 'btn ghost small' : 'btn danger small'}
+          data-testid="panel-block"
+          disabled={busy}
+          onClick={() => void toggleBlock()}
+        >
+          {blocked ? 'Unblock user' : 'Block user'}
+        </button>
+      </section>
+
+      <ChatSettings conv={conv} />
+    </div>
+  )
+}
+
+// ---------- group ----------
+
+function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
+  const canManage = canManageOf(conv)
+  const avatar = convAvatar(conv, meId)
+  const [leaving, setLeaving] = useState(false)
+
+  const leave = async () => {
+    const ok = await confirmDialog({
+      title: 'Leave this group?',
+      body: 'You will stop receiving its messages. An admin can add you back.',
+      confirmLabel: 'Leave',
+      danger: true,
+    })
+    if (!ok) return
+    setLeaving(true)
+    await leaveGroup(conv.id, meId, () => closePanel())
+    setLeaving(false)
+  }
+
+  return (
+    <div className="info-tab">
+      <section className="sp-hero">
+        <Avatar name={avatar.name} color={avatar.color} url={avatar.url} size={72} />
+        <div className="sp-hero-name" data-testid="panel-group-name">{conv.name ?? 'Group'}</div>
+        <div className="muted-text">{conv.members.length} members</div>
+        {conv.topic && <p className="sp-bio">{conv.topic}</p>}
+      </section>
+
+      <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={canManage} />
+
+      <MembersList conv={conv} meId={meId} canManage={canManage} />
+
+      <ChatSettings conv={conv} />
+
+      <section className="sp-section">
+        <button type="button" className="btn danger small" data-testid="group-leave" disabled={leaving} onClick={() => void leave()}>
+          Leave group
+        </button>
+      </section>
+    </div>
+  )
+}
+
+/** Name and topic. Editable by owners and admins; read-only otherwise. */
+export function GroupDetails({ conv, canManage }: { conv: Conversation; canManage: boolean }) {
+  const [name, setName] = useState(conv.name ?? '')
+  const [topic, setTopic] = useState(conv.topic ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  if (!canManage) {
+    return (
+      <section className="sp-section" aria-label="Details">
+        <div className="sp-section-title">Details</div>
+        <div className="stack-tight">
+          <div className="label">Name</div>
+          <div>{conv.name}</div>
+          {conv.topic && <div className="muted-text">{conv.topic}</div>}
+        </div>
+      </section>
+    )
+  }
+
+  const saveName = async () => {
+    const value = name.trim()
+    if (!value || value === conv.name) return
+    setBusy(true)
+    setError(null)
+    const ok = await runGroupChange(conv.id, () => api.updateConversation(conv.id, { name: value }))
+    setBusy(false)
+    if (!ok) setError('Could not rename the group.')
+  }
+
+  const saveTopic = async () => {
+    if (topic.trim() === (conv.topic ?? '')) return
+    setBusy(true)
+    setError(null)
+    const ok = await runGroupChange(conv.id, () => api.updateConversation(conv.id, { topic: topic.trim() }))
+    setBusy(false)
+    if (!ok) setError('Could not update the topic.')
+  }
+
+  return (
+    <section className="sp-section" aria-label="Details">
+      <div className="sp-section-title">Details</div>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      <div className="field">
+        <span className="label">Name</span>
+        <div className="inline-form">
+          <input
+            className="input"
+            data-testid="group-settings-name"
+            value={name}
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button
+            className="btn"
+            type="button"
+            data-testid="group-settings-save-name"
+            disabled={busy || !name.trim() || name.trim() === conv.name}
+            onClick={() => void saveName()}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+      <div className="field">
+        <span className="label">Topic</span>
+        <div className="inline-form">
+          <textarea
+            className="input"
+            data-testid="group-settings-topic"
+            rows={2}
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+          />
+          <button
+            className="btn"
+            type="button"
+            data-testid="group-settings-save-topic"
+            disabled={busy || topic.trim() === (conv.topic ?? '')}
+            onClick={() => void saveTopic()}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function presenceRank(m: Member): number {
+  const s = presenceState(m)
+  return s === 'online' ? 0 : s === 'away' || s === 'dnd' ? 1 : 2
+}
+
+function roleRank(m: Member): number {
+  return m.role === 'owner' ? 0 : m.role === 'admin' ? 1 : 2
+}
+
+/** Members with roles and presence, a filter, add-people (owners and admins), and a per-row menu. */
+export function MembersList({ conv, meId, canManage }: { conv: Conversation; meId: number; canManage: boolean }) {
+  const [query, setQuery] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; member: Member } | null>(null)
+  const search = useUserSearch()
+  const memberIds = useMemo(() => conv.members.map((m) => m.id), [conv.members])
+
+  const members = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return [...conv.members]
+      .filter((m) => !q || m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q))
+      .sort((a, b) => roleRank(a) - roleRank(b) || presenceRank(a) - presenceRank(b) || a.displayName.localeCompare(b.displayName))
+  }, [conv.members, query])
+
+  const addMember = async (userId: number) => {
+    const ok = await runGroupChange(conv.id, () => api.addMembers(conv.id, [userId]))
+    if (ok) search.setQuery('')
+  }
+
+  const removeMember = async (m: Member) => {
+    const ok = await confirmDialog({
+      title: `Remove ${m.displayName}?`,
+      body: 'They will lose access to this group until someone adds them back.',
+      confirmLabel: 'Remove',
+      danger: true,
+    })
+    if (!ok) return
+    await runGroupChange(conv.id, () => api.removeMember(conv.id, m.id))
+  }
+
+  const menuItems = (m: Member, anchor: HTMLElement) => {
+    const list: { label: string; danger?: boolean; onSelect: () => void }[] = [
+      {
+        label: 'View profile',
+        onSelect: () => {
+          const r = anchor.getBoundingClientRect()
+          dispatchProfile({ userId: m.id, x: r.left, y: r.bottom + 6 })
+        },
+      },
+    ]
+    if (canManage && m.id !== meId && m.role !== 'owner') {
+      list.push({ label: 'Remove from group', danger: true, onSelect: () => void removeMember(m) })
+    }
+    return list
+  }
+
+  return (
+    <section className="sp-section" aria-label="Members">
+      <div className="sp-section-head">
+        <div className="sp-section-title">Members · {conv.members.length}</div>
+        {canManage && (
+          <button
+            type="button"
+            className="btn ghost small"
+            data-testid="panel-add-members"
+            aria-expanded={adding}
+            onClick={() => setAdding((v) => !v)}
+          >
+            {adding ? 'Done' : 'Add members'}
+          </button>
+        )}
+      </div>
+
+      {adding && canManage && (
+        <div className="sp-add" data-testid="panel-add-section">
+          <input
+            className="input"
+            data-testid="user-search-input"
+            placeholder="Search people to add"
+            aria-label="Search people to add"
+            value={search.query}
+            onChange={(e) => search.setQuery(e.target.value)}
+          />
+          <UserResults
+            query={search.query}
+            results={search.results}
+            loading={search.loading}
+            excludeIds={memberIds}
+            onPick={(u) => void addMember(u.id)}
+          />
+        </div>
+      )}
+
+      <input
+        className="input sp-filter"
+        data-testid="panel-member-search"
+        placeholder="Filter members"
+        aria-label="Filter members"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+
+      <ul className="member-list" data-testid="panel-member-list">
+        {members.map((m) => (
+          <li key={m.id} className="member-row" data-testid="panel-member" data-user-id={m.id}>
+            <div className="avatar-wrap">
+              <Avatar name={m.displayName} color={m.avatarColor} url={m.avatarUrl} size={34} />
+              <PresenceDot user={m} />
+            </div>
+            <div className="result-text">
+              <div className="result-name">
+                {m.displayName}
+                {m.id === meId && <span className="muted-text"> (you)</span>}
+                {m.userRole === 'admin' && <span className="admin-tag">Admin</span>}
+              </div>
+              <div className="muted-text">@{m.username}</div>
+            </div>
+            {m.role !== 'member' && <span className="badge-role">{m.role}</span>}
+            <IconButton
+              label={`Options for ${m.displayName}`}
+              testid="panel-member-menu"
+              aria-haspopup="menu"
+              onClick={(e) => setMenu({ anchor: e.currentTarget, member: m })}
+            >
+              <FIcon name="more" size={16} />
+            </IconButton>
+          </li>
+        ))}
+        {members.length === 0 && <li className="muted-text">No members match "{query.trim()}".</li>}
+      </ul>
+
+      {menu && <Menu anchor={menu.anchor} items={menuItems(menu.member, menu.anchor)} onClose={() => setMenu(null)} />}
+    </section>
+  )
+}

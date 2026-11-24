@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import './App.css'
 import { actions } from './actions'
+import { UiHosts } from './ui'
 import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
-import type { Conversation, Dialog } from './types'
+import type { Conversation, Dialog, Me } from './types'
 import { AuthPage } from './components/AuthPage'
 import { AdminConsole } from './components/admin/AdminConsole'
 import { AnnouncementBanner } from './components/moderation/AnnouncementBanner'
@@ -12,16 +13,62 @@ import { GroupSettings } from './components/GroupSettings'
 import { NewDmDialog } from './components/NewDmDialog'
 import { NewGroupDialog } from './components/NewGroupDialog'
 import { SearchModal } from './components/SearchModal'
-import { SettingsModal } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
+import { SettingsLauncher, openSettings } from './components/settings/SettingsLauncher'
+// ---- v3:SHELL ----
+import { MaintenanceScreen } from './components/shell/MaintenanceScreen'
+import { QuickSwitcher } from './components/shell/QuickSwitcher'
+import { ShortcutsHelp } from './components/shell/ShortcutsHelp'
+import { WelcomePanel } from './components/shell/WelcomePanel'
+import { clearMaintenance, useApiMaintenance } from './components/shell/maintenance'
+import { formatDocumentTitle, refreshServerMeta, totalUnread, useServerMeta } from './components/shell/meta'
+import { useGlobalShortcuts } from './components/shell/useGlobalShortcuts'
+import { useRouting } from './components/shell/useRouting'
+import './components/shell/shell.css'
+// ---- end v3:SHELL ----
+
+// Live settings (branding, maintenance) are re-read this often while signed in and visible.
+const META_REFRESH_MS = 120_000
+const SEARCH_EVENT = 'sillychat:open-search'
 
 export default function App() {
   const state = useAppState()
+  const meta = useServerMeta()
+  const apiMaintenance = useApiMaintenance()
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const authed = state.me !== null
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [stillDown, setStillDown] = useState(false)
+
+  const me = state.me
+  const authed = me !== null
+  // Admins keep working through maintenance; everyone else sees the maintenance screen.
+  const blocked = authed && me.role !== 'admin' && (meta.maintenance.on || apiMaintenance !== null)
+
+  useRouting(me?.id ?? null)
+
+  const modalOpen = dialog !== null || switcherOpen || helpOpen
+  useGlobalShortcuts({
+    enabled: authed && !blocked,
+    modalOpen,
+    onSwitcher: () => setSwitcherOpen((open) => !open),
+    onHelp: () => setHelpOpen(true),
+    onSearch: () => setDialog({ kind: 'search' }),
+  })
+
+  // Dialogs that the sidebar and others request. Settings is owned by SettingsLauncher.
+  const openDialog = useCallback((next: Dialog) => {
+    if (next.kind === 'settings') openSettings()
+    else setDialog(next)
+  }, [])
 
   useEffect(() => {
     void actions.bootstrap()
+  }, [])
+
+  useEffect(() => {
+    void refreshServerMeta()
   }, [])
 
   useEffect(() => {
@@ -29,57 +76,150 @@ export default function App() {
     return startRealtime()
   }, [authed])
 
+  useEffect(() => {
+    if (!authed) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshServerMeta()
+    }, META_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [authed])
+
+  // Any part of the app can ask for global search by dispatching this event.
+  useEffect(() => {
+    const onSearch = () => setDialog({ kind: 'search' })
+    window.addEventListener(SEARCH_EVENT, onSearch)
+    return () => window.removeEventListener(SEARCH_EVENT, onSearch)
+  }, [])
+
+  const unread = useMemo(() => totalUnread(state.conversations), [state.conversations])
+  useEffect(() => {
+    document.title = formatDocumentTitle(meta.appName, unread)
+  }, [meta.appName, unread])
+
+  const retryMaintenance = async () => {
+    setRetrying(true)
+    setStillDown(false)
+    const next = await refreshServerMeta()
+    if (next && !next.maintenance.on) {
+      clearMaintenance()
+      await actions.refreshConversations().catch(() => {})
+    } else {
+      setStillDown(true)
+    }
+    setRetrying(false)
+  }
+
+  let screen: ReactNode
   if (state.status === 'loading') {
-    return (
+    screen = (
       <div className="splash">
         <div className="spinner" />
       </div>
     )
+  } else if (!me) {
+    screen = <AuthPage />
+  } else if (blocked) {
+    screen = (
+      <MaintenanceScreen
+        message={apiMaintenance?.message || meta.maintenance.message}
+        retrying={retrying}
+        stillDown={stillDown}
+        onRetry={() => void retryMaintenance()}
+        onLogout={() => void actions.logout()}
+      />
+    )
+  } else {
+    screen = (
+      <SignedIn
+        me={me}
+        dialog={dialog}
+        openDialog={openDialog}
+        onClose={() => setDialog(null)}
+        switcherOpen={switcherOpen}
+        setSwitcherOpen={setSwitcherOpen}
+        helpOpen={helpOpen}
+        setHelpOpen={setHelpOpen}
+        active={state.activeId !== null ? state.conversations[state.activeId] : undefined}
+        appName={meta.appName}
+        welcomeMessage={meta.welcomeMessage}
+      />
+    )
   }
-
-  const me = state.me
-  if (!me) return <AuthPage />
-
-  const active: Conversation | undefined =
-    state.activeId !== null ? state.conversations[state.activeId] : undefined
-  const close = () => setDialog(null)
 
   return (
     <>
+      {screen}
+      <SettingsLauncher />
+      <UiHosts />
+    </>
+  )
+}
+
+interface SignedInProps {
+  me: Me
+  dialog: Dialog | null
+  openDialog: (dialog: Dialog) => void
+  onClose: () => void
+  switcherOpen: boolean
+  setSwitcherOpen: (open: boolean) => void
+  helpOpen: boolean
+  setHelpOpen: (open: boolean) => void
+  active: Conversation | undefined
+  appName: string
+  welcomeMessage: string
+}
+
+function SignedIn({
+  me,
+  dialog,
+  openDialog,
+  onClose,
+  switcherOpen,
+  setSwitcherOpen,
+  helpOpen,
+  setHelpOpen,
+  active,
+  appName,
+  welcomeMessage,
+}: SignedInProps) {
+  return (
+    <>
       <div className="app-root">
-      <AnnouncementBanner />
-      <div className={`app${active ? ' has-active' : ''}`}>
-        <Sidebar me={me} onDialog={setDialog} />
-        <main className="main">
-          {active ? (
-            <ChatView
-              key={active.id}
-              conversation={active}
-              me={me}
-              onBack={() => void actions.openConversation(null)}
-              onGroupSettings={(conversationId) => setDialog({ kind: 'group', conversationId })}
-            />
-          ) : (
-            <div className="empty-main">
-              <div className="empty-card">
-                <div className="brand-mark brand-lg">S</div>
-                <h2>Welcome to SillyChat</h2>
-                <p className="muted-text">Pick a conversation from the sidebar, or start a new one.</p>
-              </div>
-            </div>
-          )}
-        </main>
-      </div>
+        <AnnouncementBanner />
+        <div className={`app${active ? ' has-active' : ''}`}>
+          <Sidebar me={me} onDialog={openDialog} />
+          <main className="main">
+            {active ? (
+              <ChatView
+                key={active.id}
+                conversation={active}
+                me={me}
+                onBack={() => void actions.openConversation(null)}
+                onGroupSettings={(conversationId) => openDialog({ kind: 'group', conversationId })}
+              />
+            ) : (
+              <WelcomePanel
+                appName={appName}
+                welcomeMessage={welcomeMessage}
+                onNewDm={() => openDialog({ kind: 'newDm' })}
+                onNewGroup={() => openDialog({ kind: 'newGroup' })}
+                onSwitcher={() => setSwitcherOpen(true)}
+                onShortcuts={() => setHelpOpen(true)}
+              />
+            )}
+          </main>
+        </div>
       </div>
 
-      {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
-      {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={close} />}
-      {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}
-      {dialog?.kind === 'settings' && <SettingsModal me={me} onClose={close} />}
-      {dialog?.kind === 'search' && <SearchModal me={me} onClose={close} />}
+      {dialog?.kind === 'newDm' && <NewDmDialog onClose={onClose} />}
+      {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={onClose} />}
+      {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={onClose} />}
+      {dialog?.kind === 'search' && <SearchModal me={me} onClose={onClose} />}
       {dialog?.kind === 'group' && (
-        <GroupSettings conversationId={dialog.conversationId} me={me} onClose={close} />
+        <GroupSettings conversationId={dialog.conversationId} me={me} onClose={onClose} />
       )}
+      {switcherOpen && <QuickSwitcher me={me} onClose={() => setSwitcherOpen(false)} />}
+      {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
     </>
   )
 }

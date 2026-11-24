@@ -8,13 +8,20 @@ import { all, first, inList } from './db';
 export type Viewer = Pick<UserRow, 'id' | 'role'> & Partial<Pick<UserRow, 'read_receipts'>>;
 export const isAdmin = (v?: Viewer | null) => v?.role === 'admin';
 
+/** Custom status (v3). Expired statuses read as null; a status with neither text nor emoji is null. */
+export function customStatusOf(u: any) {
+  if (!u || (!u.status_text && !u.status_emoji)) return null;
+  if (u.status_expires_at != null && u.status_expires_at <= Date.now()) return null;
+  return { text: u.status_text ?? '', emoji: u.status_emoji ?? '', expiresAt: u.status_expires_at ?? null };
+}
+
 export function toPublicUser(u: any, online: Set<number> = new Set()) {
   if (!u) return null;
   return {
     id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && online.has(u.id),
-    role: u.role ?? 'user',
+    role: u.role ?? 'user', customStatus: customStatusOf(u),
   };
 }
 export const toMe = (u: UserRow, online: Set<number> = new Set()) => ({
@@ -37,7 +44,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const replyIds = [...new Set(rows.map((m) => m.reply_to_id).filter(Boolean))];
   const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
-  const [users, reactions, mentions, polls, options, votes, flags] = await Promise.all([
+  const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts] = await Promise.all([
     userIds.length ? all<any>(db, `SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
     all<any>(db, `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`, JSON.stringify(ids)),
     all<any>(db, `SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
@@ -45,7 +52,11 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     all<any>(db, `SELECT * FROM poll_options WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY position`, JSON.stringify(ids)),
     all<any>(db, `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
     isAdmin(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
+    viewer ? all<any>(db, `SELECT message_id FROM stars WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
+    all<any>(db, `SELECT reply_to_id AS id, COUNT(*) AS n FROM messages WHERE reply_to_id IN (SELECT value FROM json_each(?)) GROUP BY reply_to_id`, JSON.stringify(ids)),
   ]);
+  const starred = new Set(starRows.map((x) => x.message_id));
+  const replyCountMap = new Map(replyCounts.map((x) => [x.id, x.n]));
   const userMap = new Map(users.map((u) => [u.id, u]));
   const replyMap = new Map(replies.map((r) => [r.id, r]));
   const rxBy = group(reactions, (r) => r.message_id);
@@ -90,6 +101,9 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
       poll,
       pinned: m.pinned_at != null ? { at: m.pinned_at, by: m.pinned_by } : null,
       forwarded: m.forwarded_from_id != null,
+      clientId: m.client_id ?? null,
+      starred: starred.has(m.id),
+      replyCount: replyCountMap.get(m.id) ?? 0,
     };
   });
 }
@@ -110,7 +124,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
   const [convs, members, lasts, unread, pinnedRows, viewerRow] = await Promise.all([
     all<any>(db, `SELECT * FROM conversations WHERE id IN ${L}`, J),
     all<any>(db, `SELECT u.*, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
-        cm.muted, cm.pinned AS conv_pinned, cm.archived
+        cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived
       FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L} ORDER BY cm.joined_at`, J),
     all<any>(db, `SELECT m.* FROM messages m JOIN (SELECT conversation_id, MAX(id) AS id FROM messages WHERE conversation_id IN ${L} GROUP BY conversation_id) x ON x.id = m.id`, J),
     all<any>(db, `SELECT m.conversation_id, COUNT(*) AS n FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
@@ -142,7 +156,8 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
       })),
       lastMessage: lastBy.has(id) ? msgMap.get(lastBy.get(id)!) ?? null : null,
       unreadCount: me ? unreadBy.get(id) ?? 0 : 0,
-      muted: !!me?.muted, myRole: me?.member_role ?? null,
+      notify: me?.notify ?? 'all', muted: (me?.notify ?? 'all') === 'none', slowModeSeconds: c.slow_mode_seconds ?? 0,
+      myRole: me?.member_role ?? null,
       pinned: !!me?.conv_pinned, archived: !!me?.archived,
       pinnedMessages: (pinnedBy.get(id) ?? []).slice(0, 3).map((pm) => msgMap.get(pm.id)).filter(Boolean),
     };
@@ -158,7 +173,7 @@ export async function perMemberConversations(env: Env, convId: number, memberIds
   if (!memberIds.length) return out;
   const base = await serializeConversation(env, convId, memberIds[0], online);
   if (!base) return out;
-  const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.pinned, cm.archived, u.read_receipts, u.role AS user_role,
+  const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.notify, cm.pinned, cm.archived, u.read_receipts, u.role AS user_role,
       (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
          AND m.user_id != cm.user_id AND m.deleted_at IS NULL) AS unread
     FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
@@ -169,7 +184,7 @@ export async function perMemberConversations(env: Env, convId: number, memberIds
     const showReads = p.read_receipts !== 0;
     out[p.user_id] = {
       ...base,
-      unreadCount: p.unread, muted: !!p.muted, pinned: !!p.pinned, archived: !!p.archived, myRole: p.role,
+      unreadCount: p.unread, notify: p.notify ?? 'all', muted: (p.notify ?? 'all') === 'none', pinned: !!p.pinned, archived: !!p.archived, myRole: p.role,
       members: base.members.map((m: any) => {
         const raw = readsRaw.get(m.id);
         const visible = m.id === p.user_id || (showReads && raw?.rr !== 0);
@@ -198,6 +213,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     ? await all<{ option_id: number; user_id: number }>(env.DB,
       'SELECT v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id = ?', row.id)
     : [];
+  const starrers = new Set((await all<{ user_id: number }>(env.DB, 'SELECT user_id FROM stars WHERE message_id = ?', row.id)).map((x) => x.user_id));
   const out: Record<number, any> = {};
   for (const v of viewers) {
     const admin = isAdmin(v);
@@ -205,6 +221,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     const { flagId, ...modPublic } = full.moderation as any;
     out[v.id] = {
       ...full,
+      starred: starrers.has(v.id),
       body: blank ? '' : full.body,
       attachment: blank ? null : full.attachment,
       moderation: admin ? full.moderation : modPublic,

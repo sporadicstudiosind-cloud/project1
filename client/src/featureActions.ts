@@ -1,7 +1,8 @@
 import { api } from './api'
 import { featureApi, type PollInput } from './featureApi'
-import { convTitle } from './conv'
-import { notifyText } from './notify'
+// ---- v3:NOTIF ----
+import { notifyMention } from './notify'
+// ---- end v3:NOTIF ----
 import { store } from './store'
 import type { Conversation, Message } from './types'
 
@@ -88,8 +89,8 @@ export interface MentionPayload {
 }
 
 /**
- * Socket 'mention'. Marks the conversation row with an "@" badge until opened. Notifies
- * only when the conversation is muted (message:new already notifies for unmuted ones).
+ * Socket 'mention'. Marks the conversation row with an "@" badge until opened. The desktop
+ * notification and chime follow the conversation's notify level (see notifications/rules.ts).
  */
 export function handleMention(p: MentionPayload, onOpen: () => void): void {
   const s = store.getState()
@@ -98,9 +99,8 @@ export function handleMention(p: MentionPayload, onOpen: () => void): void {
   const conv = s.conversations[p.conversationId]
   const viewing = s.activeId === p.conversationId && s.focused
   if (!viewing) store.dispatch({ type: 'mention', conversationId: p.conversationId })
-  if (!conv || !conv.muted || !document.hidden) return
+  // ---- v3:NOTIF ----
   const loaded = s.messages[p.conversationId]?.items.find((m) => m.id === p.messageId)
-  const where = conv.type === 'group' ? ` in ${convTitle(conv, me.id)}` : ''
-  const body = loaded?.body || 'Open the conversation to read it.'
-  notifyText(`${p.from.displayName} mentioned you${where}`, body, `sillychat-mention-${p.conversationId}`, onOpen)
+  notifyMention(p, { me, conversation: conv, activeConversationId: s.activeId, message: loaded ?? null }, onOpen)
+  // ---- end v3:NOTIF ----
 }

@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireAdmin, validate, HttpError } from '../middleware.js';
 import { hashPassword } from '../security.js';
-import { recomputeStrikes, serializeFlag } from '../moderation.js';
+import { recomputeStrikes, serializeFlag, blocklistEntries } from '../moderation.js';
+import { matchBlocklist, blocklistEntryError } from '../blocklist.js';
 import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeMessageRow } from '../serialize.js';
 import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js';
 import { emitToUser, emitToConversation, isOnline } from '../socket.js';
@@ -19,6 +21,11 @@ const mod = () => import('../moderation.js');
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map();
 const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key']);
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Upper bound on CSV exports (users, audit) so one request cannot read the whole database into memory.
+const EXPORT_CAP = 100000;
+const BLOCKLIST_MAX = 200;
+const INVITE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 // ---------- helpers ----------
 
@@ -31,7 +38,9 @@ function parseId(value) {
 }
 
 function parseQuery(schema, query) {
-  const r = schema.safeParse(query ?? {});
+  // Empty query values (e.g. ?adminId=&q=) mean "not set".
+  const cleaned = Object.fromEntries(Object.entries(query ?? {}).filter(([, v]) => v !== ''));
+  const r = schema.safeParse(cleaned);
   if (!r.success) {
     const i = r.error.issues[0];
     throw new HttpError(400, `${i.path.join('.') || 'query'}: ${i.message}`);
@@ -74,7 +83,6 @@ function adminUser(u) {
 const flagSelect = `SELECT f.*, m.hidden_at AS msg_hidden_at
   FROM moderation_flags f LEFT JOIN messages m ON m.id = f.message_id`;
 
-
 // A flag still keeps a message hidden if it is an open/upheld AI or admin flag, or an upheld user report.
 const BLOCKING_FLAG_SQL = `((source IN ('ai','admin') AND status IN ('open','upheld')) OR (source = 'report' AND status = 'upheld'))`;
 
@@ -103,6 +111,24 @@ function dismissFlag(row, adminId) {
   db.prepare("UPDATE moderation_flags SET status = 'dismissed', reviewed_by = ?, reviewed_at = ? WHERE id = ?")
     .run(adminId, now(), row.id);
   if (row.message_id) unhideIfClear(row.message_id, row.id);
+  recomputeStrikes(row.user_id);
+}
+
+/**
+ * Reopens a reviewed flag. The message is un-hidden when no other blocking flag remains, then hidden again if this
+ * flag would have hidden it on its own (AI/admin source, hide_flagged on, severity above low). Strikes are recounted.
+ */
+function reopenFlag(row, adminId) {
+  void adminId;
+  db.prepare("UPDATE moderation_flags SET status = 'open', reviewed_by = NULL, reviewed_at = NULL WHERE id = ?").run(row.id);
+  if (row.message_id && msgRow(row.message_id)) {
+    unhideIfClear(row.message_id, row.id);
+    const hides = (row.source === 'ai' || row.source === 'admin') && row.severity !== 'low' && !!getSetting('hide_flagged');
+    if (hides) {
+      db.prepare("UPDATE messages SET hidden_at = COALESCE(hidden_at, ?), moderation_status = 'flagged' WHERE id = ?")
+        .run(now(), row.message_id);
+    }
+  }
   recomputeStrikes(row.user_id);
 }
 
@@ -153,12 +179,43 @@ function deleteUserCascade(uid) {
   });
 }
 
+/** CSV cell per RFC 4180, plus a guard against spreadsheet formula injection (leading = + - @ tab CR). */
+const CSV_FORMULA = /^[=+\-@\t\r]/;
+export function csvCell(value) {
+  let s = value == null ? '' : String(value);
+  if (CSV_FORMULA.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+const csvLine = (cells) => `${cells.map(csvCell).join(',')}\r\n`;
+
+function sendCsv(res, name, header, rows) {
+  res.attachment(name);
+  res.type('text/csv; charset=utf-8');
+  res.send(csvLine(header) + rows.map(csvLine).join(''));
+}
+const dateStamp = () => new Date().toISOString().slice(0, 10);
+
+/** Accepts epoch milliseconds or any Date.parse-able string. */
+function parseTime(value, name) {
+  if (value === undefined) return undefined;
+  const s = String(value).trim();
+  const n = /^\d+$/.test(s) ? Number(s) : Date.parse(s);
+  if (!Number.isFinite(n)) throw new HttpError(400, `${name}: invalid date`);
+  return n;
+}
+
+/** Nested quantifier such as (a+)+ or (\w*)* : a catastrophic-backtracking shape, refused for admin regexes. */
+const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]/;
+
+const newBlocklistId = () => `bl_${crypto.randomBytes(6).toString('hex')}`;
+
 // ---------- schemas ----------
 
 const usersQuery = z.object({
   q: z.string().trim().max(100).optional(),
   filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins']).default('all'),
   page: pageField,
+  format: z.enum(['json', 'csv']).default('json'),
 });
 const flagsQuery = z.object({
   status: z.enum(['open', 'upheld', 'dismissed', 'all']).default('open'),
@@ -170,9 +227,23 @@ const conversationsQuery = z.object({
 });
 const messagesQuery = z.object({
   before: z.coerce.number().int().positive().optional(),
+  around: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
-const auditQuery = z.object({ page: pageField });
+const auditQuery = z.object({
+  action: z.string().trim().min(1).max(64).optional(),
+  adminId: z.coerce.number().int().positive().optional(),
+  from: z.string().trim().max(40).optional(),
+  to: z.string().trim().max(40).optional(),
+  page: pageField,
+  format: z.enum(['json', 'csv']).default('json'),
+});
+const activityQuery = z.object({
+  days: z.coerce.number().int().min(1).max(90).default(14),
+});
+const modStatsQuery = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+});
 
 const patchUserSchema = z.strictObject({
   role: z.enum(['user', 'admin']).optional(),
@@ -182,10 +253,58 @@ const patchUserSchema = z.strictObject({
   resetStrikes: z.boolean().optional(),
   displayName: z.string().trim().min(1).max(40).optional(),
 });
+const bulkUsersSchema = z.strictObject({
+  ids: z.array(z.number().int().positive()).min(1).max(100),
+  action: z.enum(['ban', 'unban', 'suspend', 'unsuspend', 'logout']),
+  reason: z.string().trim().max(500).optional(),
+  hours: z.number().int().min(1).max(8760).optional(),
+});
+const noteSchema = z.strictObject({
+  body: z.string().trim().min(1).max(2000),
+  kind: z.enum(['note', 'warning']).default('note'),
+});
+const inviteSchema = z.strictObject({
+  maxUses: z.number().int().min(1).max(100000).nullable().optional(),
+  expiresInHours: z.number().int().min(1).max(8760).nullable().optional(),
+  note: z.string().trim().max(200).optional(),
+});
 const resetPasswordSchema = z.strictObject({ newPassword: z.string().min(8).max(128) });
-const reviewSchema = z.strictObject({ action: z.enum(['uphold', 'dismiss']) });
+const reviewSchema = z.strictObject({ action: z.enum(['uphold', 'dismiss', 'reopen']) });
+const bulkReviewSchema = z.strictObject({
+  ids: z.array(z.number().int().positive()).min(1).max(100),
+  action: z.enum(['uphold', 'dismiss']),
+});
 const hideSchema = z.strictObject({ hidden: z.boolean() });
 const broadcastSchema = z.strictObject({ text: z.string().trim().min(1).max(500) });
+const blocklistTestSchema = z.strictObject({ text: z.string().max(5000) });
+
+const blocklistEntry = z.object({
+  id: z.union([z.string().trim().min(1).max(64), z.number().int()]).optional(),
+  pattern: z.string().trim().min(1).max(200),
+  isRegex: z.boolean().default(false),
+  action: z.enum(['flag', 'block']),
+  severity: z.enum(['low', 'medium', 'high']).default('medium'),
+}).superRefine((e, ctx) => {
+  if (e.isRegex && NESTED_QUANTIFIER.test(e.pattern)) {
+    ctx.addIssue({ code: 'custom', path: ['pattern'], message: 'nested quantifiers are not allowed in regex patterns' });
+    return;
+  }
+  // Same rules the matcher applies (compiles, length, does not match the empty string).
+  const error = blocklistEntryError(e);
+  if (error) ctx.addIssue({ code: 'custom', path: ['pattern'], message: error });
+});
+const blocklistSchema = z.array(blocklistEntry).max(BLOCKLIST_MAX)
+  .superRefine((list, ctx) => {
+    const seen = new Set();
+    list.forEach((e, i) => {
+      if (e.id === undefined) return;
+      const key = String(e.id);
+      if (seen.has(key)) ctx.addIssue({ code: 'custom', path: [i, 'id'], message: 'duplicate id' });
+      seen.add(key);
+    });
+  })
+  .transform((list) => list.map((e) => ({ ...e, id: e.id ?? newBlocklistId() })));
+
 const settingsSchema = z.strictObject({
   moderation_enabled: z.boolean().optional(),
   openrouter_api_key: z.string().trim().max(200).optional(), // write-only
@@ -197,6 +316,7 @@ const settingsSchema = z.strictObject({
   ban_threshold: z.number().int().min(0).max(100).optional(),
   announcement: z.string().trim().max(500).optional(),
   registration_open: z.boolean().optional(),
+  registration_mode: z.enum(['open', 'invite', 'closed']).optional(),
   moderation_provider: z.enum(['openrouter', 'gemini']).optional(),
   moderation_fallback: z.boolean().optional(),
   gemini_api_key: z.string().trim().max(200).optional(), // write-only
@@ -206,7 +326,115 @@ const settingsSchema = z.strictObject({
   openrouter_zero_retention: z.boolean().optional(),
   moderation_batch_size: z.number().int().min(1).max(25).optional(),
   moderation_batch_wait_seconds: z.number().int().min(0).max(300).optional(),
+  blocklist: blocklistSchema.optional(),
+  maintenance_mode: z.boolean().optional(),
+  maintenance_message: z.string().trim().max(300).optional(),
+  app_name: z.string().trim().min(1).max(40).optional(),
+  accent_color: z.string().trim().regex(/^(#[0-9a-fA-F]{6})?$/, 'must be #rrggbb or empty').optional(),
+  welcome_message: z.string().trim().max(500).optional(),
+  announcement_starts_at: z.number().int().nonnegative().nullable().optional(),
+  announcement_ends_at: z.number().int().nonnegative().nullable().optional(),
+}).superRefine((b, ctx) => {
+  const { announcement_starts_at: s, announcement_ends_at: e } = b;
+  if (typeof s === 'number' && typeof e === 'number' && e <= s) {
+    ctx.addIssue({ code: 'custom', path: ['announcement_ends_at'], message: 'must be after announcement_starts_at' });
+  }
 });
+
+// ---------- audit labels ----------
+
+/** Resolves a human label for an audit target (username, conversation name, message location, invite code). */
+function makeLabeler() {
+  const cache = new Map();
+  const convLabel = (cid) => {
+    if (cid == null) return null;
+    const key = `conv:${cid}`;
+    if (!cache.has(key)) {
+      const c = db.prepare('SELECT name FROM conversations WHERE id = ?').get(cid);
+      let label = c?.name ?? null;
+      if (c && !label) {
+        const members = db.prepare(`SELECT u.username FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+          WHERE cm.conversation_id = ? ORDER BY cm.joined_at, u.id LIMIT 3`).all(cid).map((m) => m.username);
+        label = members.length ? members.join(', ') : null;
+      }
+      cache.set(key, label ?? `conversation #${cid}`);
+    }
+    return cache.get(key);
+  };
+  return (type, id, details = {}) => {
+    if (type == null) return null;
+    const key = `${type}:${id}`;
+    if (cache.has(key)) return cache.get(key);
+    let label;
+    if (type === 'user') {
+      const u = id != null ? db.prepare('SELECT username FROM users WHERE id = ?').get(id) : null;
+      label = u?.username ?? details.username ?? `user #${id}`;
+    } else if (type === 'conversation') {
+      label = convLabel(id);
+    } else if (type === 'message') {
+      const m = id != null ? db.prepare('SELECT conversation_id FROM messages WHERE id = ?').get(id) : null;
+      const cid = m?.conversation_id ?? details.conversationId ?? null;
+      label = cid != null ? `message in ${convLabel(cid)}` : `message #${id}`;
+    } else if (type === 'flag') {
+      label = `flag #${id}`;
+    } else if (type === 'invite') {
+      label = details.code ?? 'invite';
+    } else if (type === 'settings') {
+      label = 'settings';
+    } else {
+      label = id != null ? `${type} #${id}` : type;
+    }
+    cache.set(key, label);
+    return label;
+  };
+}
+
+function serializeAuditRow(r, label) {
+  const details = parseJson(r.details, {});
+  return {
+    id: r.id,
+    admin: r.admin_id != null ? { id: r.admin_id, displayName: r.admin_name ?? '' } : null,
+    action: r.action,
+    target: r.target_type ? { type: r.target_type, id: r.target_id ?? null, label: label(r.target_type, r.target_id, details) } : null,
+    targetType: r.target_type ?? null,
+    targetId: r.target_id ?? null,
+    details,
+    createdAt: r.created_at,
+  };
+}
+
+// ---------- notes and invites ----------
+
+function serializeNote(id) {
+  const n = db.prepare(`SELECT n.*, u.display_name AS admin_name FROM user_notes n
+    LEFT JOIN users u ON u.id = n.admin_id WHERE n.id = ?`).get(id);
+  if (!n) return null;
+  return {
+    id: n.id,
+    userId: n.user_id,
+    kind: n.kind,
+    body: n.body,
+    createdAt: n.created_at,
+    admin: n.admin_id != null ? { id: n.admin_id, displayName: n.admin_name ?? '' } : null,
+  };
+}
+const notesOf = (uid) => db.prepare('SELECT id FROM user_notes WHERE user_id = ? ORDER BY id DESC LIMIT 200').all(uid)
+  .map((r) => serializeNote(r.id));
+
+function serializeInvite(row) {
+  const admin = row.created_by != null ? db.prepare('SELECT display_name FROM users WHERE id = ?').get(row.created_by) : null;
+  const active = (row.expires_at == null || row.expires_at > now()) && (row.max_uses == null || row.uses < row.max_uses);
+  return {
+    code: row.code,
+    note: row.note ?? '',
+    maxUses: row.max_uses ?? null,
+    uses: row.uses,
+    expiresAt: row.expires_at ?? null,
+    createdAt: row.created_at,
+    createdBy: row.created_by != null ? { id: row.created_by, displayName: admin?.display_name ?? '' } : null,
+    active,
+  };
+}
 
 // ---------- stats ----------
 
@@ -229,11 +457,72 @@ router.get('/stats', (_req, res) => {
   });
 });
 
+// GET /stats/activity?days=14 -> one bucket per UTC day, oldest first, zero-filled
+router.get('/stats/activity', (req, res) => {
+  const { days } = parseQuery(activityQuery, req.query);
+  const d = new Date();
+  const todayUtc = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const start = todayUtc - (days - 1) * DAY_MS;
+  const buckets = new Map();
+  for (let i = 0; i < days; i++) {
+    const date = new Date(start + i * DAY_MS).toISOString().slice(0, 10);
+    buckets.set(date, { date, messages: 0, signups: 0, flags: 0, activeUsers: 0 });
+  }
+  const dayOf = (col) => `strftime('%Y-%m-%d', ${col} / 1000, 'unixepoch')`;
+  for (const r of db.prepare(`SELECT ${dayOf('created_at')} AS d, COUNT(*) AS messages, COUNT(DISTINCT user_id) AS activeUsers
+    FROM messages WHERE created_at >= ? GROUP BY d`).all(start)) {
+    const b = buckets.get(r.d);
+    if (b) { b.messages = r.messages; b.activeUsers = r.activeUsers; }
+  }
+  for (const r of db.prepare(`SELECT ${dayOf('created_at')} AS d, COUNT(*) AS n FROM users WHERE created_at >= ? GROUP BY d`).all(start)) {
+    const b = buckets.get(r.d);
+    if (b) b.signups = r.n;
+  }
+  for (const r of db.prepare(`SELECT ${dayOf('created_at')} AS d, COUNT(*) AS n FROM moderation_flags WHERE created_at >= ? GROUP BY d`).all(start)) {
+    const b = buckets.get(r.d);
+    if (b) b.flags = r.n;
+  }
+  res.json({ days: [...buckets.values()] });
+});
+
+// GET /moderation/stats?days=30 -> flags created in the last N days (rolling window)
+router.get('/moderation/stats', (req, res) => {
+  const { days } = parseQuery(modStatsQuery, req.query);
+  const since = now() - days * DAY_MS;
+  const byCategory = {};
+  for (const r of db.prepare('SELECT categories FROM moderation_flags WHERE created_at >= ?').all(since)) {
+    for (const c of parseJson(r.categories, [])) {
+      if (typeof c === 'string') byCategory[c] = (byCategory[c] ?? 0) + 1;
+    }
+  }
+  const tally = (col, keys) => {
+    const out = Object.fromEntries(keys.map((k) => [k, 0]));
+    for (const r of db.prepare(`SELECT ${col} AS k, COUNT(*) AS n FROM moderation_flags WHERE created_at >= ? GROUP BY ${col}`).all(since)) {
+      if (r.k in out) out[r.k] = r.n;
+    }
+    return out;
+  };
+  const bySource = tally('source', ['ai', 'report', 'admin']);
+  const bySeverity = tally('severity', ['low', 'medium', 'high']);
+  const byStatus = tally('status', ['open', 'upheld', 'dismissed']);
+  const decided = byStatus.upheld + byStatus.dismissed;
+  res.json({
+    days,
+    byCategory,
+    bySource,
+    bySeverity,
+    upheld: byStatus.upheld,
+    dismissed: byStatus.dismissed,
+    open: byStatus.open,
+    dismissRate: decided ? Math.round((byStatus.dismissed / decided) * 1000) / 1000 : 0,
+  });
+});
+
 // ---------- users ----------
 
-// GET /users?q=&filter=&page=
+// GET /users?q=&filter=&page=  (format=csv exports every match, no paging)
 router.get('/users', (req, res) => {
-  const { q, filter, page } = parseQuery(usersQuery, req.query);
+  const { q, filter, page, format } = parseQuery(usersQuery, req.query);
   const where = [];
   const params = [];
   if (q) {
@@ -246,10 +535,65 @@ router.get('/users', (req, res) => {
   if (filter === 'admins') where.push("u.role = 'admin'");
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+  if (format === 'csv') {
+    const rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+      FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ?`).all(...params, EXPORT_CAP).map(adminUser);
+    audit(req.user.id, 'users.export', null, null, { count: rows.length, filter });
+    return sendCsv(res, `users-${dateStamp()}.csv`,
+      ['id', 'username', 'displayName', 'role', 'createdAt', 'bannedAt', 'banReason', 'suspendedUntil', 'strikes', 'messageCount', 'lastSeen'],
+      rows.map((u) => [u.id, u.username, u.displayName, u.role, new Date(u.createdAt).toISOString(),
+        u.bannedAt ? new Date(u.bannedAt).toISOString() : '', u.banReason ?? '',
+        u.suspendedUntil ? new Date(u.suspendedUntil).toISOString() : '', u.strikes, u.messageCount,
+        u.lastSeen ? new Date(u.lastSeen).toISOString() : '']));
+  }
+
   const total = count(`SELECT COUNT(*) AS n FROM users u ${whereSql}`, ...params);
   const rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
     FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ? OFFSET ?`).all(...params, PAGE_SIZE, offsetOf(page));
   res.json({ users: rows.map(adminUser), total });
+});
+
+// POST /users/bulk {ids, action, reason?, hours?} -> {users}. Never includes the acting admin.
+router.post('/users/bulk', validate(bulkUsersSchema), (req, res) => {
+  const b = req.body;
+  const adminId = req.user.id;
+  const ids = [...new Set(b.ids)];
+  if (ids.includes(adminId)) throw new HttpError(400, 'You cannot use bulk actions on yourself');
+  const rows = new Map(ids.map((id) => [id, userRow(id)]));
+  const missing = ids.filter((id) => !rows.get(id));
+  if (missing.length) throw new HttpError(404, `User not found: ${missing.join(', ')}`);
+
+  const hours = b.hours ?? (Number(getSetting('suspension_hours')) || 24);
+  const reason = b.reason ?? '';
+  tx(() => {
+    for (const uid of ids) {
+      const target = rows.get(uid);
+      if (b.action === 'ban' && target.banned_at == null) {
+        db.prepare('UPDATE users SET banned_at = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?').run(now(), reason, uid);
+        audit(adminId, 'user.ban', 'user', uid, { reason });
+      } else if (b.action === 'unban' && target.banned_at != null) {
+        db.prepare('UPDATE users SET banned_at = NULL, ban_reason = NULL WHERE id = ?').run(uid);
+        audit(adminId, 'user.unban', 'user', uid, {});
+      } else if (b.action === 'suspend') {
+        const until = now() + hours * 3600e3;
+        db.prepare('UPDATE users SET suspended_until = ? WHERE id = ?').run(until, uid);
+        audit(adminId, 'user.suspend', 'user', uid, { until, reason });
+      } else if (b.action === 'unsuspend') {
+        db.prepare('UPDATE users SET suspended_until = NULL WHERE id = ?').run(uid);
+        audit(adminId, 'user.unsuspend', 'user', uid, {});
+      } else if (b.action === 'logout') {
+        db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(uid);
+        audit(adminId, 'user.logout_all', 'user', uid, {});
+      }
+    }
+  });
+
+  const io = ioOf(req);
+  for (const uid of ids) {
+    if ((b.action === 'ban' || b.action === 'logout') && io) io.in('user:' + uid).disconnectSockets(true);
+    emitAccount(io, uid);
+  }
+  res.json({ users: ids.map((id) => adminUser(userWithCount(id))) });
 });
 
 // GET /users/:id
@@ -263,7 +607,7 @@ router.get('/users/:id', (req, res) => {
     FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
     WHERE cm.user_id = ? ORDER BY c.updated_at DESC`).all(uid)
     .map((c) => ({ id: c.id, type: c.type, name: c.name, memberCount: c.member_count }));
-  res.json({ user: adminUser(row), flags, conversations });
+  res.json({ user: adminUser(row), flags, conversations, notes: notesOf(uid) });
 });
 
 // PATCH /users/:id
@@ -283,6 +627,7 @@ router.patch('/users/:id', validate(patchUserSchema), (req, res) => {
 
   if (self && roleChange) throw new HttpError(400, 'You cannot change your own role');
   if (self && b.banned === true) throw new HttpError(400, 'You cannot ban yourself');
+  if (self && b.suspendedUntil != null) throw new HttpError(400, 'You cannot suspend yourself');
   // Defensive: the acting admin is always an active admin and self-changes are refused above,
   // so this only fires if that invariant is ever broken.
   const losesActiveAdmin = target.role === 'admin' && !wasBanned && (willBan || (roleChange && b.role !== 'admin'));
@@ -361,6 +706,97 @@ router.post('/users/:id/reset-password', validate(resetPasswordSchema), async (r
   res.status(204).end();
 });
 
+// POST /users/:id/logout-all: revokes every session of the user and drops their sockets.
+router.post('/users/:id/logout-all', (req, res) => {
+  const uid = parseId(req.params.id);
+  if (uid === req.user.id) throw new HttpError(400, 'You cannot sign yourself out here');
+  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  tx(() => {
+    db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(uid);
+    audit(req.user.id, 'user.logout_all', 'user', uid, {});
+  });
+  ioOf(req)?.in('user:' + uid).disconnectSockets(true);
+  res.status(204).end();
+});
+
+// GET /users/:id/notes
+router.get('/users/:id/notes', (req, res) => {
+  const uid = parseId(req.params.id);
+  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  res.json({ notes: notesOf(uid) });
+});
+
+// POST /users/:id/notes {body, kind: 'note'|'warning'}. A warning is also pushed to the user as account:warning.
+router.post('/users/:id/notes', validate(noteSchema), (req, res) => {
+  const uid = parseId(req.params.id);
+  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  const { body, kind } = req.body;
+  const at = now();
+  const noteId = tx(() => {
+    const id = Number(db.prepare('INSERT INTO user_notes (user_id, admin_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(uid, req.user.id, kind, body, at).lastInsertRowid);
+    audit(req.user.id, kind === 'warning' ? 'user.warning' : 'user.note', 'user', uid, { noteId: id });
+    return id;
+  });
+  if (kind === 'warning') emitToUser(ioOf(req), uid, 'account:warning', { body, at });
+  res.status(201).json({ note: serializeNote(noteId) });
+});
+
+// DELETE /notes/:noteId
+router.delete('/notes/:noteId', (req, res) => {
+  const id = parseId(req.params.noteId);
+  const row = db.prepare('SELECT * FROM user_notes WHERE id = ?').get(id);
+  if (!row) throw new HttpError(404, 'Note not found');
+  tx(() => {
+    db.prepare('DELETE FROM user_notes WHERE id = ?').run(id);
+    audit(req.user.id, 'user.note_delete', 'user', row.user_id, { noteId: id, kind: row.kind });
+  });
+  res.status(204).end();
+});
+
+// ---------- invites ----------
+
+// GET /invites
+router.get('/invites', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM invites ORDER BY created_at DESC, code LIMIT 500').all();
+  res.json({ invites: rows.map(serializeInvite) });
+});
+
+// POST /invites {maxUses?, expiresInHours?, note?} -> {invite}. Code: 10 url-safe random characters.
+router.post('/invites', validate(inviteSchema), (req, res) => {
+  const b = req.body;
+  const createdAt = now();
+  const expiresAt = b.expiresInHours ? createdAt + b.expiresInHours * 3600e3 : null;
+  const maxUses = b.maxUses ?? null;
+  const row = tx(() => {
+    for (let attempt = 0; ; attempt++) {
+      const bytes = crypto.randomBytes(10);
+      const code = [...bytes].map((x) => INVITE_ALPHABET[x & 63]).join(''); // 256 is a multiple of 64: no bias
+      try {
+        db.prepare(`INSERT INTO invites (code, created_by, note, max_uses, uses, expires_at, created_at)
+          VALUES (?, ?, ?, ?, 0, ?, ?)`).run(code, req.user.id, b.note ?? '', maxUses, expiresAt, createdAt);
+        audit(req.user.id, 'invite.create', 'invite', null, { code, maxUses, expiresAt });
+        return db.prepare('SELECT * FROM invites WHERE code = ?').get(code);
+      } catch (e) {
+        if (attempt >= 4 || !/UNIQUE constraint failed|PRIMARY KEY/.test(e.message)) throw e;
+      }
+    }
+  });
+  res.status(201).json({ invite: serializeInvite(row) });
+});
+
+// DELETE /invites/:code
+router.delete('/invites/:code', (req, res) => {
+  const code = String(req.params.code);
+  const row = db.prepare('SELECT * FROM invites WHERE code = ?').get(code);
+  if (!row) throw new HttpError(404, 'Invite not found');
+  tx(() => {
+    db.prepare('DELETE FROM invites WHERE code = ?').run(code);
+    audit(req.user.id, 'invite.delete', 'invite', null, { code });
+  });
+  res.status(204).end();
+});
+
 // ---------- conversations ----------
 
 // GET /conversations?q=&page=
@@ -401,12 +837,13 @@ router.get('/conversations', (req, res) => {
   });
 });
 
-// GET /conversations/:id/messages?before=&limit=
+// GET /conversations/:id/messages?before=&after=&around=&limit=
 // Admins read any conversation, including hidden bodies. Each admin/conversation view is audited at most once an hour.
+// around=<msgId>: a window centred on that message (limit/2 newer, the rest older including the anchor).
 router.get('/conversations/:id/messages', (req, res) => {
   const convId = parseId(req.params.id);
   if (!db.prepare('SELECT id FROM conversations WHERE id = ?').get(convId)) throw new HttpError(404, 'Conversation not found');
-  const { before, limit } = parseQuery(messagesQuery, req.query);
+  const { before, around, limit } = parseQuery(messagesQuery, req.query);
 
   const key = `${req.user.id}:${convId}`;
   const ts = now();
@@ -414,13 +851,39 @@ router.get('/conversations/:id/messages', (req, res) => {
     audit(req.user.id, 'view_conversation', 'conversation', convId, {});
     viewLog.set(key, ts);
   }
+  // Keep the throttle map bounded: forget views older than the throttle window.
+  if (viewLog.size > 1000) {
+    for (const [k, t] of viewLog) if (ts - t > VIEW_AUDIT_MS) viewLog.delete(k);
+  }
 
-  const rows = before
-    ? db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(convId, before, limit + 1)
-    : db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?').all(convId, limit + 1);
-  const hasMore = rows.length > limit;
-  const messages = rows.slice(0, limit).reverse().map((r) => serializeMessageRow(r, req.user));
-  res.json({ messages, hasMore });
+  let rows;
+  let hasMore;
+  let hasNewer;
+  if (around) {
+    if (!db.prepare('SELECT id FROM messages WHERE id = ? AND conversation_id = ?').get(around, convId)) {
+      throw new HttpError(404, 'Message not found');
+    }
+    const newerLimit = Math.floor(limit / 2);
+    const olderLimit = limit - newerLimit; // includes the anchor itself
+    const older = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id <= ? ORDER BY id DESC LIMIT ?')
+      .all(convId, around, olderLimit + 1);
+    const newer = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id ASC LIMIT ?')
+      .all(convId, around, newerLimit + 1);
+    hasMore = older.length > olderLimit;
+    hasNewer = newer.length > newerLimit;
+    rows = [...older.slice(0, olderLimit).reverse(), ...newer.slice(0, newerLimit)];
+  } else {
+    const fetched = before
+      ? db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(convId, before, limit + 1)
+      : db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?').all(convId, limit + 1);
+    hasMore = fetched.length > limit;
+    rows = fetched.slice(0, limit).reverse();
+    hasNewer = before
+      ? !!db.prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND id >= ? LIMIT 1').get(convId, before)
+      : false;
+  }
+  const messages = rows.map((r) => serializeMessageRow(r, req.user));
+  res.json({ messages, hasMore, hasNewer });
 });
 
 // ---------- messages ----------
@@ -467,7 +930,7 @@ router.get('/flags', (req, res) => {
   res.json({ flags, total });
 });
 
-// POST /flags/:id/review {action: 'uphold'|'dismiss'} -> Flag
+// POST /flags/:id/review {action: 'uphold'|'dismiss'|'reopen'} -> Flag
 router.post('/flags/:id/review', validate(reviewSchema), (req, res) => {
   const id = parseId(req.params.id);
   const row = db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id);
@@ -475,7 +938,8 @@ router.post('/flags/:id/review', validate(reviewSchema), (req, res) => {
   const { action } = req.body;
   tx(() => {
     if (action === 'uphold') upholdFlag(row, req.user.id);
-    else dismissFlag(row, req.user.id);
+    else if (action === 'dismiss') dismissFlag(row, req.user.id);
+    else reopenFlag(row, req.user.id);
     audit(req.user.id, `flag.${action}`, 'flag', id, { messageId: row.message_id, userId: row.user_id, severity: row.severity });
   });
   const io = ioOf(req);
@@ -483,6 +947,31 @@ router.post('/flags/:id/review', validate(reviewSchema), (req, res) => {
   if (msg) broadcastMessage(io, msg.conversation_id, msg.id);
   emitAccount(io, row.user_id);
   res.json(serializeFlag(id));
+});
+
+// POST /flags/bulk-review {ids (<=100), action: 'uphold'|'dismiss'} -> {flags}. All or nothing.
+router.post('/flags/bulk-review', validate(bulkReviewSchema), (req, res) => {
+  const ids = [...new Set(req.body.ids)];
+  const rows = ids.map((id) => db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id));
+  const missing = ids.filter((_, i) => !rows[i]);
+  if (missing.length) throw new HttpError(404, `Flag not found: ${missing.join(', ')}`);
+  const { action } = req.body;
+  tx(() => {
+    for (const row of rows) {
+      if (action === 'uphold') upholdFlag(row, req.user.id);
+      else dismissFlag(row, req.user.id);
+      audit(req.user.id, `flag.${action}`, 'flag', row.id, { messageId: row.message_id, userId: row.user_id, severity: row.severity, bulk: true });
+    }
+  });
+  const io = ioOf(req);
+  const touchedUsers = new Set();
+  for (const row of rows) {
+    const msg = row.message_id ? msgRow(row.message_id) : null;
+    if (msg) broadcastMessage(io, msg.conversation_id, msg.id);
+    touchedUsers.add(row.user_id);
+  }
+  for (const uid of touchedUsers) emitAccount(io, uid);
+  res.json({ flags: ids.map((id) => serializeFlag(id)) });
 });
 
 // ---------- settings ----------
@@ -493,15 +982,20 @@ router.get('/settings', (_req, res) => {
 });
 
 // PATCH /settings. The API key is write-only: it is never returned or audited.
+// registration_mode is applied after registration_open, so the explicit mode wins when both are sent.
 router.patch('/settings', validate(settingsSchema), (req, res) => {
   const body = req.body;
-  const keys = Object.keys(body);
+  const keys = Object.keys(body).sort((a, b) => (a === 'registration_mode') - (b === 'registration_mode'));
   const previousAnnouncement = getSetting('announcement');
   tx(() => {
     for (const k of keys) setSetting(k, body[k]);
-    // Audit lists changed keys; values are included only for non-secret, non-announcement settings.
+    // Audit lists changed keys; values are included only for non-secret settings (no announcement text, no blocklist body).
     const values = {};
-    for (const k of keys) if (!SECRET_SETTINGS.has(k) && k !== 'announcement') values[k] = body[k];
+    for (const k of keys) {
+      if (SECRET_SETTINGS.has(k) || k === 'announcement') continue;
+      if (k === 'blocklist') values.blocklist = { count: body.blocklist.length };
+      else values[k] = body[k];
+    }
     audit(req.user.id, 'settings.update', 'settings', null, {
       changed: keys,
       ...(Object.keys(values).length ? { values } : {}),
@@ -511,6 +1005,14 @@ router.patch('/settings', validate(settingsSchema), (req, res) => {
     ioOf(req)?.emit('announcement', { text: body.announcement });
   }
   res.json(getPublicSettings());
+});
+
+// POST /blocklist/test {text} -> {matches: [{id, pattern, action, severity}]}. Nothing is written.
+router.post('/blocklist/test', validate(blocklistTestSchema), (req, res) => {
+  const matches = matchBlocklist(req.body.text, blocklistEntries()) ?? [];
+  res.json({
+    matches: matches.map((m) => ({ id: m.id, pattern: m.pattern, action: m.action, severity: m.severity })),
+  });
 });
 
 // POST /settings/test -> { ok, model, error?, latencyMs }
@@ -543,22 +1045,40 @@ router.post('/broadcast', validate(broadcastSchema), (req, res) => {
 
 // ---------- audit ----------
 
-// GET /audit?page=
+// GET /audit?action=&adminId=&from=&to=&page=&format=csv
+// from is inclusive, to is exclusive (epoch ms or any Date.parse-able string). format=csv exports all matches.
 router.get('/audit', (req, res) => {
-  const { page } = parseQuery(auditQuery, req.query);
-  const total = count('SELECT COUNT(*) AS n FROM audit_log');
+  const q = parseQuery(auditQuery, req.query);
+  const from = parseTime(q.from, 'from');
+  const to = parseTime(q.to, 'to');
+  const where = [];
+  const params = [];
+  if (q.action) { where.push('a.action = ?'); params.push(q.action); }
+  if (q.adminId) { where.push('a.admin_id = ?'); params.push(q.adminId); }
+  if (from !== undefined) { where.push('a.created_at >= ?'); params.push(from); }
+  if (to !== undefined) { where.push('a.created_at < ?'); params.push(to); }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const label = makeLabeler();
+
+  if (q.format === 'csv') {
+    const rows = db.prepare(`SELECT a.*, u.display_name AS admin_name FROM audit_log a
+      LEFT JOIN users u ON u.id = a.admin_id ${whereSql} ORDER BY a.id DESC LIMIT ?`).all(...params, EXPORT_CAP);
+    audit(req.user.id, 'audit.export', null, null, { count: rows.length });
+    return sendCsv(res, `audit-${dateStamp()}.csv`,
+      ['id', 'createdAt', 'adminId', 'adminName', 'action', 'targetType', 'targetId', 'targetLabel', 'details'],
+      rows.map((r) => {
+        const e = serializeAuditRow(r, label);
+        return [e.id, new Date(e.createdAt).toISOString(), e.admin?.id ?? '', e.admin?.displayName ?? '', e.action,
+          e.targetType ?? '', e.targetId ?? '', e.target?.label ?? '', JSON.stringify(e.details)];
+      }));
+  }
+
+  const total = count(`SELECT COUNT(*) AS n FROM audit_log a ${whereSql}`, ...params);
   const rows = db.prepare(`SELECT a.*, u.display_name AS admin_name FROM audit_log a
-    LEFT JOIN users u ON u.id = a.admin_id ORDER BY a.id DESC LIMIT ? OFFSET ?`).all(PAGE_SIZE, offsetOf(page));
+    LEFT JOIN users u ON u.id = a.admin_id ${whereSql} ORDER BY a.id DESC LIMIT ? OFFSET ?`)
+    .all(...params, PAGE_SIZE, offsetOf(q.page));
   res.json({
-    entries: rows.map((r) => ({
-      id: r.id,
-      admin: r.admin_id != null ? { id: r.admin_id, displayName: r.admin_name ?? '' } : null,
-      action: r.action,
-      targetType: r.target_type ?? null,
-      targetId: r.target_id ?? null,
-      details: parseJson(r.details, {}),
-      createdAt: r.created_at,
-    })),
+    entries: rows.map((r) => serializeAuditRow(r, label)),
     total,
   });
 });

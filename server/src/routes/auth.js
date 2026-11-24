@@ -5,21 +5,22 @@ import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security.js';
 import { toMe, serializeConversation } from '../serialize.js';
-import { getSetting } from '../settings.js';
+import { getRegistrationMode } from '../settings.js';
 import { emitToUser } from '../socket.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 
 const router = Router();
 
 const AVATAR_PALETTE = [
-  '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
-  '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b',
+  '#dc2626', '#f97316', '#eab308', '#22c55e', '#14b8a6',
+  '#3b82f6', '#4f46e5', '#9333ea', '#ec4899', '#64748b',
 ];
 
 const registerSchema = z.object({
   username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores'),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
+  inviteCode: z.string().trim().max(64).optional(), // required when registration_mode is 'invite' (not for the first user)
 });
 const loginSchema = z.object({
   username: z.string().min(1).max(64),
@@ -71,14 +72,26 @@ const loginLimiter = rateLimit({
   message: { error: 'Too many login attempts, please try again later' },
 });
 
+/**
+ * Spends one use of an invite, atomically (a single conditional UPDATE). Runs inside the registration transaction,
+ * so a failed signup (e.g. a taken username) gives the use back.
+ */
+function consumeInvite(code) {
+  const ok = !!code && db.prepare(`UPDATE invites SET uses = uses + 1
+    WHERE code = ? AND (expires_at IS NULL OR expires_at > ?) AND (max_uses IS NULL OR uses < max_uses)`)
+    .run(code, now()).changes === 1;
+  if (!ok) throw new HttpError(403, 'Invalid or expired invite code');
+}
+
 // POST /api/auth/register
+// registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed' (403). The first account is always allowed.
 router.post('/register', sensitiveLimiter, validate(registerSchema), async (req, res) => {
-  const { username, password, displayName } = req.body;
+  const { username, password, displayName, inviteCode } = req.body;
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
     throw new HttpError(409, 'Username is already taken');
   }
   const isFirst = db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
-  if (!isFirst && getSetting('registration_open') === false) throw new HttpError(403, 'Registration is currently closed');
+  if (!isFirst && getRegistrationMode() === 'closed') throw new HttpError(403, 'Registration is currently closed');
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
   let id;
@@ -86,6 +99,10 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
     id = tx(() => {
       // First account ever created becomes the admin (decided inside the transaction to avoid races).
       const first = db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
+      // Re-read the mode inside the transaction so a change made while hashing is respected.
+      const mode = getRegistrationMode();
+      if (!first && mode === 'closed') throw new HttpError(403, 'Registration is currently closed');
+      if (!first && mode === 'invite') consumeInvite(inviteCode);
       const r = db.prepare(
         'INSERT INTO users (username, display_name, password_hash, avatar_color, created_at, role) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(username, displayName ?? username, passwordHash, avatarColor, now(), first ? 'admin' : 'user');

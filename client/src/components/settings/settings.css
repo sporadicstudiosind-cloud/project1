@@ -1,0 +1,512 @@
+/* ---------- Settings modal (tabbed) ---------- */
+
+/* The modal is wider than the default 480px when it holds the tabbed layout. */
+.modal:has(.settings-layout) {
+  width: min(780px, 100%);
+  max-height: min(740px, calc(var(--viewport-h) - 32px));
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 24px;
+  min-height: 0;
+  align-items: start;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: sticky;
+  top: 0;
+  align-self: start;
+}
+
+.settings-tab {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.settings-tab:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.settings-tab.selected {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.settings-content {
+  min-width: 0;
+}
+
+.settings-content [hidden] {
+  display: none !important;
+}
+
+.settings-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-h {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.settings-h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.settings-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-block:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.settings-block .section-title {
+  margin: 0;
+}
+
+.settings-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.settings-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-fieldset legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.settings-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-list strong {
+  color: var(--text);
+}
+
+.readonly-value {
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.settings-layout .toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.settings-layout .toggle-row input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.danger-zone .settings-h2 {
+  color: var(--danger);
+}
+
+.danger-zone .btn.danger {
+  border-color: var(--danger);
+}
+
+.danger-zone .btn.danger:disabled {
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.row-between-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.volume-readout {
+  min-width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Presence radios */
+.presence-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.presence-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.presence-option.selected {
+  border-color: var(--accent);
+  background: var(--surface-active);
+}
+
+.presence-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.presence-option:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.presence-option .presence-dot {
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.presence-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Segmented controls (theme, density, text size) */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  align-self: flex-start;
+}
+
+.segment {
+  position: relative;
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.segment input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segment:hover {
+  color: var(--text);
+}
+
+.segment.selected {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.segment:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Custom status */
+.custom-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.custom-status-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.custom-status-emoji {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.emoji-trigger {
+  width: 44px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.emoji-trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+.custom-status-picker {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  max-width: min(320px, calc(100vw - 48px));
+}
+
+.custom-status-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preview-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.preview-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.preview-avatar {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.preview-avatar .presence-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  border: 2px solid var(--bg);
+}
+
+.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.preview-name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.custom-status-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Password strength meter */
+.strength {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strength-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.strength-bar {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.strength-bar.s1 {
+  background: var(--danger);
+}
+
+.strength-bar.s2 {
+  background: var(--danger);
+}
+
+.strength-bar.s3 {
+  background: var(--away);
+}
+
+.strength-bar.s4 {
+  background: var(--online);
+  opacity: 0.8;
+}
+
+.strength-bar.s5 {
+  background: var(--online);
+}
+
+/* Narrow screens: top tabs instead of the left nav. */
+@media (max-width: 720px) {
+  .modal:has(.settings-layout) {
+    max-height: calc(var(--viewport-h) - 16px);
+  }
+
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    position: static;
+    gap: 4px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+  }
+
+  .settings-tab {
+    flex-shrink: 0;
+    padding: 8px 12px;
+  }
+
+  .presence-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Appearance preferences (applied to <html>) ---------- */
+
+/* Text size: the chat shell and modals are zoomed. Heights are divided by the same factor (--viewport-h) so they still fill the viewport. */
+html {
+  --viewport-h: 100dvh;
+}
+
+html[data-font-size] {
+  --viewport-h: calc(100dvh / var(--font-scale, 1));
+}
+
+html[data-font-size] .app-root,
+html[data-font-size] .modal-backdrop {
+  zoom: var(--font-scale, 1);
+}
+
+html[data-font-size] .app {
+  height: var(--viewport-h);
+}
+
+html[data-font-size] .modal {
+  max-height: calc(var(--viewport-h) - 32px);
+}
+
+/* Density: tighter rows and message spacing when compact. */
+html[data-density='compact'] .conv-item {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+html[data-density='compact'] .message {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+html[data-density='compact'] .message.first {
+  margin-top: 6px;
+}
+
+/* Reduced motion: stop transitions and animations (spinners keep turning, slowly). */
+html[data-reduce-motion='true'] *:not(.spinner),
+html[data-reduce-motion='true'] *:not(.spinner)::before,
+html[data-reduce-motion='true'] *:not(.spinner)::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-reduce-motion='true'] .spinner {
+  animation-duration: 2.4s !important;
+}

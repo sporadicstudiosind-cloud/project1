@@ -168,6 +168,10 @@ export interface AuditEntry {
   targetId: number | null
   details: Record<string, unknown> | null
   createdAt: number
+  // ---- v3:ADMIN-UX2 ----
+  /** Resolved target (server): label is the username / conversation name, null when unknown. */
+  target?: AuditTarget | null
+  // ---- end v3:ADMIN-UX2 ----
 }
 
 export type ModerationProvider = 'workers_ai' | 'openrouter' | 'gemini' // workers_ai only on the Cloudflare backend
@@ -265,9 +269,102 @@ export interface Message {
   forwarded: boolean
 }
 
+// ---- v3:MSG ----
+export interface Message {
+  /** Viewer-specific: whether the viewer starred this message. */
+  starred?: boolean
+  /** Number of messages whose reply_to_id is this message. */
+  replyCount?: number
+  /** Client-generated id echoed back for the sender's optimistic reconciliation. */
+  clientId?: string | null
+  /** Optimistic send in flight (client only). Same type as the COMPOSER declaration, so both merge. */
+  pending?: boolean
+  /** Optimistic send failed (client only). */
+  failed?: boolean
+}
+// ---- end v3:MSG ----
+
 export interface Conversation {
   pinned: boolean
   archived: boolean
   /** Up to 3 pinned messages, oldest pin first. */
   pinnedMessages: Message[]
 }
+
+// ---- v3:ADMIN-UX2 ----
+export interface AuditTarget {
+  type: string
+  id: number | null
+  label: string | null
+}
+
+export interface AdminNote {
+  id: number
+  userId: number
+  admin: { id: number; displayName: string } | null
+  kind: 'note' | 'warning'
+  body: string
+  createdAt: number
+}
+
+export type BulkUserAction = 'ban' | 'unban' | 'suspend' | 'unsuspend' | 'logout'
+// ---- end v3:ADMIN-UX2 ----
+
+// ---- v3:PANELS ----
+export type MediaKind = 'images' | 'files' | 'links'
+
+/** One row of GET /conversations/:id/media. `url` is set for kind 'links'. */
+export interface MediaItem {
+  messageId: number
+  attachment: Attachment | null
+  url?: string
+  createdAt: number
+  author: PublicUser
+}
+
+/** GET /users/:id: the public user plus bio and join date. */
+export interface UserProfile extends PublicUser {
+  createdAt: number
+}
+
+export interface MutualConversation {
+  id: number
+  type: ConversationType
+  name: string | null
+}
+
+export interface UserProfileResponse {
+  user: UserProfile
+  mutualConversations: MutualConversation[]
+}
+// ---- end v3:PANELS ----
+
+// ---- v3:SIDEBAR ----
+export type NotifyLevel = 'all' | 'mentions' | 'none'
+
+export interface CustomStatus {
+  text: string
+  emoji: string
+  /** Epoch ms, or null for "until I clear it". Expired statuses are already null from the server. */
+  expiresAt: number | null
+}
+
+export interface PublicUser {
+  customStatus?: CustomStatus | null
+}
+
+export interface Conversation {
+  /** Per-viewer notification level; `muted` stays equal to `notify === 'none'`. Absent = 'all'. */
+  notify?: NotifyLevel
+  slowModeSeconds?: number
+}
+// ---- end v3:SIDEBAR ----
+
+// ---- v3:COMPOSER ----
+export interface Message {
+  /** Client-only optimistic state. Pending messages have negative ids until the server confirms them. */
+  pending?: boolean
+  failed?: boolean
+  error?: string | null
+}
+// ---- end v3:COMPOSER ----

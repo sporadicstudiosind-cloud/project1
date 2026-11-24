@@ -2,14 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween } from '../middleware.js';
-import { serializeMessage, serializeMessageRow } from '../serialize.js';
-import { emitToConversation } from '../socket.js';
+import { serializeMessage, serializeMessageRow, emitMessageToMembers } from '../serialize.js';
 import { getSetting } from '../settings.js';
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
-
-// Optional module from the features sprint. Loaded dynamically so this router works without it.
-let mentions = null;
-import('../mentions.js').then((m) => { mentions = m; }).catch(() => {});
+import { saveMentions, emitMentions } from '../mentions.js';
+import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
 
 // Mounted at /api/conversations/:id/messages
 const router = Router({ mergeParams: true });
@@ -19,14 +16,16 @@ const router = Router({ mergeParams: true });
 router.use((req, _res, next) => (req.params.id === 'search' ? next('router') : next()));
 router.use(requireAuth);
 
+const CLIENT_ID_WINDOW_MS = 10 * 60 * 1000;
+
 function parseId(value) {
   const n = Number(value);
   if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Invalid id');
   return n;
 }
 
-const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 const findMsg = db.prepare('SELECT * FROM messages WHERE id = ? AND conversation_id = ?');
 const replyTarget = db.prepare('SELECT conversation_id FROM messages WHERE id = ?');
 const findReaction = db.prepare('SELECT 1 AS hit FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?');
@@ -35,6 +34,9 @@ const deleteReaction = db.prepare('DELETE FROM reactions WHERE message_id = ? AN
 const hiddenAt = db.prepare('SELECT hidden_at FROM messages WHERE id = ?');
 const otherDmMember = db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1');
 const existingReport = db.prepare("SELECT 1 FROM moderation_flags WHERE message_id = ? AND reporter_id = ? AND source = 'report'");
+const findClientDup = db.prepare(`SELECT id FROM messages WHERE user_id = ? AND conversation_id = ? AND client_id = ? AND created_at >= ?
+  ORDER BY id DESC LIMIT 1`);
+const lastByUser = db.prepare('SELECT created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1');
 
 // Returns { convId, conv, member } and throws 403/404 via requireMember.
 function ctx(req) {
@@ -46,10 +48,6 @@ function loadMessage(convId, messageId) {
   const row = findMsg.get(messageId, convId);
   if (!row) throw new HttpError(404, 'Message not found');
   return row;
-}
-function emitMessage(req, convId, event, message) {
-  const io = req.app.get('io');
-  if (io) emitToConversation(io, convId, event, message);
 }
 const isHidden = (messageId) => hiddenAt.get(messageId)?.hidden_at != null;
 
@@ -70,6 +68,8 @@ async function screenForBlockMode(body) {
 
 const listQuery = z.object({
   before: z.coerce.number().int().positive().optional(),
+  after: z.coerce.number().int().positive().optional(),
+  around: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 const attachmentSchema = z.object({
@@ -81,30 +81,83 @@ const postSchema = z.object({
   body: z.string().trim().max(4000).default(''),
   replyToId: z.coerce.number().int().positive().nullable().optional(),
   attachment: attachmentSchema.nullable().optional(),
+  clientId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
 const reactionSchema = z.object({ emoji: z.string().trim().min(1).max(16) });
 const reportSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
-// --- list (paginated, ascending in response) ---
+const rowsToMessages = (rows, viewer) => rows.map((r) => serializeMessageRow(r, viewer));
+
+// --- list ---
+// Default / ?before=: latest or older page, ascending. ?after=: newer page. ?around=: window centred on a message.
 router.get('/', validate(listQuery, 'query'), (req, res) => {
   const { convId } = ctx(req);
-  const { before, limit } = req.query;
+  const { before, after, around, limit } = req.query;
+
+  if (around) {
+    const target = findMsg.get(around, convId);
+    if (!target) throw new HttpError(404, 'Message not found');
+    // Split the quota (limit - 1 besides the target) between older and newer, giving any unused side to the other.
+    const total = limit - 1;
+    const older = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?')
+      .all(convId, around, total + 1);
+    const newer = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id ASC LIMIT ?')
+      .all(convId, around, total + 1);
+    const oAvail = Math.min(older.length, total);
+    const nAvail = Math.min(newer.length, total);
+    let o = Math.min(oAvail, Math.floor(total / 2));
+    const n = Math.min(nAvail, total - o);
+    o = Math.min(oAvail, total - n);
+    const rows = [...older.slice(0, o).reverse(), target, ...newer.slice(0, n)];
+    return res.json({
+      messages: rowsToMessages(rows, req.user),
+      hasMore: older.length > o,
+      hasNewer: newer.length > n,
+    });
+  }
+
+  if (after) {
+    const rows = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id ASC LIMIT ?')
+      .all(convId, after, limit + 1);
+    return res.json({ messages: rowsToMessages(rows.slice(0, limit), req.user), hasNewer: rows.length > limit });
+  }
+
   const rows = before
     ? db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(convId, before, limit + 1)
     : db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?').all(convId, limit + 1);
   const hasMore = rows.length > limit;
-  const messages = rows.slice(0, limit).reverse().map((r) => serializeMessageRow(r, req.user));
-  res.json({ messages, hasMore });
+  const page = rows.slice(0, limit).reverse();
+  // The latest page has nothing newer; an older page may still have newer messages after it.
+  const hasNewer = before && page.length
+    ? !!db.prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND id > ? LIMIT 1').get(convId, page[page.length - 1].id)
+    : false;
+  res.json({ messages: rowsToMessages(page, req.user), hasMore, hasNewer });
+});
+
+// --- replies to one message (ascending, max 200) ---
+router.get('/:messageId/replies', (req, res) => {
+  const { convId } = ctx(req);
+  const mid = parseId(req.params.messageId);
+  loadMessage(convId, mid);
+  const rows = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND reply_to_id = ? ORDER BY id ASC LIMIT 200')
+    .all(convId, mid);
+  res.json({ messages: rowsToMessages(rows, req.user) });
 });
 
 // --- create ---
 router.post('/', validate(postSchema), async (req, res) => {
   assertCanPost(req.user);
-  const { convId, conv } = ctx(req);
+  const { convId, conv, member } = ctx(req);
   const me = req.user.id;
-  const { body, replyToId, attachment } = req.body;
+  const { body, replyToId, attachment, clientId } = req.body;
   if (!body && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
+
+  // Idempotent retry: same sender + conversation + clientId within 10 minutes returns the stored message.
+  const dupFrom = now() - CLIENT_ID_WINDOW_MS;
+  const existingId = (clientId ? findClientDup.get(me, convId, clientId, dupFrom) : undefined)?.id;
+  if (existingId) return res.status(200).json({ message: serializeMessage(existingId, req.user) });
+
   if (conv.type === 'dm') {
     const other = otherDmMember.get(convId, me);
     if (other && isBlockedBetween(me, other.user_id)) throw new HttpError(403, 'You cannot message this user');
@@ -113,6 +166,20 @@ router.post('/', validate(postSchema), async (req, res) => {
     const target = replyTarget.get(replyToId);
     if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
   }
+
+  // Slow mode: group owner/admin and site admins are exempt.
+  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || req.user.role === 'admin';
+  const slow = conv.slow_mode_seconds ?? 0;
+  if (slow > 0 && !exempt) {
+    const last = lastByUser.get(convId, me);
+    const waitMs = last ? last.created_at + slow * 1000 - now() : 0;
+    if (waitMs > 0) {
+      const retryAfter = Math.ceil(waitMs / 1000);
+      return res.status(429).json({ error: `Slow mode is on: wait ${retryAfter}s`, retryAfter });
+    }
+  }
+
+  const flagHits = screenForBlocklist(body);
 
   const mode = moderationPlan(body);
   let screen = null;
@@ -123,18 +190,23 @@ router.post('/', validate(postSchema), async (req, res) => {
   }
 
   const t = now();
-  const id = tx(() => {
+  const result = tx(() => {
+    // Re-check inside the transaction: a concurrent retry may have inserted the same clientId while we awaited.
+    const dup = clientId ? findClientDup.get(me, convId, clientId, dupFrom) : undefined;
+    if (dup) return { id: dup.id, duplicate: true };
     const info = insertMsg.run(
       convId, me, body, replyToId ?? null,
-      attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status,
+      attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId ?? null,
     );
     const mid = Number(info.lastInsertRowid);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, convId);
     db.prepare('UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?').run(mid, convId, me);
     // A new message un-archives the chat for everyone else.
     db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?').run(convId, me);
-    return mid;
+    return { id: mid, duplicate: false };
   });
+  if (result.duplicate) return res.status(200).json({ message: serializeMessage(result.id, req.user) });
+  const id = result.id;
 
   const v = screen?.verdict;
   if (v?.violation) {
@@ -143,12 +215,14 @@ router.post('/', validate(postSchema), async (req, res) => {
       reason: v.reason, source: 'ai', model: getSetting('moderation_model'), silent: true,
     });
   }
+  recordBlocklistFlag({ flagHits, messageId: id, userId: me, conversationId: convId, body });
 
-  const hidden = isHidden(id);
   const io = req.app.get('io');
-  const ids = mentions?.saveMentions?.(id, convId, body) ?? [];
-  emitMessage(req, convId, 'message:new', serializeMessage(id, null));
-  if (!hidden && ids.length && io) mentions?.emitMentions?.(io, id, convId, me, ids);
+  const hidden = isHidden(id);
+  const ids = saveMentions(id, convId, body);
+  emitMessageToMembers(io, convId, 'message:new', id);
+  if (replyToId) emitMessageToMembers(io, convId, 'message:updated', replyToId); // parent's replyCount changed
+  if (!hidden && ids.length && io) emitMentions(io, id, convId, me, ids);
   if (mode === 'async') void moderateMessage(id);
 
   res.status(201).json({ message: serializeMessage(id, req.user) });
@@ -163,6 +237,8 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
   if (row.user_id !== req.user.id) throw new HttpError(403, 'Only the author can edit this message');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   const { body } = req.body;
+
+  const flagHits = screenForBlocklist(body);
 
   const mode = moderationPlan(body);
   let screen = null;
@@ -181,9 +257,10 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
       reason: v.reason, source: 'ai', model: getSetting('moderation_model'), silent: true,
     });
   }
+  recordBlocklistFlag({ flagHits, messageId: mid, userId: req.user.id, conversationId: convId, body });
 
-  mentions?.saveMentions?.(mid, convId, body);
-  emitMessage(req, convId, 'message:updated', serializeMessage(mid, null));
+  saveMentions(mid, convId, body);
+  emitMessageToMembers(req.app.get('io'), convId, 'message:updated', mid);
   if (mode === 'async') void moderateMessage(mid);
 
   res.json({ message: serializeMessage(mid, req.user) });
@@ -203,7 +280,7 @@ router.delete('/:messageId', (req, res) => {
         .run(now(), mid);
       db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
     });
-    emitMessage(req, convId, 'message:updated', serializeMessage(mid, null));
+    emitMessageToMembers(req.app.get('io'), convId, 'message:updated', mid);
   }
   res.status(204).end();
 });
@@ -222,7 +299,7 @@ router.post('/:messageId/reactions', validate(reactionSchema), (req, res) => {
     if (exists) deleteReaction.run(mid, me, emoji);
     else insertReaction.run(mid, me, emoji, now());
   });
-  emitMessage(req, convId, 'message:updated', serializeMessage(mid, null));
+  emitMessageToMembers(req.app.get('io'), convId, 'message:updated', mid);
   res.json({ message: serializeMessage(mid, req.user) });
 });
 

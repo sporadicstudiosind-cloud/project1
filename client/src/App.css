@@ -10,7 +10,7 @@
   height: 28px;
   border-radius: 50%;
   border: 3px solid var(--border);
-  border-top-color: var(--accent);
+  border-top-color: var(--accent-solid);
   animation: spin 0.8s linear infinite;
 }
 
@@ -32,9 +32,10 @@
 .brand-mark {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), #c084fc);
-  color: #fff;
+  border-radius: var(--radius-md);
+  /* End stop chosen so white text stays at 5:1 or better across the whole mark. */
+  background: linear-gradient(135deg, var(--accent-solid), var(--brand-end));
+  color: var(--on-solid);
   display: grid;
   place-items: center;
   font-weight: 800;
@@ -44,41 +45,95 @@
 .brand-lg {
   width: 52px;
   height: 52px;
-  border-radius: 16px;
-  font-size: 24px;
+  border-radius: var(--radius-bubble);
+  font-size: var(--fs-2xl);
 }
 
 .muted-text {
-  color: var(--text-muted);
-  font-size: 13px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
   margin: 0;
 }
 
+/* Visually hidden, still read by screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.help-text {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* Text colour for errors and status. Use the text tokens, never the raw status colour. */
 .form-error {
-  color: var(--danger);
-  font-size: 14px;
-  margin: 4px 0;
+  color: var(--danger-text);
+  font-size: var(--fs-md);
+  margin: var(--space-1) 0;
 }
 
 .notice-ok {
-  color: var(--online);
-  font-size: 14px;
+  color: var(--success-text);
+  font-size: var(--fs-md);
 }
 
 .error-text {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+}
+
+.field-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* Section and eyebrow label: the one treatment for section titles, stat labels and group headers. */
+.eyebrow {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  text-transform: uppercase;
+  letter-spacing: var(--ls-caps);
+  color: var(--text-3);
+}
+
+/* Shared surface for a card-like container. */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
 }
 
@@ -86,18 +141,29 @@
   flex: 1;
 }
 
+/* Form fields. Boundary is --border-strong (3:1), fill is --field-bg. Focus uses the global ring. */
 .input {
   width: 100%;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  border-radius: 10px;
-  padding: 9px 12px;
-  outline: none;
-  transition: border-color 0.15s;
+  min-height: 36px;
+  border: 1px solid var(--border-strong);
+  background: var(--field-bg);
+  color: var(--text-1);
+  border-radius: var(--radius-md);
+  padding: 8px var(--space-3);
+  transition: border-color var(--dur-base);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .input:focus {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger-text);
 }
 
 textarea.input {
@@ -106,75 +172,111 @@ textarea.input {
 }
 
 select.input {
-  padding: 8px 10px;
+  padding: 8px var(--space-3);
 }
 
 .color-input {
   width: 44px;
   height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--field-bg);
   padding: 2px;
   cursor: pointer;
 }
 
+/* Buttons. Heights: 28 (small), 36 (default), 44 on touch. Primary is accent-solid with on-solid text (5.7:1).
+   Secondary and danger outlines use --border-strong so the button edge is visible (3:1). */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--border);
+  gap: var(--space-2);
+  min-height: 36px;
+  border: 1px solid var(--border-strong);
   background: var(--surface);
-  border-radius: 10px;
-  padding: 9px 16px;
-  font-weight: 600;
+  color: var(--text-1);
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  font-weight: var(--fw-semibold);
   white-space: nowrap;
-  transition: background 0.15s, opacity 0.15s;
+  transition: background var(--dur-base), opacity var(--dur-base);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
+/* Disabled: one value (.5), colour and border kept, so the state is visible but clearly inactive. */
 .btn:disabled {
   opacity: 0.5;
 }
 
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--on-solid);
 }
 
 .btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* Destructive confirmation: filled. */
+.btn.primary.danger {
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: var(--on-solid);
+}
+
+.btn.primary.danger:hover:not(:disabled) {
+  background: var(--danger-solid);
+  filter: brightness(0.92);
 }
 
 .btn.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .btn.ghost {
   background: transparent;
   border-color: transparent;
+  color: var(--text-2);
+}
+
+.btn.ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-1);
 }
 
 .btn.small {
-  padding: 5px 10px;
-  font-size: 13px;
+  min-height: 28px;
+  padding: 0 var(--space-2) 0 var(--space-2);
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-sm);
 }
 
 .btn.block {
   width: 100%;
 }
 
+@media (hover: none) {
+  .btn {
+    min-height: 44px;
+  }
+
+  .btn.small {
+    min-height: 36px;
+  }
+}
+
 .link-btn {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent);
-  font-weight: 600;
+  color: var(--accent-text);
+  font-weight: var(--fw-semibold);
 }
 
 .stack {
@@ -219,87 +321,186 @@ select.input {
   gap: 6px;
 }
 
+/* Removable selection chip (for example people in a group form). */
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  background: var(--surface-active);
-  border-radius: 999px;
-  padding: 4px 6px 4px 12px;
-  font-size: 13px;
+  gap: var(--space-1);
+  background: var(--accent-tint);
+  color: var(--text-1);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-3);
+  font-size: var(--fs-sm);
 }
 
+/* Remove button inside a chip. 24px minimum target. */
 .chip-x {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
   border: 0;
   background: none;
   font-size: 16px;
   line-height: 1;
-  padding: 0 4px;
-  color: var(--text-muted);
+  padding: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
 }
 
+/* Icon button. 34px in headers. */
 .icon-btn {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   border: 0;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-2);
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-base), color var(--dur-base);
 }
 
 .icon-btn:hover:not(:disabled) {
   background: var(--surface-hover);
-  color: var(--text);
+  color: var(--text-1);
 }
 
 .icon-btn:disabled {
   opacity: 0.5;
 }
 
-.badge-role {
-  font-size: 11px;
-  font-weight: 700;
+/* Count badge: unread, mentions, admin tab counts. Accent fill by default, danger variant for alerts. */
+.count-badge,
+.unread-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--accent-solid);
+  color: var(--on-solid);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.count-badge.danger {
+  background: var(--danger-solid);
+}
+
+/* Role tag (owner, admin, member). Also used by the admin console. */
+.badge-role,
+.role-badge {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--text-muted);
+  letter-spacing: var(--ls-caps);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-2);
   flex-shrink: 0;
 }
 
 .section-title {
-  font-size: 12px;
-  font-weight: 700;
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-faint);
-  margin-top: 8px;
+  letter-spacing: var(--ls-caps);
+  color: var(--text-3);
+}
+
+/* Tabs. Underline style for a set of views. The active tab is accent text with an accent-solid underline. */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.tab {
+  position: relative;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.tab:hover:not(:disabled) {
+  color: var(--text-1);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--accent-text);
+}
+
+.tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-solid);
 }
 
 .modal-foot {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 /* ---------- Avatars & presence ---------- */
+/* Size comes from --avatar-size so components can pick a size class instead of inline width and height.
+   Initials are 38% of the size. Ink is --avatar-ink when a component sets it (see client/src/ui-color.ts,
+   readableTextColor(hex)); otherwise white. */
 .avatar {
-  width: 40px;
-  height: 40px;
+  --avatar-size: 40px;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
-  font-weight: 700;
+  color: var(--avatar-ink, var(--on-solid));
+  font-size: calc(var(--avatar-size) * 0.38);
+  font-weight: var(--fw-bold);
   flex-shrink: 0;
   overflow: hidden;
   user-select: none;
+}
+
+.avatar--24 {
+  --avatar-size: 24px;
+}
+
+.avatar--28 {
+  --avatar-size: 28px;
+}
+
+.avatar--32 {
+  --avatar-size: 32px;
+}
+
+.avatar--40 {
+  --avatar-size: 40px;
+}
+
+.avatar--56 {
+  --avatar-size: 56px;
+}
+
+.avatar--64 {
+  --avatar-size: 64px;
 }
 
 .avatar img {
@@ -345,10 +546,10 @@ select.input {
   min-height: 100%;
   display: grid;
   place-items: center;
-  padding: 24px 16px;
+  padding: var(--space-6) var(--space-4);
   background:
-    radial-gradient(circle at 15% 10%, rgba(109, 94, 252, 0.18), transparent 40%),
-    radial-gradient(circle at 85% 90%, rgba(192, 132, 252, 0.16), transparent 40%),
+    radial-gradient(circle at 15% 10%, color-mix(in srgb, var(--accent-solid) 18%, transparent), transparent 40%),
+    radial-gradient(circle at 85% 90%, color-mix(in srgb, var(--brand-glow) 16%, transparent), transparent 40%),
     var(--bg);
 }
 
@@ -357,29 +558,30 @@ select.input {
   max-width: 380px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-2xl);
   padding: 28px;
-  box-shadow: var(--shadow);
-  animation: fade-in 0.25s ease-out;
+  box-shadow: var(--shadow-3);
+  animation: fade-in var(--dur-base) ease-out;
 }
 
 .auth-brand {
   display: flex;
   align-items: center;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
 }
 
 .auth-brand h1 {
   margin: 0;
-  font-size: 22px;
-  letter-spacing: -0.01em;
+  font-size: var(--fs-2xl);
+  line-height: var(--lh-2xl);
+  letter-spacing: var(--ls-tight);
 }
 
 .auth-sub {
   text-align: center;
-  margin: 8px 0 20px;
+  margin: var(--space-2) 0 var(--space-5);
 }
 
 .auth-form {
@@ -421,9 +623,9 @@ select.input {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 700;
-  font-size: 17px;
-  letter-spacing: -0.01em;
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-lg);
+  letter-spacing: var(--ls-tight);
 }
 
 .head-actions {
@@ -431,15 +633,22 @@ select.input {
   gap: 2px;
 }
 
+/* Search field. The wrapper carries the boundary and the focus ring; the bare input inside has no outline of its own. */
 .sidebar-filter {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 4px 12px 8px;
+  gap: var(--space-2);
+  margin: var(--space-1) var(--space-3) var(--space-2);
   padding: 0 10px;
-  background: var(--bg);
-  border-radius: 10px;
-  color: var(--text-faint);
+  min-height: 36px;
+  background: var(--field-bg);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-2);
+}
+
+.sidebar-filter:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
 .sidebar-filter input {
@@ -461,19 +670,20 @@ select.input {
 .conv-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   padding: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background var(--dur-fast);
 }
 
 .conv-item:hover {
   background: var(--surface-hover);
 }
 
+/* Selected row: accent tint. Its text (title, time, preview) is checked against the tint: 4.6:1 or better. */
 .conv-item.active {
-  background: var(--surface-active);
+  background: var(--accent-tint);
 }
 
 .conv-body {
@@ -501,39 +711,25 @@ select.input {
 }
 
 .conv-time {
-  font-size: 12px;
-  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
   flex-shrink: 0;
 }
 
 .conv-preview {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
 }
 
-.unread-badge {
-  background: var(--accent);
-  color: var(--accent-contrast);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
 .empty-list {
-  padding: 28px 16px;
-  color: var(--text-muted);
+  padding: 28px var(--space-4);
+  color: var(--text-2);
   text-align: center;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 /* ---------- Main / chat ---------- */
@@ -597,8 +793,8 @@ select.input {
 }
 
 .chat-sub {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -625,19 +821,21 @@ select.input {
 .loading-more,
 .chat-empty {
   text-align: center;
-  color: var(--text-faint);
-  font-size: 13px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
   padding: 12px;
 }
 
 .day-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   margin: 16px 0 10px;
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--ls-caps);
+  text-transform: uppercase;
 }
 
 .day-divider::before,
@@ -700,39 +898,40 @@ select.input {
 }
 
 .msg-author {
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-sm);
 }
 
 .msg-time {
-  font-size: 11px;
-  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
 }
 
 .bubble {
   position: relative;
   background: var(--bubble-other);
-  border-radius: 16px;
+  color: var(--text-1);
+  border-radius: var(--radius-bubble);
   border-top-left-radius: 5px;
   padding: 8px 12px;
   max-width: 100%;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-1);
   overflow-wrap: anywhere;
 }
 
 .message.cont .bubble {
-  border-top-left-radius: 16px;
+  border-top-left-radius: var(--radius-bubble);
 }
 
 .message.mine .bubble {
   background: var(--bubble-mine);
   color: var(--bubble-mine-text);
-  border-top-left-radius: 16px;
+  border-top-left-radius: var(--radius-bubble);
   border-top-right-radius: 5px;
 }
 
 .message.mine.cont .bubble {
-  border-top-right-radius: 16px;
+  border-top-right-radius: var(--radius-bubble);
 }
 
 .message.deleted .bubble {
@@ -743,19 +942,19 @@ select.input {
 
 .msg-body {
   white-space: pre-wrap;
-  line-height: 1.45;
+  line-height: var(--lh-md);
 }
 
 .msg-body em {
-  color: var(--text-faint);
+  color: var(--text-2);
 }
 
 .msg-body code {
   font-family: var(--mono);
   font-size: 0.92em;
-  background: rgba(127, 127, 160, 0.18);
+  background: var(--code-bg);
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
 }
 
 .msg-body a {
@@ -765,12 +964,23 @@ select.input {
 }
 
 .message:not(.mine) .msg-body a {
-  color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Own bubbles are accent-solid. Everything that sits on them uses on-solid, never a faded grey. */
+.message.mine .msg-body em,
+.message.mine .edited,
+.message.mine .msg-body a {
+  color: inherit;
+}
+
+.message.mine .msg-body code {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .edited {
-  font-size: 11px;
-  opacity: 0.7;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
   margin-left: 6px;
 }
 
@@ -779,32 +989,45 @@ select.input {
   flex-direction: column;
   min-width: 0;
   max-width: 100%;
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--accent-solid);
   background: var(--surface-hover);
-  border-radius: 8px;
-  padding: 4px 8px;
-  margin-bottom: 4px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: var(--fs-xs);
+}
+
+.message.mine .reply-quote {
+  border-left-color: var(--on-solid);
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .rq-author {
-  font-weight: 600;
-  color: var(--accent);
+  font-weight: var(--fw-semibold);
+  color: var(--accent-text);
+}
+
+.message.mine .rq-author {
+  color: var(--on-solid);
 }
 
 .rq-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-muted);
+  color: var(--text-2);
+}
+
+.message.mine .rq-text {
+  color: inherit;
 }
 
 .attach-image img {
   display: block;
   max-width: min(320px, 100%);
   max-height: 320px;
-  border-radius: 12px;
-  margin-top: 4px;
+  border-radius: var(--radius-lg);
+  margin-top: var(--space-1);
 }
 
 .attach-file {
@@ -825,27 +1048,30 @@ select.input {
 }
 
 .edit-hint {
-  font-size: 11px;
-  color: var(--text-faint);
-  margin-top: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  margin-top: var(--space-1);
 }
 
 .reactions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 
+/* Reaction chip. "Mine" is an accent border and tint, plus a count in bold, so it is not colour alone. */
 .reaction-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid var(--border);
+  height: 24px;
+  border: 1px solid var(--border-strong);
   background: var(--surface);
-  border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 13px;
+  color: var(--text-1);
+  border-radius: var(--radius-pill);
+  padding: 2px var(--space-2);
+  font-size: var(--fs-sm);
 }
 
 .reaction-chip:hover {
@@ -853,22 +1079,24 @@ select.input {
 }
 
 .reaction-chip.mine {
-  border-color: var(--accent);
-  background: var(--surface-active);
+  border-color: var(--accent-text);
+  background: var(--accent-tint);
+  font-weight: var(--fw-semibold);
 }
 
 .reaction-count {
-  font-size: 12px;
-  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 .msg-error {
-  font-size: 12px;
-  color: var(--danger);
+  font-size: var(--fs-xs);
+  color: var(--danger-text);
   margin-top: 2px;
 }
 
-/* Hover actions: always in the DOM, faded in on hover so they stay clickable. */
+/* Hover actions for pointer devices. Hidden on touch (see the hover: none rule below); the long-press
+   menu replaces them there. */
 .msg-actions {
   position: absolute;
   top: -8px;
@@ -878,10 +1106,10 @@ select.input {
   padding: 2px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-fast);
 }
 
 .message:hover .msg-actions,
@@ -892,7 +1120,7 @@ select.input {
 .msg-actions .icon-btn {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .reaction-picker {
@@ -904,10 +1132,10 @@ select.input {
   padding: 4px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  box-shadow: var(--shadow);
-  z-index: 5;
-  animation: fade-in 0.12s ease-out;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-2);
+  z-index: var(--z-raised);
+  animation: fade-in var(--dur-base) ease-out;
 }
 
 .reaction-picker button {
@@ -917,43 +1145,42 @@ select.input {
   border-radius: 50%;
   background: none;
   font-size: 20px;
-  transition: transform 0.1s, background 0.1s;
+  transition: background var(--dur-fast);
 }
 
 .reaction-picker button:hover {
   background: var(--surface-hover);
-  transform: scale(1.12);
-}
-
-.seen-by {
-  align-self: flex-end;
-  font-size: 11px;
-  color: var(--text-faint);
-  margin: 3px 4px 8px;
 }
 
 .typing {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
   padding: 2px 20px 0;
   min-height: 20px;
   font-style: italic;
 }
 
-/* Composer */
+/* Composer. The box has its own boundary (--border-strong) and the focus ring is drawn on the wrapper,
+   so the bare textarea inside has no outline of its own. */
 .composer-wrap {
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 10px 12px 12px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: var(--space-1-5);
   background: var(--bg);
-  border-radius: 16px;
-  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-bubble);
+  padding: 5px;
+}
+
+.composer:focus-within {
+  border-color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 
 .composer textarea {
@@ -962,24 +1189,24 @@ select.input {
   resize: none;
   border: 0;
   background: transparent;
-  padding: 9px 6px;
+  padding: 9px var(--space-1-5);
   outline: none;
   max-height: 160px;
-  line-height: 1.4;
+  line-height: var(--lh-md);
   min-height: 24px;
 }
 
 .send-btn {
   width: 38px;
   height: 38px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   border: 0;
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--accent-solid);
+  color: var(--on-solid);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  transition: background 0.15s, opacity 0.15s;
+  transition: background var(--dur-base), opacity var(--dur-base);
 }
 
 .send-btn:hover:not(:disabled) {
@@ -987,18 +1214,18 @@ select.input {
 }
 
 .send-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.5;
 }
 
 .reply-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  border-left: 3px solid var(--accent);
-  background: var(--bg);
-  padding: 6px 8px 6px 10px;
-  border-radius: 10px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  border-left: 3px solid var(--accent-solid);
+  background: var(--surface-inset);
+  padding: 6px var(--space-2) 6px 10px;
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-2);
 }
 
 .reply-bar-text {
@@ -1006,23 +1233,23 @@ select.input {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .reply-bar-body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-muted);
+  color: var(--text-2);
 }
 
 .attach-pending {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 6px;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  margin-bottom: var(--space-1-5);
 }
 
 .attach-pending-name {
@@ -1040,24 +1267,25 @@ select.input {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(10, 12, 20, 0.45);
+  background: var(--scrim);
   display: grid;
   place-items: center;
-  padding: 16px;
-  z-index: 50;
-  animation: fade-in 0.15s ease-out;
+  padding: var(--space-4);
+  z-index: var(--z-modal);
+  animation: fade-in var(--dur-base) ease-out;
 }
 
+/* Dialog base. On phones it becomes a bottom sheet (see the max-width: 767px block). */
 .modal {
   background: var(--surface);
-  color: var(--text);
+  color: var(--text-1);
   width: min(480px, 100%);
   max-height: min(680px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
+  border-radius: var(--radius-2xl);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-3);
   overflow: hidden;
 }
 
@@ -1070,7 +1298,8 @@ select.input {
 
 .modal-head h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
 }
 
 .modal-body {
@@ -1078,7 +1307,7 @@ select.input {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 0;
 }
 
@@ -1092,12 +1321,13 @@ select.input {
   padding: 0 8px;
 }
 
+/* List row. Hover is --surface-hover. Selected is the accent tint with accent text. */
 .result-item {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 
@@ -1106,7 +1336,11 @@ select.input {
 }
 
 .result-item.selected {
-  background: var(--surface-active);
+  background: var(--accent-tint);
+}
+
+.result-item.selected .result-name {
+  color: var(--accent-text);
 }
 
 .result-text {
@@ -1151,9 +1385,23 @@ select.input {
 }
 
 /* ---------- Responsive ---------- */
+/* Touch: the always-visible strip covered the message above it. It is hidden here. A tap or long-press can
+   add .is-open to .msg-actions; the strip then appears below the bubble at touch-size targets. */
 @media (hover: none) {
   .msg-actions {
+    display: none;
+  }
+
+  .msg-actions.is-open {
+    display: flex;
     opacity: 1;
+    top: 100%;
+    margin-top: var(--space-1);
+  }
+
+  .msg-actions.is-open .icon-btn {
+    width: 36px;
+    height: 36px;
   }
 }
 
@@ -1191,7 +1439,7 @@ select.input {
   .modal {
     width: 100%;
     max-height: 92dvh;
-    border-radius: 18px 18px 0 0;
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
   }
 
   .reaction-picker {
@@ -1199,12 +1447,56 @@ select.input {
   }
 }
 
-/* Current-user card (sidebar footer) */
-.me-card { display: flex; align-items: center; gap: 10px; margin: 8px; padding: 8px 10px; border: 0; border-radius: 12px;
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-top: 1px solid var(--border, transparent); }
-.me-card:hover { background: var(--surface-active); }
-.me-avatar { position: relative; display: inline-flex; flex-shrink: 0; }
-.me-avatar .presence-dot { position: absolute; right: -1px; bottom: -1px; }
-.me-text { display: flex; flex-direction: column; min-width: 0; }
-.me-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.me-status { font-size: 12px; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Current-user card (sidebar footer). Hover is --surface-hover, like every other row. */
+.me-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2);
+  padding: var(--space-2) 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.me-card:hover {
+  background: var(--surface-hover);
+}
+
+.me-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.me-avatar .presence-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+}
+
+.me-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.me-name {
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.me-status {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

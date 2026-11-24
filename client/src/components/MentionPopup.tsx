@@ -57,6 +57,7 @@ export function MentionPopup({ items, activeIndex, onPick, onHover }: MentionPop
       {items.map((c, i) => (
         <button
           key={c.key}
+          id={`mention-option-${i}`}
           type="button"
           role="option"
           aria-selected={i === activeIndex}
@@ -84,13 +85,18 @@ export function MentionPopup({ items, activeIndex, onPick, onHover }: MentionPop
 }
 
 /**
- * @mention autocomplete for the composer textarea. The composer forwards text changes
- * and key presses; `popup` is rendered above the input while suggestions are open.
+ * @mention autocomplete for the composer textarea. The composer forwards text changes and key presses;
+ * `popup` is rendered above the input while suggestions are open.
+ *
+ * Caret placement: pick() writes the target caret into `caretRef` and changes the text. The composer applies
+ * it in a layout effect after React has committed the new value, so keys typed right after a pick land at
+ * the caret and are never reordered (no timers involved).
  */
 export function useMentionAutocomplete(
   conversationId: number,
   taRef: RefObject<HTMLTextAreaElement | null>,
   setText: (text: string) => void,
+  caretRef: { current: [number, number] | null },
 ) {
   const state = useAppState()
   const conv = state.conversations[conversationId]
@@ -114,15 +120,12 @@ export function useMentionAutocomplete(
     const insert = `@${c.username} `
     const next = el.value.slice(0, token.start) + insert + el.value.slice(caret)
     const pos = token.start + insert.length
+    caretRef.current = [pos, pos]
     setText(next)
     setToken(null)
-    window.setTimeout(() => {
-      el.focus()
-      el.setSelectionRange(pos, pos)
-    }, 0)
   }
 
-  /** Returns true when the key was consumed by the popup (so the composer must not send/newline). */
+  /** Returns true when the key was consumed by the popup (so the composer must not send or add a newline). */
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (!open) return false
     if (e.key === 'ArrowDown') {
@@ -152,5 +155,5 @@ export function useMentionAutocomplete(
     <MentionPopup items={items} activeIndex={activeIndex} onPick={pick} onHover={setIndex} />
   ) : null
 
-  return { onTextChange, onKeyDown, popup }
+  return { onTextChange, onKeyDown, popup, activeDescendant: open ? `mention-option-${activeIndex}` : undefined }
 }

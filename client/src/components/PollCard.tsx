@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { closePoll, votePoll } from '../featureActions'
 import { errorMessage } from '../api'
 import type { Conversation, Me, Message, Poll } from '../types'
+import { Tooltip } from '../ui'
 import { Avatar } from './Avatar'
 import './features.css'
 
@@ -83,11 +84,13 @@ export function PollCard({ msg, poll, conv, me }: PollCardProps) {
                 </span>
               </button>
               {voters.length > 0 && (
-                <div className="poll-voters" title={voters.map((v) => v.displayName).join(', ')}>
-                  {voters.map((v) => (
-                    <Avatar key={v.id} name={v.displayName} color={v.avatarColor} url={v.avatarUrl} size={18} />
-                  ))}
-                </div>
+                <Tooltip label={`Voted: ${voters.map((v) => v.displayName).join(', ')}`}>
+                  <div className="poll-voters" role="img" aria-label={`Voted: ${voters.map((v) => v.displayName).join(', ')}`} tabIndex={0}>
+                    {voters.map((v) => (
+                      <Avatar key={v.id} name={v.displayName} color={v.avatarColor} url={v.avatarUrl} size={18} />
+                    ))}
+                  </div>
+                </Tooltip>
               )}
             </div>
           )

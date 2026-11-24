@@ -2,10 +2,36 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="SillyChat: direct messages and group chats with reactions, polls, search and read receipts." />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#eef0f6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1016" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>SillyChat</title>
+    <script>
+      // ---- v3:SHELL ---- no-flash bootstrap: apply the stored theme and cached branding before first paint.
+      (function () {
+        try {
+          var theme = localStorage.getItem('sillychat-theme');
+          if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+          var brand = JSON.parse(localStorage.getItem('sillychat-brand') || 'null');
+          if (brand && typeof brand.appName === 'string' && brand.appName) document.title = brand.appName;
+          if (brand && /^#[0-9a-fA-F]{6}$/.test(brand.accentColor || '')) {
+            var c = brand.accentColor, s = document.documentElement.style;
+            var n = parseInt(c.slice(1), 16);
+            var ch = function (v) { v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+            var lum = 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+            s.setProperty('--accent-solid', c);
+            s.setProperty('--accent-hover', 'color-mix(in srgb, ' + c + ' 86%, #000)');
+            s.setProperty('--accent-text', 'light-dark(' + c + ', color-mix(in srgb, ' + c + ' 65%, #fff))');
+            s.setProperty('--on-solid', 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? '#ffffff' : '#000000');
+          }
+        } catch (e) {
+          // Storage blocked or corrupt: the app renders with the defaults.
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

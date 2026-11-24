@@ -77,6 +77,12 @@ export type FlagRow = {
   status: string; reviewed_by: number | null; reviewed_at: number | null; created_at: number;
 };
 
+/** Batch-safe strike recount for many users in one statement (same rule as recomputeStrikes). */
+export const strikesStmt = (db: D1Database, userIdsJson: string) => stmt(db, `UPDATE users SET strikes = (
+    SELECT COUNT(*) FROM moderation_flags f WHERE f.user_id = users.id AND f.status != 'dismissed' AND f.severity != 'low'
+      AND (f.source != 'report' OR f.status = 'upheld')
+  ) WHERE id IN (SELECT value FROM json_each(?))`, userIdsJson);
+
 /** Strikes = non-dismissed flags with severity above low. Open reports do not count until upheld. */
 export async function recomputeStrikes(env: Env, userId: number): Promise<number> {
   const n = (await first<{ n: number }>(env.DB, `SELECT COUNT(*) AS n FROM moderation_flags
@@ -229,7 +235,7 @@ function bumpAttempt(st: AiState, id: number, touched: number): number {
 }
 
 /** Message:updated for each id, serialized for non-admin viewers. One bulk read, one emit per message. Returns emits. */
-async function emitMessages(env: Env, ids: number[]): Promise<number> {
+export async function emitMessages(env: Env, ids: number[]): Promise<number> {
   if (!ids.length) return 0;
   const rows = await all<any>(env.DB, `SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
   if (!rows.length) return 0;
@@ -347,6 +353,41 @@ export async function sweep(env: Env): Promise<number | null> {
     if (ai) await saveAi(env, ai);
     sweeping = false;
   }
+}
+
+/**
+ * Admin: flag statistics for flags created in the last `days` days. Three GROUP BY queries, no per-day loops.
+ * dismissRate = dismissed / (upheld + dismissed), 0 when nothing was decided.
+ */
+export async function moderationStats(env: Env, days: number) {
+  const since = Date.now() - days * 86400e3;
+  const db = env.DB;
+  const [bySS, cats, totals] = await Promise.all([
+    all<{ source: string; severity: string; n: number }>(db,
+      'SELECT source, severity, COUNT(*) AS n FROM moderation_flags WHERE created_at >= ? GROUP BY source, severity', since),
+    all<{ cat: string; n: number }>(db,
+      `SELECT j.value AS cat, COUNT(*) AS n FROM moderation_flags f, json_each(f.categories) AS j
+        WHERE f.created_at >= ? AND j.type = 'text' GROUP BY j.value`, since),
+    first<{ upheld: number; dismissed: number; open: number }>(db,
+      `SELECT COALESCE(SUM(status = 'upheld'), 0) AS upheld, COALESCE(SUM(status = 'dismissed'), 0) AS dismissed,
+        COALESCE(SUM(status = 'open'), 0) AS open FROM moderation_flags WHERE created_at >= ?`, since),
+  ]);
+  const bySource: Record<'ai' | 'report' | 'admin', number> = { ai: 0, report: 0, admin: 0 };
+  const bySeverity: Record<'low' | 'medium' | 'high', number> = { low: 0, medium: 0, high: 0 };
+  for (const r of bySS) {
+    if (r.source in bySource) bySource[r.source as keyof typeof bySource] += Number(r.n);
+    if (r.severity in bySeverity) bySeverity[r.severity as keyof typeof bySeverity] += Number(r.n);
+  }
+  const byCategory: Record<string, number> = {};
+  for (const c of cats) byCategory[c.cat] = Number(c.n);
+  const upheld = Number(totals?.upheld ?? 0);
+  const dismissed = Number(totals?.dismissed ?? 0);
+  const decided = upheld + dismissed;
+  return {
+    byCategory, bySource, bySeverity, upheld, dismissed,
+    open: Number(totals?.open ?? 0),
+    dismissRate: decided ? Math.round((dismissed / decided) * 1000) / 1000 : 0,
+  };
 }
 
 /** Admin: provider quotas/cooldowns and backlog size. */

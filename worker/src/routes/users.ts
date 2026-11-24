@@ -25,6 +25,11 @@ const patchMeSchema = z.object({
     .optional(),
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),
   readReceipts: z.boolean().optional(),
+  customStatus: z.object({
+    text: z.string().trim().max(80),
+    emoji: z.string().trim().max(16).optional(),
+    expiresAt: z.number().int().nullable().optional(),
+  }).nullable().optional(),
 });
 
 const PATCH_COLUMNS = {
@@ -55,7 +60,7 @@ r.get('/search', async (c: Ctx) => {
   return c.json({ users: rows.map((u) => toPublicUser(u, on)) });
 });
 
-// GET /api/users/:id
+// GET /api/users/:id — profile: public fields + createdAt, and the conversations the viewer shares with them.
 r.get('/:id', async (c) => {
   const raw = c.req.param('id');
   const id = /^\d+$/.test(raw) ? Number(raw) : NaN;
@@ -63,7 +68,18 @@ r.get('/:id', async (c) => {
     ? await first<UserRow>(c.env.DB, 'SELECT * FROM users WHERE id = ?', id)
     : null;
   if (!row) throw new HttpError(404, 'User not found');
-  return c.json({ user: toPublicUser(row, await online(c)) });
+  const me = c.get('user');
+  const [on, mutual] = await Promise.all([
+    online(c),
+    all<{ id: number; type: string; name: string | null }>(c.env.DB, `SELECT c.id AS id, c.type AS type, c.name AS name FROM conversations c
+      JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
+      JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
+      ORDER BY c.updated_at DESC, c.id DESC LIMIT 50`, me.id, row.id),
+  ]);
+  return c.json({
+    user: { ...toPublicUser(row, on), createdAt: row.created_at },
+    mutualConversations: mutual.map((m) => ({ id: m.id, type: m.type, name: m.name ?? null })),
+  });
 });
 
 // PATCH /api/users/me
@@ -78,6 +94,13 @@ r.patch('/me', async (c) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     }
+  }
+  // Custom status: null or an empty status clears all three columns; expired statuses are hidden by the serializer.
+  if (input.customStatus !== undefined) {
+    const cs = input.customStatus;
+    const clear = cs == null || (!cs.text && !cs.emoji);
+    sets.push('status_text = ?', 'status_emoji = ?', 'status_expires_at = ?');
+    vals.push(clear ? null : cs!.text, clear ? null : (cs!.emoji ?? ''), clear ? null : (cs!.expiresAt ?? null));
   }
   let row: UserRow = me;
   if (sets.length) {

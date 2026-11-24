@@ -10,6 +10,11 @@ import { first, all, run } from './db';
 
 type Attachment = { userId: number; admin: boolean };
 
+// Pending delivered receipts: key `${conversationId}:${userId}` → latest message id seen by that user.
+const PENDING_KEY = 'pendingDelivered';
+const FLUSH_MS = 3000;
+type PendingMap = Record<string, { c: number; u: number; m: number }>;
+
 export class ChatHub extends DurableObject<Env> {
   /** Worker → hub: upgrade an authenticated request (userId verified by the Worker). */
   async fetch(request: Request): Promise<Response> {
@@ -114,17 +119,60 @@ export class ChatHub extends DurableObject<Env> {
     const others = await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?', conversationId, userId);
     await this.send(others.map((o) => o.user_id), 'typing', { conversationId, userId, displayName: u?.display_name ?? '', isTyping: !!data?.isTyping });
   }
+  /**
+   * Delivered receipts are NOT written per event (that was one D1 write per recipient per message). The latest id per
+   * (conversation, user) is kept in `pending`, persisted to DO storage so it survives hibernation, emitted at once,
+   * and flushed to D1 in one statement by alarm() at most every FLUSH_MS.
+   */
   private async onDelivered(userId: number, data: any) {
     const conversationId = Number(data?.conversationId);
     const messageId = Number(data?.messageId);
     if (![conversationId, messageId].every((n) => Number.isInteger(n) && n > 0)) return;
     const m = await first<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM messages WHERE id = ? AND conversation_id = ?', messageId, conversationId);
-    if (!m || m.user_id === userId || !(await this.isMember(conversationId, userId))) return;
-    const r = await run(this.env.DB, `UPDATE conversation_members SET last_delivered_message_id = ? WHERE conversation_id = ? AND user_id = ? AND last_delivered_message_id < ?`,
-      messageId, conversationId, userId, messageId);
-    if (!r.changes) return;
+    if (!m || m.user_id === userId) return;
+    const cm = await first<{ last_delivered_message_id: number }>(this.env.DB,
+      'SELECT last_delivered_message_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?', conversationId, userId);
+    if (!cm) return;
+    await this.loadPending();
+    const key = `${conversationId}:${userId}`;
+    const known = Math.max(cm.last_delivered_message_id ?? 0, this.pending[key]?.m ?? 0);
+    if (messageId <= known) return;
+    this.pending[key] = { c: conversationId, u: userId, m: messageId };
+    await this.ctx.storage.put(PENDING_KEY, this.pending);
+    await this.scheduleFlush();
     const members = await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', conversationId);
     await this.send(members.map((x) => x.user_id), 'conversation:delivered', { conversationId, userId, messageId });
+  }
+
+  private pending: PendingMap = {};
+  private pendingLoaded?: Promise<void>;
+  /** Loads the persisted pending receipts once per DO instance (after hibernation/eviction this runs again). */
+  private loadPending(): Promise<void> {
+    this.pendingLoaded ??= (async () => {
+      this.pending = (await this.ctx.storage.get<PendingMap>(PENDING_KEY)) ?? {};
+    })().catch((err) => { this.pendingLoaded = undefined; throw err; });
+    return this.pendingLoaded;
+  }
+  /** Ensures an alarm fires within FLUSH_MS (never later than one that is already set). */
+  private async scheduleFlush() {
+    const at = Date.now() + FLUSH_MS;
+    const current = await this.ctx.storage.getAlarm();
+    if (current == null || current > at) await this.ctx.storage.setAlarm(at);
+  }
+  /** One UPDATE ... FROM json_each for every pending receipt. Entries stay pending until D1 accepted them. */
+  private async flushDelivered() {
+    await this.loadPending();
+    const snap = { ...this.pending };
+    const entries = Object.values(snap);
+    if (!entries.length) return;
+    await run(this.env.DB, `UPDATE conversation_members SET last_delivered_message_id = x.m
+      FROM (SELECT json_extract(value, '$.c') AS c, json_extract(value, '$.u') AS u, json_extract(value, '$.m') AS m FROM json_each(?)) AS x
+      WHERE conversation_members.conversation_id = x.c AND conversation_members.user_id = x.u
+        AND conversation_members.last_delivered_message_id < x.m`, JSON.stringify(entries));
+    // Drop what was written; a newer value that arrived meanwhile stays pending.
+    for (const [k, v] of Object.entries(snap)) if (this.pending[k]?.m === v.m) delete this.pending[k];
+    if (Object.keys(this.pending).length) await this.ctx.storage.put(PENDING_KEY, this.pending);
+    else await this.ctx.storage.delete(PENDING_KEY);
   }
 
   // ---- moderation backlog timer (set by moderation.ts via scheduleModeration) ----
@@ -133,10 +181,21 @@ export class ChatHub extends DurableObject<Env> {
     const current = await this.ctx.storage.getAlarm();
     if (current == null || current > at) await this.ctx.storage.setAlarm(at);
   }
+  /** Flush delivered receipts first (one batch), then drain the moderation backlog; keep a flush alarm if work is left. */
   async alarm() {
+    try {
+      await this.flushDelivered();
+    } catch (err) {
+      console.warn('[hub] delivered flush failed, will retry', (err as Error)?.message);
+    }
     const { sweep } = await import('./moderation');
     const next = await sweep(this.env);
-    if (next != null) await this.ctx.storage.setAlarm(Date.now() + Math.max(1000, next));
+    let at = next != null ? Date.now() + Math.max(1000, next) : null;
+    if (Object.keys(this.pending).length) {
+      const soon = Date.now() + FLUSH_MS;
+      at = at == null ? soon : Math.min(at, soon);
+    }
+    if (at != null) await this.ctx.storage.setAlarm(at);
   }
 }
 

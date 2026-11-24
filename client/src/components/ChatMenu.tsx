@@ -4,13 +4,31 @@ import { blockUser, unblockUser } from '../featureActions'
 import { otherMember } from '../conv'
 import { useAppState } from '../hooks'
 import type { Conversation } from '../types'
+import { confirmDialog, toast } from '../ui'
+import { ProfileLayer } from './panel/ProfileCard'
+import { SidePanel } from './panel/SidePanel'
+import { togglePanel, usePanelState } from './panel/panelState'
 import { FIcon } from './featureIcons'
 import { IconButton } from './Icon'
 import './features.css'
 
-/** DM header menu. Currently holds Block / Unblock for the other person. */
+function InfoIcon() {
+  return (
+    <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  )
+}
+
+/**
+ * Chat header actions: the details-panel toggle (every chat), and for DMs the Block menu.
+ * Also mounts the side panel and the profile popover layer, which render through portals.
+ */
 export function ChatMenu({ conv, meId }: { conv: Conversation; meId: number }) {
   const state = useAppState()
+  const panel = usePanelState()
   const other = otherMember(conv, meId)
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -24,34 +42,60 @@ export function ChatMenu({ conv, meId }: { conv: Conversation; meId: number }) {
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
-  if (conv.type !== 'dm' || !other) return null
-  const blocked = state.blockedIds.includes(other.id)
+  const showDmMenu = conv.type === 'dm' && !!other
+  const blocked = other ? state.blockedIds.includes(other.id) : false
 
   const toggleBlock = async () => {
     setOpen(false)
-    if (!blocked && !window.confirm(`Block ${other.displayName}? They will not be able to message you.`)) return
+    if (!other) return
+    if (!blocked) {
+      const ok = await confirmDialog({
+        title: `Block ${other.displayName}?`,
+        body: 'They will not be able to message you.',
+        confirmLabel: 'Block',
+        danger: true,
+      })
+      if (!ok) return
+    }
     try {
       if (blocked) await unblockUser(other.id)
       else await blockUser(other.id)
     } catch (err) {
-      window.alert(errorMessage(err))
+      toast.error(errorMessage(err))
     }
   }
 
   return (
-    <div className="conv-menu-wrap" ref={rootRef}>
-      <IconButton label="Chat options" testid="chat-menu" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <FIcon name="more" size={18} />
+    <>
+      <IconButton
+        label={panel.open ? 'Hide chat details' : 'Show chat details'}
+        testid="panel-toggle"
+        className={panel.open ? 'panel-toggle on' : 'panel-toggle'}
+        aria-pressed={panel.open}
+        onClick={() => togglePanel()}
+      >
+        <InfoIcon />
       </IconButton>
-      {open && (
-        <div className="conv-menu-pop chat-menu-pop" role="menu">
-          <button type="button" role="menuitem" data-testid="block-user" onClick={() => void toggleBlock()}>
-            <FIcon name="block" size={14} />
-            {blocked ? 'Unblock' : 'Block user'}
-          </button>
+
+      {showDmMenu && (
+        <div className="conv-menu-wrap" ref={rootRef}>
+          <IconButton label="Chat options" testid="chat-menu" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <FIcon name="more" size={18} />
+          </IconButton>
+          {open && (
+            <div className="conv-menu-pop chat-menu-pop" role="menu">
+              <button type="button" role="menuitem" data-testid="block-user" onClick={() => void toggleBlock()}>
+                <FIcon name="block" size={14} />
+                {blocked ? 'Unblock' : 'Block user'}
+              </button>
+            </div>
+          )}
         </div>
       )}
-    </div>
+
+      <SidePanel conv={conv} meId={meId} />
+      <ProfileLayer />
+    </>
   )
 }
 
@@ -78,4 +122,3 @@ export function BlockedNotice({ userId, name }: { userId: number; name: string }
     </div>
   )
 }
-

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { errorMessage } from '../../api'
+import { confirmDialog } from '../../ui'
 import type { Severity } from '../../types'
 
 export function ShieldIcon({ size = 18 }: { size?: number }) {
@@ -30,6 +31,33 @@ export function fmtDate(ms: number | null | undefined): string {
   return new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medium' })
 }
 
+const DAY_MS = 86_400_000
+const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['day', DAY_MS],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+]
+
+/** "just now", "5 minutes ago", "in 2 hours"; falls back to the date for anything older than a month. */
+export function relativeTime(ms: number | null | undefined, now: number = Date.now()): string {
+  if (!ms) return '—'
+  const diff = ms - now
+  const abs = Math.abs(diff)
+  if (abs >= 30 * DAY_MS) return fmtDate(ms)
+  if (abs < 45_000) return 'just now'
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+  for (const [unit, size] of RELATIVE_UNITS) {
+    if (abs >= size) return rtf.format(Math.round(diff / size), unit)
+  }
+  return rtf.format(Math.round(diff / 60_000), 'minute')
+}
+
+/** Display name when it differs from the username, e.g. "Grace Hopper (grace)"; otherwise the username. */
+export function userLabel(user: { username: string; displayName?: string | null }): string {
+  const name = user.displayName?.trim()
+  return name && name !== user.username ? `${name} (${user.username})` : user.username
+}
+
 export function SeverityChip({ severity }: { severity: Severity }) {
   return (
     <span className={`sev-chip sev-${severity}`} data-severity={severity}>
@@ -38,9 +66,60 @@ export function SeverityChip({ severity }: { severity: Severity }) {
   )
 }
 
+export type ChipTone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent'
+
+/** Status chip with a semantic tone. Text uses the *-text tokens, so it passes contrast on surfaces. */
+export function StatusChip({ tone = 'neutral', title, children }: { tone?: ChipTone; title?: string; children: ReactNode }) {
+  return (
+    <span className={`status-chip tone-${tone}`} title={title}>
+      {children}
+    </span>
+  )
+}
+
 export function RoleBadge({ role }: { role: 'user' | 'admin' }) {
   if (role !== 'admin') return null
   return <span className="role-badge admin">Admin</span>
+}
+
+export interface ConfirmOptions {
+  title: string
+  body?: string
+  confirmLabel?: string
+  danger?: boolean
+}
+
+/**
+ * A button that asks first. `onConfirm` runs only after the user confirms in the UI-kit dialog.
+ * Use it for every destructive one-click action in the console (clear key, demote, uphold, delete).
+ */
+export function ConfirmButton({
+  confirm,
+  onConfirm,
+  disabled,
+  children,
+  ...rest
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
+  confirm: ConfirmOptions
+  onConfirm: () => void | Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    if (busy) return
+    const confirmed = await confirmDialog({ danger: true, ...confirm })
+    if (!confirmed) return
+    setBusy(true)
+    try {
+      await onConfirm()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button type="button" {...rest} disabled={disabled || busy} onClick={() => void run()}>
+      {children}
+    </button>
+  )
 }
 
 export function Pager({ page, total, pageSize, onPage }: { page: number; total: number; pageSize: number; onPage: (p: number) => void }) {
@@ -58,6 +137,37 @@ export function Pager({ page, total, pageSize, onPage }: { page: number; total: 
       </button>
     </div>
   )
+}
+
+export type CsvValue = string | number | boolean | null | undefined | Date
+
+function csvCell(value: CsvValue): string {
+  if (value === null || value === undefined) return ''
+  let text = value instanceof Date ? value.toISOString() : String(value)
+  // Spreadsheet formula injection: neutralise text cells that would be read as a formula.
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
+  return /[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** Builds CSV text. Columns default to the keys of the rows, in first-seen order. */
+export function toCsv(rows: Record<string, CsvValue>[], columns?: string[]): string {
+  const cols = columns ?? [...new Set(rows.flatMap((r) => Object.keys(r)))]
+  const lines = [cols.map(csvCell).join(',')]
+  for (const row of rows) lines.push(cols.map((c) => csvCell(row[c])).join(','))
+  return lines.join('\r\n')
+}
+
+/** Downloads rows as a UTF-8 CSV file (with a BOM so spreadsheet apps read non-ASCII names correctly). */
+export function downloadCsv(filename: string, rows: Record<string, CsvValue>[], columns?: string[]): void {
+  const blob = new Blob(['﻿', toCsv(rows, columns)], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
 
 export interface Loader<T> {

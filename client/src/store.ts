@@ -5,6 +5,10 @@ export const TYPING_TTL_MS = 4000
 export interface MessageBucket {
   items: Message[]
   hasMore: boolean
+  // ---- v3:SCROLL ----
+  /** True when the window is not contiguous with the newest messages (opened at a jump target). */
+  hasNewer?: boolean
+  // ---- end v3:SCROLL ----
 }
 
 export interface TypingEntry {
@@ -26,6 +30,15 @@ export interface State {
   mentioned: Record<number, true>
   /** Users I have blocked (from GET /api/blocks at startup). */
   blockedIds: number[]
+  // ---- v3:SCROLL ----
+  /**
+   * The viewer's read position captured when a conversation was opened (before it was marked read).
+   * messageId 0 = unknown. count = the unread count at that moment. Drives the "New messages" divider.
+   */
+  unreadAnchor: Record<number, { messageId: number; count: number }>
+  /** Pending request to show a message in the open conversation. `seq` changes on every request. */
+  jump: { conversationId: number; messageId: number; seq: number } | null
+  // ---- end v3:SCROLL ----
 }
 
 export const initialState: State = {
@@ -38,6 +51,10 @@ export const initialState: State = {
   typing: {},
   mentioned: {},
   blockedIds: [],
+  // ---- v3:SCROLL ----
+  unreadAnchor: {},
+  jump: null,
+  // ---- end v3:SCROLL ----
 }
 
 type PresenceAction = {
@@ -66,6 +83,23 @@ export type Action =
   | { type: 'userUpdated'; user: PublicUser }
   | { type: 'mention'; conversationId: number }
   | { type: 'blockedIds'; ids: number[] }
+  // ---- v3:SCROLL ----
+  | { type: 'unreadAnchor'; conversationId: number; messageId: number; count: number }
+  /** Replaces the loaded window (jump target window, or the newest page). hasNewer=false = contiguous to the newest. */
+  | { type: 'messagesWindow'; conversationId: number; messages: Message[]; hasMore: boolean; hasNewer: boolean }
+  /** Appends a newer page to a non-contiguous window. */
+  | { type: 'messagesNewer'; conversationId: number; messages: Message[]; hasNewer: boolean }
+  | { type: 'jumpRequest'; conversationId: number; messageId: number; seq: number }
+  /** The chat has scrolled to the request with this seq; clears it so a remount does not repeat the jump. */
+  | { type: 'jumpDone'; seq: number }
+  // ---- end v3:SCROLL ----
+  // ---- v3:COMPOSER ----
+  /** Adds an optimistic (pending) message to the open bucket. */
+  | { type: 'pendingAdd'; message: Message }
+  /** Removes the optimistic message with this clientId (after success, a policy rejection or a discard). */
+  | { type: 'pendingRemove'; conversationId: number; clientId: string }
+  | { type: 'pendingPatch'; conversationId: number; clientId: string; patch: Partial<Message> }
+  // ---- end v3:COMPOSER ----
 
 function omitKey<T>(record: Record<number, T>, key: number): Record<number, T> {
   const copy = { ...record }
@@ -77,7 +111,11 @@ function mergeMessages(a: Message[], b: Message[]): Message[] {
   const byId = new Map<number, Message>()
   for (const m of a) byId.set(m.id, m)
   for (const m of b) byId.set(m.id, m)
-  return [...byId.values()].sort((x, y) => x.id - y.id)
+  // ---- v3:COMPOSER ----
+  // Optimistic (pending) messages have negative ids and always sort after confirmed ones, in send order.
+  const key = (m: Message) => (m.id < 0 ? Number.MAX_SAFE_INTEGER : m.id)
+  return [...byId.values()].sort((x, y) => key(x) - key(y))
+  // ---- end v3:COMPOSER ----
 }
 
 function setConversation(state: State, conv: Conversation): State {
@@ -104,7 +142,45 @@ function applyPresence<T extends Omit<PublicUser, 'role'>>(u: T, p: PresenceActi
   }
 }
 
+// ---- v3:COMPOSER ----
+/** Optimistic-send helpers. Pending messages carry a negative id and the clientId they were sent with. */
+function withItems(state: State, conversationId: number, fn: (items: Message[]) => Message[]): State {
+  const bucket = state.messages[conversationId]
+  if (!bucket) return state
+  return { ...state, messages: { ...state.messages, [conversationId]: { ...bucket, items: fn(bucket.items) } } }
+}
+
+/** Whichever arrives first (socket message:new or the POST response), the server copy replaces the optimistic one. */
+function dropPendingEcho(state: State, message: Message): State {
+  if (!message.clientId) return state
+  const isEcho = (x: Message) => x.id < 0 && x.clientId === message.clientId
+  return withItems(state, message.conversationId, (items) => (items.some(isEcho) ? items.filter((x) => !isEcho(x)) : items))
+}
+
+function composerReducer(state: State, action: Action): State | null {
+  switch (action.type) {
+    case 'pendingAdd':
+      return withItems(state, action.message.conversationId, (items) => [...items, action.message])
+    case 'pendingRemove':
+      return withItems(state, action.conversationId, (items) =>
+        items.filter((x) => !(x.id < 0 && x.clientId === action.clientId)),
+      )
+    case 'pendingPatch':
+      return withItems(state, action.conversationId, (items) =>
+        items.map((x) => (x.id < 0 && x.clientId === action.clientId ? { ...x, ...action.patch } : x)),
+      )
+    default:
+      return null
+  }
+}
+// ---- end v3:COMPOSER ----
+
 export function reducer(state: State, action: Action): State {
+  // ---- v3:COMPOSER ----
+  if (action.type === 'messageArrived') state = dropPendingEcho(state, action.message)
+  const composer = composerReducer(state, action)
+  if (composer) return composer
+  // ---- end v3:COMPOSER ----
   switch (action.type) {
     case 'me': {
       if (!action.me) return { ...initialState, status: 'anon' }
@@ -165,11 +241,63 @@ export function reducer(state: State, action: Action): State {
         : existing && existing.items.length > 0
           ? existing.hasMore
           : action.hasMore
+      // ---- v3:SCROLL ----
+      const hasNewer = existing?.hasNewer ? { hasNewer: true } : {}
       return {
         ...state,
-        messages: { ...state.messages, [action.conversationId]: { items, hasMore } },
+        messages: { ...state.messages, [action.conversationId]: { items, hasMore, ...hasNewer } },
+      }
+      // ---- end v3:SCROLL ----
+    }
+
+    // ---- v3:SCROLL ----
+    case 'unreadAnchor':
+      return {
+        ...state,
+        unreadAnchor: {
+          ...state.unreadAnchor,
+          [action.conversationId]: { messageId: action.messageId, count: action.count },
+        },
+      }
+
+    case 'messagesWindow': {
+      // Keep optimistic (pending) messages in the window: they are not on the server yet.
+      const pending = (state.messages[action.conversationId]?.items ?? []).filter((m) => m.id < 0)
+      return {
+        ...state,
+        messages: {
+          ...state.messages,
+          [action.conversationId]: {
+            items: mergeMessages(pending, action.messages),
+            hasMore: action.hasMore,
+            hasNewer: action.hasNewer,
+          },
+        },
       }
     }
+
+    case 'messagesNewer': {
+      const existing = state.messages[action.conversationId]
+      if (!existing) return state
+      return {
+        ...state,
+        messages: {
+          ...state.messages,
+          [action.conversationId]: {
+            ...existing,
+            items: mergeMessages(existing.items, action.messages),
+            hasNewer: action.hasNewer,
+          },
+        },
+      }
+    }
+
+    case 'jumpRequest':
+      return { ...state, jump: { conversationId: action.conversationId, messageId: action.messageId, seq: action.seq } }
+
+    case 'jumpDone':
+      return state.jump?.seq === action.seq ? { ...state, jump: null } : state
+    // ---- end v3:SCROLL ----
 
     case 'messageArrived': {
       let m = action.message
@@ -193,12 +321,15 @@ export function reducer(state: State, action: Action): State {
         })
       }
       const bucket = state.messages[cid]
-      if (bucket) {
+      // ---- v3:SCROLL ----
+      // A non-contiguous window must not grow at the bottom: the message is picked up by the newer-page catch-up.
+      if (bucket && !bucket.hasNewer) {
         next = {
           ...next,
           messages: { ...next.messages, [cid]: { ...bucket, items: mergeMessages(bucket.items, [m]) } },
         }
       }
+      // ---- end v3:SCROLL ----
       const typingHere = state.typing[cid]
       if (typingHere && typingHere[m.userId]) {
         const copy = { ...typingHere }
@@ -317,6 +448,8 @@ export function reducer(state: State, action: Action): State {
       const me = state.me && state.me.id === user.id ? { ...state.me, ...user } : state.me
       return { ...state, me, conversations, messages }
     }
+    default:
+      return state // actions handled by v3 sub-reducers or unknown: no change
   }
 }
 

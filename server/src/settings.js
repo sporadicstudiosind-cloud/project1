@@ -22,22 +22,61 @@ export const SETTING_DEFAULTS = {
   suspension_hours: 24,              // length of auto-suspension
   ban_threshold: 6,                  // auto-ban when strikes reach this (0 = never)
   announcement: '',                  // banner shown to every user (admin broadcast)
-  registration_open: true,
+  registration_open: true,           // legacy switch, kept in sync with registration_mode (open|invite -> true, closed -> false)
+  registration_mode: 'open',         // 'open' | 'invite' (needs an invite code) | 'closed'
+  blocklist: [],                     // [{id, pattern, isRegex, action:'flag'|'block', severity}] (validated in routes/admin.js)
+  maintenance_mode: false,           // non-admin API requests get 503 while on
+  maintenance_message: '',           // shown on the maintenance screen (<= 300 chars)
+  app_name: 'SillyChat',             // branding (<= 40 chars)
+  accent_color: '',                  // '#rrggbb' or '' for the default accent
+  welcome_message: '',               // shown to new users (<= 500 chars)
+  announcement_starts_at: null,      // ms epoch or null: announcement is only public inside [starts, ends)
+  announcement_ends_at: null,        // ms epoch or null
 };
+
+const REGISTRATION_MODES = ['open', 'invite', 'closed'];
+
+function readRaw(key) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  if (!row) return undefined;
+  try { return JSON.parse(row.value); } catch { return row.value; }
+}
+function writeRaw(key, value) {
+  db.prepare('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(key, JSON.stringify(value));
+}
 
 export function getSetting(key) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   if (!row) return SETTING_DEFAULTS[key];
   try { return JSON.parse(row.value); } catch { return row.value; }
 }
+
+/**
+ * Effective registration mode. Installs that predate registration_mode only have the legacy
+ * registration_open flag: false means closed, anything else means open.
+ */
+export function getRegistrationMode() {
+  const stored = readRaw('registration_mode');
+  if (REGISTRATION_MODES.includes(stored)) return stored;
+  return readRaw('registration_open') === false ? 'closed' : 'open';
+}
+
 export function setSetting(key, value) {
   if (!(key in SETTING_DEFAULTS)) throw new Error(`Unknown setting ${key}`);
-  db.prepare('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .run(key, JSON.stringify(value));
+  writeRaw(key, value);
+  // Keep the legacy registration_open flag and registration_mode in sync (open|invite <-> true, closed <-> false).
+  if (key === 'registration_mode') writeRaw('registration_open', value !== 'closed');
+  if (key === 'registration_open') {
+    if (value === false) writeRaw('registration_mode', 'closed');
+    else if (getRegistrationMode() === 'closed') writeRaw('registration_mode', 'open');
+  }
 }
 export function getAllSettings() {
   const out = {};
   for (const k of Object.keys(SETTING_DEFAULTS)) out[k] = getSetting(k);
+  out.registration_mode = getRegistrationMode();
+  out.registration_open = out.registration_mode !== 'closed';
   return out;
 }
 /** Settings safe to send to the admin UI: the API key is masked. */
@@ -50,6 +89,16 @@ export function getPublicSettings() {
     ...s, openrouter_api_key: undefined, gemini_api_key: undefined, ai_usage: undefined,
     openrouter_key_set: !!k, openrouter_key_hint: hint(k), gemini_key_set: !!g, gemini_key_hint: hint(g),
   };
+}
+/** The announcement text if it is inside its schedule window (null bounds = unbounded), else ''. */
+export function activeAnnouncement(t = Date.now()) {
+  const text = getSetting('announcement') || '';
+  if (!text) return '';
+  const starts = getSetting('announcement_starts_at');
+  const ends = getSetting('announcement_ends_at');
+  if (starts != null && t < starts) return '';
+  if (ends != null && t >= ends) return '';
+  return text;
 }
 export function audit(adminId, action, targetType = null, targetId = null, details = {}) {
   db.prepare('INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)')

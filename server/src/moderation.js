@@ -267,6 +267,12 @@ export function moderateMessage(messageId) {
   return Promise.resolve();
 }
 
+/** The admin-managed blocklist entries (validated when saved). Shared with the chat routes and /admin/blocklist/test. */
+export function blocklistEntries() {
+  const list = getSetting('blocklist');
+  return Array.isArray(list) ? list : [];
+}
+
 /** Admin: provider quotas/cooldowns and backlog size. */
 export function moderationStatus() {
   return { ...providerStatus(), active: isModerationActive(), pending: countPending(), batchSize: Number(getSetting('moderation_batch_size')) || 10 };

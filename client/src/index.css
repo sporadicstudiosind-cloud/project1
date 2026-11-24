@@ -1,77 +1,161 @@
-/* Design tokens. Light is the default; dark applies by system preference unless the user picked light,
-   or explicitly via data-theme="dark" (set by the theme toggle). */
+/* ==========================================================================
+   SillyChat design tokens and base styles (v3 DS workstream).
+
+   Every colour token is defined once with light-dark(light, dark). The scheme
+   is chosen by color-scheme on :root:
+     - no data-theme: follows the system (color-scheme: light dark)
+     - data-theme="light": forced light (theme.ts)
+     - data-theme="dark": forced dark (theme.ts)
+   Browsers: Chrome 123+, Safari 17.5+, Firefox 120+.
+
+   Legacy names (--text, --text-muted, --text-faint, --accent, --danger,
+   --surface-active, --accent-contrast, --radius, --shadow, ...) are aliases
+   at the bottom of :root. Keep them working; new code uses the scales.
+   ========================================================================== */
+
 :root {
-  color-scheme: light;
-  --bg: #eef0f6;
-  --surface: #ffffff;
-  --surface-hover: #f4f5fa;
-  --surface-active: #e8e6ff;
-  --border: #e1e4ee;
-  --text: #1b1d27;
-  --text-muted: #6a7082;
-  --text-faint: #9a9fae;
-  --accent: #6d5efc;
-  --accent-hover: #5a4bea;
-  --accent-contrast: #ffffff;
-  --bubble-other: #ffffff;
-  --bubble-mine: #6d5efc;
-  --bubble-mine-text: #ffffff;
-  --danger: #e5484d;
-  --online: #30a46c;
-  --away: #f5a524;
-  --dnd: #e5484d;
-  --offline: #a3a8b8;
-  --shadow: 0 14px 36px rgba(18, 20, 40, 0.16);
-  --radius: 14px;
+  color-scheme: light dark;
+
+  /* ---- Surfaces and borders ---- */
+  --bg: light-dark(#eef0f6, #0e1016);            /* app background */
+  --surface: light-dark(#ffffff, #161922);       /* cards, sidebar, header, modal */
+  --surface-hover: light-dark(#f4f5fa, #1d2130); /* hover on rows and buttons */
+  --surface-inset: light-dark(#f4f5fa, #1d2130); /* panels nested inside a card */
+  --field-bg: light-dark(#ffffff, #0e1016);      /* text inputs */
+  --border: light-dark(#e1e4ee, #272c3b);        /* decorative dividers only */
+  --border-strong: light-dark(#7d8397, #646b80); /* control boundaries: 3.8:1 light, 3.3:1 dark on surface */
+
+  /* ---- Text ---- */
+  --text-1: light-dark(#1b1d27, #e7e9f2);        /* titles, body: 14.7:1 on bg (light) */
+  --text-2: light-dark(#4f5569, #a9aec0);        /* secondary: previews, captions: 6.5:1 on bg (light) */
+  --text-3: light-dark(#5f6578, #9499ac);        /* meta: timestamps, labels: 4.75:1 on accent tint (light), 4.68:1 (dark) */
+  --text-4: light-dark(#7d8397, #6b7184);        /* decorative and disabled only, never small body text */
+
+  /* ---- Accent ---- */
+  --accent-solid: #5b4bf0;                       /* fills: primary button, unread badge, own bubble, send. White on it: 5.7:1 */
+  --accent-hover: #4c3ce0;                       /* fill hover in both themes. White on it: 6.9:1 */
+  --accent-text: light-dark(#5b4bf0, #a195ff);   /* accent as text or icon: 5.7:1 on surface (light), 6.9:1 (dark) */
+  --accent-tint: light-dark(#e8e6ff, #2a2a5c);   /* selected row, active chip, own reaction */
+  --accent-contrast: var(--on-solid);            /* legacy name for text on accent fills */
+  --on-solid: #ffffff;                           /* any text on a solid fill; replaces literal #fff */
+  --focus-ring: light-dark(#5b4bf0, #a195ff);    /* focus outline; 3:1 or better on surface and tint */
+
+  /* ---- Status ---- */
+  --danger-solid: #c42b31;                       /* danger fills and count badges. White on it: 5.6:1 */
+  --danger-text: light-dark(#c42b31, #ff7b7f);   /* danger text: 4.9:1 on bg (light), 7.0:1 on surface (dark) */
+  --success-text: light-dark(#17704a, #46c985);  /* status text: 5.3:1 on bg (light) */
+  --warning-text: light-dark(#975300, #f5b544);  /* warning text: 5.2:1 on bg (light) */
+
+  /* Presence and receipts are non-text, target 3:1 against surface */
+  --online: #30a46c;                             /* 3.2:1 light, 5.6:1 dark */
+  --away: light-dark(#c77f0a, #f5a524);          /* 3.3:1 light (was #f5a524, 2.0:1) */
+  --dnd: light-dark(#c42b31, #ff6b6f);
+  --offline: #7d8397;                            /* 3.8:1 light, 4.7:1 dark */
+  --receipt-sent: light-dark(#7d8397, #9a9fae);  /* 3.8:1 light, 6.6:1 dark */
+  --receipt-read: light-dark(#1388c2, #34b7f1);  /* 3.9:1 light, 7.7:1 dark */
+
+  /* ---- Chat bubbles, code, overlays ---- */
+  --bubble-other: light-dark(#ffffff, #212533);
+  --bubble-mine: var(--accent-solid);
+  --bubble-mine-text: var(--on-solid);
+  --code-bg: rgba(127, 127, 160, 0.18);          /* inline code; own bubbles override to a white tint */
+  --scrim: light-dark(rgba(10, 12, 20, 0.5), rgba(0, 0, 0, 0.6));
+
+  /* ---- Elevation ---- */
+  --shadow-color-1: light-dark(rgba(18, 20, 40, 0.08), rgba(0, 0, 0, 0.35));
+  --shadow-color-2: light-dark(rgba(18, 20, 40, 0.12), rgba(0, 0, 0, 0.4));
+  --shadow-color-3: light-dark(rgba(18, 20, 40, 0.16), rgba(0, 0, 0, 0.5));
+  --shadow-1: 0 1px 2px var(--shadow-color-1);   /* bubbles, switch knob, chips */
+  --shadow-2: 0 6px 16px var(--shadow-color-2);  /* menus, popovers, mention list */
+  --shadow-3: 0 14px 36px var(--shadow-color-3); /* modals, drawers, toasts */
+
+  /* ---- Spacing (4px base; 2 and 6 are the only half steps) ---- */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* ---- Radius ---- */
+  --radius-xs: 6px;        /* code, small tags */
+  --radius-sm: 8px;        /* quotes, menu icon buttons */
+  --radius-md: 10px;       /* inputs, buttons, icon buttons, small rows */
+  --radius-lg: 12px;       /* list rows, menus, popovers */
+  --radius-xl: 14px;       /* cards, panels, tables */
+  --radius-2xl: 18px;      /* modals and sheets */
+  --radius-bubble: 16px;   /* message bubbles, composer */
+  --radius-pill: 999px;    /* chips, counters, switches */
+
+  /* ---- Type scale ---- */
+  --fs-2xs: 11px;  --lh-2xs: 1.3;    /* tags, timestamps, counters */
+  --fs-xs: 12px;   --lh-xs: 1.35;    /* meta, captions, table headers */
+  --fs-sm: 13px;   --lh-sm: 1.4;     /* secondary body, help text */
+  --fs-md: 14px;   --lh-md: 1.45;    /* forms, tables, dense views */
+  --fs-base: 15px; --lh-base: 1.45;  /* body and message text */
+  --fs-lg: 17px;   --lh-lg: 1.3;     /* dialog and section titles */
+  --fs-xl: 20px;   --lh-xl: 1.25;    /* page titles */
+  --fs-2xl: 24px;  --lh-2xl: 1.2;    /* auth and empty-state titles */
+  --fs-3xl: 28px;  --lh-3xl: 1.15;   /* stat values */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-heavy: 800;
+  --ls-tight: -0.01em;               /* large titles */
+  --ls-caps: 0.05em;                 /* uppercase labels */
+
+  /* ---- Z-index ---- */
+  --z-raised: 10;          /* reaction picker, voice overlay */
+  --z-dropdown: 20;        /* mention list */
+  --z-popover: 30;         /* row menu, receipts popover */
+  --z-sticky: 40;
+  --z-modal: 50;           /* dialogs */
+  --z-fullscreen: 60;      /* admin console */
+  --z-drawer: 65;          /* admin drawer and its scrim */
+  --z-toast: 70;
+
+  /* ---- Motion ---- */
+  --dur-fast: 120ms;       /* hover, icon colour */
+  --dur-base: 150ms;       /* colour, border, fade-in */
+  --dur-slow: 250ms;       /* panels, popovers */
+  --dur-progress: 300ms;   /* bar widths */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+
+  /* ---- Brand ---- */
+  --brand-end: #6d4fd8;                          /* second stop of the logo gradient; white on it is 5.6:1 */
+  --brand-glow: #c084fc;                         /* decorative background glow on the auth page only */
+
+  /* ---- Typography families ---- */
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* ---- Legacy aliases: existing names keep working ---- */
+  --surface-active: var(--accent-tint);
+  --accent: var(--accent-text);      /* TEXT use only. Fills must use --accent-solid */
+  --danger: var(--danger-text);      /* TEXT use only. Fills must use --danger-solid */
+  --text: var(--text-1);
+  --text-muted: var(--text-2);
+  --text-faint: var(--text-3);
+  --radius: var(--radius-xl);
+  --shadow: var(--shadow-3);
   font-family: var(--font);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --bg: #0e1016;
-    --surface: #161922;
-    --surface-hover: #1d2130;
-    --surface-active: #2a2a5c;
-    --border: #272c3b;
-    --text: #e7e9f2;
-    --text-muted: #9499ac;
-    --text-faint: #6b7184;
-    --accent: #8b7cff;
-    --accent-hover: #9d91ff;
-    --accent-contrast: #ffffff;
-    --bubble-other: #212533;
-    --bubble-mine: #6d5efc;
-    --bubble-mine-text: #ffffff;
-    --danger: #ff6b6f;
-    --offline: #5c6275;
-    --shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-  }
+/* Explicit user choice wins over the system preference (theme.ts sets data-theme). */
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0e1016;
-  --surface: #161922;
-  --surface-hover: #1d2130;
-  --surface-active: #2a2a5c;
-  --border: #272c3b;
-  --text: #e7e9f2;
-  --text-muted: #9499ac;
-  --text-faint: #6b7184;
-  --accent: #8b7cff;
-  --accent-hover: #9d91ff;
-  --accent-contrast: #ffffff;
-  --bubble-other: #212533;
-  --bubble-mine: #6d5efc;
-  --bubble-mine-text: #ffffff;
-  --danger: #ff6b6f;
-  --offline: #5c6275;
-  --shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
 }
 
+/* ---------- Base ---------- */
 *,
 *::before,
 *::after {
@@ -87,11 +171,12 @@ body,
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--text);
+  color: var(--text-1);
   font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.4;
+  font-size: var(--fs-base);
+  line-height: var(--lh-base);
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
 }
 
 button,
@@ -110,7 +195,35 @@ button:disabled {
   cursor: not-allowed;
 }
 
+::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+/* One focus ring for every control. Never remove it without a replacement
+   (for example a :focus-within ring on the wrapper). */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* Reduced motion: stop decorative motion everywhere. Keep a static spinner as the loading cue. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .spinner {
+    animation: none;
+    border-top-color: var(--accent-text);
+  }
+
+  .voice-dot {
+    animation: none;
+  }
 }

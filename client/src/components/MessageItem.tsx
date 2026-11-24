@@ -1,18 +1,44 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
 import { formatTime } from '../format'
 import { renderMarkdown } from '../markdown'
+import { setPinned } from '../featureActions'
 import type { Attachment, Conversation, Me, Message } from '../types'
+import { toast, Tooltip } from '../ui'
+import { AudioPlayer } from './AudioPlayer'
 import { Avatar } from './Avatar'
+import { FIcon } from './featureIcons'
+import { ForwardDialog } from './ForwardDialog'
 import { Icon, IconButton } from './Icon'
 import { ReceiptTicks } from './ReceiptTicks'
 import { ReportMessageButton } from './moderation/ReportMessage'
-import { AudioPlayer } from './AudioPlayer'
-import { MessageFeatureActions, MessageTags } from './MessageExtras'
+import { canPinIn, MessageTags, RepliesLink } from './MessageExtras'
 import { PollCard } from './PollCard'
+import { EmojiPicker } from './chat/EmojiPicker'
+import { Lightbox } from './chat/Lightbox'
+import {
+  confirmDelete,
+  copyText,
+  dispatchOpenThread,
+  dispatchQuote,
+  messageLink,
+  MessageMenu,
+  toggleStar,
+  useLongPress,
+  type MenuAnchor,
+  type MessageAction,
+} from './chat/MessageMenu'
+import './chat/message.css'
 
-const REACTION_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🎉']
+/** Quick reactions shown in the reaction popover; "+" opens the full emoji picker. */
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉']
+
+/** Composer-owned optimistic-send actions (may not exist yet; guarded at call sites). */
+const composerActions = actions as unknown as {
+  retrySend?: (clientId: string) => unknown
+  discardFailed?: (clientId: string) => unknown
+}
 
 interface MessageItemProps {
   msg: Message
@@ -22,12 +48,31 @@ interface MessageItemProps {
   onReply: (msg: Message) => void
 }
 
+type ReactMode = 'quick' | 'full' | null
+
 export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps) {
   const mine = msg.userId === me.id
+  const pending = !!msg.pending
+  const failed = !!msg.failed
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(msg.body)
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const [reactMode, setReactMode] = useState<ReactMode>(null)
+  const [menu, setMenu] = useState<MenuAnchor | null>(null)
+  const [forwardOpen, setForwardOpen] = useState(false)
+  const [lightboxOpen, setLightboxOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const reactBtnRef = useRef<HTMLButtonElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const reportWrapRef = useRef<HTMLSpanElement>(null)
+
+  const isAdmin = me.role === 'admin'
+  // Hidden messages: admins see the body with a tag, everyone else sees a notice (the server blanks the body).
+  const hiddenForMe = !!msg.moderation?.hidden && !isAdmin && !mine
+  const canChange = mine && !msg.deleted && !pending && !failed
+  const hasActions = !msg.deleted && !pending && !failed && !editing
+  const canPin = canPinIn(conv)
 
   const run = async (fn: () => Promise<void>) => {
     setError(null)
@@ -36,6 +81,17 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
     } catch (err) {
       setError(errorMessage(err))
     }
+  }
+
+  const startEdit = () => {
+    setReactMode(null)
+    setEditText(msg.body)
+    setEditing(true)
+  }
+
+  const cancelEdit = () => {
+    setEditing(false)
+    setEditText(msg.body)
   }
 
   const saveEdit = async () => {
@@ -56,30 +112,135 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
       e.preventDefault()
       void saveEdit()
     } else if (e.key === 'Escape') {
-      setEditing(false)
+      e.preventDefault()
+      cancelEdit()
     }
   }
 
   const toggleReaction = (emoji: string) => {
-    setPickerOpen(false)
+    setReactMode(null)
     void run(() => actions.toggleReaction(conv.id, msg.id, emoji))
   }
 
-  const canChange = mine && !msg.deleted
-  const isAdmin = me.role === 'admin'
-  // Hidden messages: admins see the body with a tag, everyone else sees a notice (the server blanks the body).
-  const hiddenForMe = !!msg.moderation?.hidden && !isAdmin && !mine
+  const runAction = (action: MessageAction) => {
+    switch (action) {
+      case 'reply':
+        setReactMode(null)
+        onReply(msg)
+        break
+      case 'react':
+        setReactMode('quick')
+        break
+      case 'copy':
+        void copyText(msg.body, 'Message copied')
+        break
+      case 'quote':
+        dispatchQuote(conv.id, msg.body)
+        break
+      case 'link':
+        void copyText(messageLink(msg.id), 'Link copied')
+        break
+      case 'star':
+        void toggleStar(msg)
+        break
+      case 'pin':
+        void togglePin()
+        break
+      case 'forward':
+        setForwardOpen(true)
+        break
+      case 'replies':
+        dispatchOpenThread(conv.id, msg.id)
+        break
+      case 'edit':
+        startEdit()
+        break
+      case 'delete':
+        void (async () => {
+          if (!(await confirmDelete())) return
+          await run(() => actions.deleteMessage(conv.id, msg.id))
+        })()
+        break
+      case 'report':
+        // The report button owns its dialog; clicking it here opens the same dialog (works while hidden on touch).
+        reportWrapRef.current?.querySelector<HTMLButtonElement>('[data-testid="message-report"]')?.click()
+        break
+    }
+  }
+
+  const togglePin = async () => {
+    try {
+      await setPinned(conv.id, msg.id, !msg.pinned)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
+
+  // Close the reaction popover on Escape or a press outside it.
+  useEffect(() => {
+    if (!reactMode) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setReactMode(null)
+        reactBtnRef.current?.focus()
+      }
+    }
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (popoverRef.current?.contains(target) || reactBtnRef.current?.contains(target)) return
+      setReactMode(null)
+    }
+    window.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [reactMode])
+
+  const longPress = useLongPress((x, y) => {
+    if (hasActions) setMenu({ x, y })
+  })
+
+  const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element
+    // Ignore events from portals (menus, dialogs) that bubble through React, and keep the
+    // browser menu for links and fields; everything else gets the message menu.
+    if (!hasActions || !rootRef.current?.contains(target)) return
+    if (target.closest?.('a,input,textarea,audio,video,[contenteditable="true"]')) return
+    e.preventDefault()
+    setMenu({ x: e.clientX, y: e.clientY })
+  }
+
+  const nameOf = (id: number) => (id === me.id ? 'You' : (conv.members.find((m) => m.id === id)?.displayName ?? 'Someone'))
+
+  const classes = [
+    'message',
+    mine ? 'mine' : '',
+    first ? 'first' : 'cont',
+    msg.deleted ? 'deleted' : '',
+    (msg.mentions ?? []).includes(me.id) ? 'mentioned' : '',
+    pending ? 'pending' : '',
+    failed ? 'failed' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <div
-      className={`message${mine ? ' mine' : ''}${first ? ' first' : ' cont'}${msg.deleted ? ' deleted' : ''}${(msg.mentions ?? []).includes(me.id) ? ' mentioned' : ''}`}
+      ref={rootRef}
+      id={`message-${msg.id}`}
+      className={classes}
       data-testid="message-item"
       data-message-id={msg.id}
+      onContextMenu={onContextMenu}
+      {...longPress}
     >
       <div className="msg-avatar">
         {first && !mine && (
           <Avatar name={msg.author.displayName} color={msg.author.avatarColor} url={msg.author.avatarUrl} size={32} />
         )}
+        {!first && !mine && <MessageTimeGutter ts={msg.createdAt} />}
       </div>
 
       <div className="msg-content">
@@ -87,10 +248,12 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
           <div className="msg-head">
             <span className="msg-author">{msg.author.displayName}</span>
             {msg.author.role === 'admin' && <span className="admin-tag">Admin</span>}
-            <span className="msg-time">{formatTime(msg.createdAt)}</span>
-            {mine && <ReceiptTicks msg={msg} conv={conv} me={me} />}
+            <MessageTime ts={msg.createdAt} />
+            {pending && <PendingClock />}
+            {mine && !pending && <ReceiptTicks msg={msg} conv={conv} me={me} />}
           </div>
         )}
+        {!first && mine && <MessageTimeGutter ts={msg.createdAt} mine />}
 
         <MessageTags msg={msg} />
 
@@ -106,13 +269,28 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
             <textarea
               className="input edit-input"
               data-testid="edit-input"
+              aria-label="Edit message"
               value={editText}
               autoFocus
               rows={2}
               onChange={(e) => setEditText(e.target.value)}
               onKeyDown={onEditKey}
             />
-            <div className="edit-hint">Enter to save, Esc to cancel</div>
+            <div className="edit-actions">
+              <button type="button" className="btn small" data-testid="message-edit-cancel" onClick={cancelEdit}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn small primary"
+                data-testid="message-edit-save"
+                disabled={!editText.trim()}
+                onClick={() => void saveEdit()}
+              >
+                Save
+              </button>
+            </div>
+            <div className="edit-hint">Enter to save · Shift+Enter for a new line · Esc to cancel</div>
           </div>
         ) : (
           <div className="bubble">
@@ -139,8 +317,16 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
               </>
             )}
             {msg.poll && !msg.deleted && <PollCard msg={msg} poll={msg.poll} conv={conv} me={me} />}
-            {msg.attachment && !msg.deleted && <AttachmentView attachment={msg.attachment} />}
-            {msg.editedAt && !msg.deleted && <span className="edited">edited</span>}
+            {msg.attachment && !msg.deleted && (
+              <AttachmentView attachment={msg.attachment} onOpenImage={() => setLightboxOpen(true)} />
+            )}
+            {msg.editedAt && !msg.deleted && (
+              <Tooltip label={`Edited ${fullTime(msg.editedAt)}`}>
+                <span className="edited" data-testid="edited-label">
+                  edited
+                </span>
+              </Tooltip>
+            )}
           </div>
         )}
 
@@ -148,100 +334,226 @@ export function MessageItem({ msg, first, me, conv, onReply }: MessageItemProps)
           <div className="reactions">
             {msg.reactions.map((r) => {
               const reacted = r.userIds.includes(me.id)
+              const who = r.userIds.map(nameOf).join(', ')
               return (
-                <button
-                  key={r.emoji}
-                  type="button"
-                  data-testid="reaction-chip"
-                  className={`reaction-chip${reacted ? ' mine' : ''}`}
-                  title={reacted ? 'Remove your reaction' : 'React'}
-                  onClick={() => toggleReaction(r.emoji)}
-                >
-                  <span>{r.emoji}</span>
-                  <span className="reaction-count">{r.count}</span>
-                </button>
+                <Tooltip key={r.emoji} label={`${who} reacted with ${r.emoji}`}>
+                  <button
+                    type="button"
+                    data-testid="reaction-chip"
+                    className={`reaction-chip${reacted ? ' mine' : ''}`}
+                    aria-label={`${r.emoji} ${r.count}. ${who}. ${reacted ? 'Remove your reaction' : 'Add your reaction'}`}
+                    aria-pressed={reacted}
+                    disabled={pending || failed}
+                    onClick={() => toggleReaction(r.emoji)}
+                  >
+                    <span aria-hidden="true">{r.emoji}</span>
+                    <span className="reaction-count" aria-hidden="true">
+                      {r.count}
+                    </span>
+                  </button>
+                </Tooltip>
               )
             })}
           </div>
         )}
 
+        {!msg.deleted && !pending && !failed && <RepliesLink conversationId={conv.id} msg={msg} />}
+
+        {failed && (
+          <div className="msg-failed" role="alert" data-testid="message-failed">
+            <span className="msg-failed-text">Not sent. Check your connection.</span>
+            <button
+              type="button"
+              className="btn small"
+              data-testid="message-retry"
+              onClick={() => msg.clientId && void composerActions.retrySend?.(msg.clientId)}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              className="btn small danger"
+              data-testid="message-discard"
+              onClick={() => msg.clientId && void composerActions.discardFailed?.(msg.clientId)}
+            >
+              Delete
+            </button>
+          </div>
+        )}
+
         {error && <div className="msg-error">{error}</div>}
-        {mine && !first && (
+        {mine && !first && !pending && (
           <div className="receipt-cont">
             <ReceiptTicks msg={msg} conv={conv} me={me} />
           </div>
         )}
       </div>
 
-      {!msg.deleted && !editing && (
-        <div className="msg-actions">
-          <IconButton label="React" testid="message-react" onClick={() => setPickerOpen((o) => !o)}>
+      {hasActions && (
+        <div className="msg-actions" role="toolbar" aria-label="Message actions" data-testid="message-actions">
+          <button
+            ref={reactBtnRef}
+            type="button"
+            className="icon-btn"
+            aria-label="React"
+            title="React"
+            data-testid="message-react"
+            aria-expanded={reactMode !== null}
+            onClick={() => setReactMode((m) => (m ? null : 'quick'))}
+          >
             <Icon name="smile" size={16} />
-          </IconButton>
+          </button>
           <IconButton
             label="Reply"
             testid="message-reply"
             onClick={() => {
-              setPickerOpen(false)
+              setReactMode(null)
               onReply(msg)
             }}
           >
             <Icon name="reply" size={16} />
           </IconButton>
-          <MessageFeatureActions msg={msg} conv={conv} />
-          {!mine && <ReportMessageButton conversationId={conv.id} messageId={msg.id} />}
+          {canPin && (
+            <IconButton label={msg.pinned ? 'Unpin' : 'Pin'} testid="message-pin" onClick={() => void togglePin()}>
+              <FIcon name="pin" size={16} />
+            </IconButton>
+          )}
+          <IconButton label="Forward" testid="message-forward" onClick={() => setForwardOpen(true)}>
+            <FIcon name="forward" size={16} />
+          </IconButton>
+          {!mine && (
+            <span className="msg-report-wrap" ref={reportWrapRef}>
+              <ReportMessageButton conversationId={conv.id} messageId={msg.id} />
+            </span>
+          )}
           {canChange && (
-            <IconButton
-              label="Edit"
-              testid="message-edit"
-              onClick={() => {
-                setEditText(msg.body)
-                setEditing(true)
-              }}
-            >
+            <IconButton label="Edit" testid="message-edit" onClick={startEdit}>
               <Icon name="edit" size={16} />
             </IconButton>
           )}
           {canChange && (
-            <IconButton
-              label="Delete"
-              testid="message-delete"
-              onClick={() => void run(() => actions.deleteMessage(conv.id, msg.id))}
-            >
+            <IconButton label="Delete" testid="message-delete" onClick={() => runAction('delete')}>
               <Icon name="trash" size={16} />
             </IconButton>
+          )}
+          <button
+            ref={moreRef}
+            type="button"
+            className="icon-btn"
+            aria-label="More actions"
+            title="More actions"
+            aria-haspopup="menu"
+            data-testid="message-more"
+            onClick={() => moreRef.current && setMenu(moreRef.current)}
+          >
+            <FIcon name="more" size={16} />
+          </button>
+        </div>
+      )}
+
+      {reactMode && (
+        <div ref={popoverRef} className="reaction-popover" data-testid="reaction-popover">
+          {reactMode === 'quick' ? (
+            <div className="reaction-picker" role="group" aria-label="Pick a reaction">
+              {QUICK_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  data-testid="reaction-option"
+                  aria-label={`React with ${emoji}`}
+                  onClick={() => toggleReaction(emoji)}
+                >
+                  {emoji}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="reaction-more"
+                data-testid="reaction-more"
+                aria-label="More reactions"
+                title="More reactions"
+                onClick={() => setReactMode('full')}
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <EmojiPicker onPick={toggleReaction} onClose={() => setReactMode(null)} />
           )}
         </div>
       )}
 
-      {pickerOpen && (
-        <div className="reaction-picker" role="group" aria-label="Pick a reaction">
-          {REACTION_EMOJI.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              data-testid="reaction-option"
-              aria-label={`React with ${emoji}`}
-              onClick={() => toggleReaction(emoji)}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
+      {menu && hasActions && (
+        <MessageMenu
+          anchor={menu}
+          msg={msg}
+          conv={conv}
+          me={me}
+          onAction={runAction}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {forwardOpen && <ForwardDialog messageId={msg.id} onClose={() => setForwardOpen(false)} />}
+      {lightboxOpen && msg.attachment && (
+        <Lightbox conversationId={conv.id} messageId={msg.id} onClose={() => setLightboxOpen(false)} />
       )}
     </div>
   )
 }
 
-function AttachmentView({ attachment }: { attachment: Attachment }) {
+/** Full date and time for tooltips, e.g. "Tue, Nov 24, 2026, 9:41 AM". */
+function fullTime(ts: number): string {
+  return new Date(ts).toLocaleString([], {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function MessageTime({ ts }: { ts: number }) {
+  return (
+    <Tooltip label={fullTime(ts)}>
+      <time className="msg-time" dateTime={new Date(ts).toISOString()}>
+        {formatTime(ts)}
+      </time>
+    </Tooltip>
+  )
+}
+
+/** Continuation rows have no header, so their time shows only on hover (gutter, or beside the bubble for own messages). */
+function MessageTimeGutter({ ts, mine = false }: { ts: number; mine?: boolean }) {
+  return (
+    <Tooltip label={fullTime(ts)}>
+      <time className={`msg-time-gutter${mine ? ' mine' : ''}`} dateTime={new Date(ts).toISOString()}>
+        {new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+      </time>
+    </Tooltip>
+  )
+}
+
+function PendingClock() {
+  return (
+    <span className="msg-pending" data-testid="message-pending" title="Sending" aria-label="Sending">
+      <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true" focusable="false">
+        <circle cx="12" cy="12" r="9.5" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+    </span>
+  )
+}
+
+function AttachmentView({ attachment, onOpenImage }: { attachment: Attachment; onOpenImage: () => void }) {
   if (attachment.type.startsWith('audio/')) {
     return <AudioPlayer src={attachment.url} name={attachment.name} />
   }
   if (attachment.type.startsWith('image/')) {
     return (
-      <a className="attach-image" href={attachment.url} target="_blank" rel="noopener noreferrer">
-        <img src={attachment.url} alt={attachment.name} loading="lazy" />
-      </a>
+      <button type="button" className="attach-image" data-testid="attach-image" aria-label={`Open image ${attachment.name}`} onClick={onOpenImage}>
+        <img src={attachment.url} alt={attachment.name} loading="lazy" decoding="async" />
+      </button>
     )
   }
   return (
@@ -251,3 +563,4 @@ function AttachmentView({ attachment }: { attachment: Attachment }) {
     </a>
   )
 }
+

@@ -1,5 +1,15 @@
 import { db } from './db.js';
-import { isOnline } from './socket.js';
+import { isOnline, emitToUser } from './socket.js';
+
+/** Custom status, or null when unset or expired. */
+export function customStatusOf(u, nowMs = Date.now()) {
+  const text = u.status_text ?? '';
+  const emoji = u.status_emoji ?? '';
+  if (!text && !emoji) return null;
+  const expiresAt = u.status_expires_at ?? null;
+  if (expiresAt != null && expiresAt <= nowMs) return null;
+  return { text, emoji, expiresAt };
+}
 
 export function toPublicUser(u) {
   if (!u) return null;
@@ -7,7 +17,7 @@ export function toPublicUser(u) {
     id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
-    role: u.role ?? 'user',
+    role: u.role ?? 'user', customStatus: customStatusOf(u),
   };
 }
 export const toMe = (u) => ({
@@ -17,6 +27,11 @@ export const toMe = (u) => ({
 });
 export const isAdmin = (viewer) => viewer?.role === 'admin';
 const userById = db.prepare('SELECT * FROM users WHERE id = ?');
+const starredByViewer = db.prepare('SELECT 1 AS hit FROM stars WHERE user_id = ? AND message_id = ?');
+const replyCountOf = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_to_id = ?');
+const memberViewers = db.prepare(`SELECT cm.user_id AS id, u.role AS role FROM conversation_members cm
+  JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`);
+const messageRowById = db.prepare('SELECT * FROM messages WHERE id = ?');
 
 function serializePoll(messageId, viewerId) {
   const p = db.prepare('SELECT * FROM polls WHERE message_id = ?').get(messageId);
@@ -66,7 +81,22 @@ export function serializeMessageRow(m, viewer = null) {
     poll: blank ? null : serializePoll(m.id, viewer?.id ?? 0),
     pinned: m.pinned_at != null ? { at: m.pinned_at, by: m.pinned_by } : null,
     forwarded: m.forwarded_from_id != null,
+    clientId: m.client_id ?? null,
+    starred: !!viewer?.id && !!starredByViewer.get(viewer.id, m.id),
+    replyCount: replyCountOf.get(m.id).n,
   };
+}
+/**
+ * Emits a message event to each member of the conversation, serialized for that member (starred, poll.mine,
+ * moderation fields). Goes to the per-user rooms, so every tab of every member gets the right payload.
+ */
+export function emitMessageToMembers(io, convId, event, messageId) {
+  if (!io) return;
+  const row = messageRowById.get(messageId);
+  if (!row) return;
+  for (const viewer of memberViewers.all(convId)) {
+    emitToUser(io, viewer.id, event, serializeMessageRow(row, viewer));
+  }
 }
 export function serializeMessage(id, viewer = null) {
   const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
@@ -81,19 +111,21 @@ export function serializeConversation(convId, viewerId) {
   const last = db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1').get(convId);
   const unread = me ? db.prepare('SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL')
     .get(convId, me.last_read_message_id, viewerId).n : 0;
-  const mine = db.prepare('SELECT muted, pinned, archived FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, viewerId);
-  const muted = mine?.muted;
+  const mine = db.prepare('SELECT notify, pinned, archived FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, viewerId);
+  const notify = mine?.notify ?? 'all';
   const viewer = db.prepare('SELECT id, role, read_receipts FROM users WHERE id = ?').get(viewerId);
   // WhatsApp semantics: if I disabled read receipts I can't see others'; others who disabled theirs report 0.
   const showReads = viewer?.read_receipts !== 0;
   return {
     id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
+    slowModeSeconds: c.slow_mode_seconds ?? 0,
     members: members.map((m) => ({
       ...toPublicUser(m), role: m.role, userRole: m.user_role,
       lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
       lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
     })),
-    lastMessage: last ? serializeMessageRow(last, viewer) : null, unreadCount: unread, muted: !!muted, myRole: me?.role ?? null,
+    lastMessage: last ? serializeMessageRow(last, viewer) : null, unreadCount: unread,
+    notify, muted: notify === 'none', myRole: me?.role ?? null,
     pinned: !!mine?.pinned, archived: !!mine?.archived,
     pinnedMessages: db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC LIMIT 3')
       .all(convId).map((pm) => serializeMessageRow(pm, viewer)),

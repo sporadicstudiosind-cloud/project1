@@ -1,8 +1,14 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
-// Order matters: code spans win over emphasis, URLs are matched last.
-// The @mention alternative is last so URLs containing "@name" are still matched as links.
-const TOKEN = /`([^`\n]+)`|\*\*(?!\s)([^*\n]+?)\*\*|\*(?!\s)([^*\n]+?)\*|(https?:\/\/[^\s<>"'`]+)|(?<![A-Za-z0-9_@])@([A-Za-z0-9_]{3,24})(?![A-Za-z0-9_])/g
+// Inline tokens. Order matters: code spans win over emphasis, URLs are matched after emphasis
+// (so "*see https://x*" becomes italics around a link), and the @mention alternative is last so
+// URLs containing "@name" are still matched as links.
+const TOKEN =
+  /`([^`\n]+)`|~~(?!\s)([^~\n]+?)~~|\*\*(?!\s)([^*\n]+?)\*\*|\*(?!\s)([^*\n]+?)\*|(https?:\/\/[^\s<>"'`]+)|(?<![A-Za-z0-9_@])@([A-Za-z0-9_]{3,24})(?![A-Za-z0-9_])/g
+
+const FENCE_OPEN = /^\s*```([^`\s]*)\s*$/
+const FENCE_CLOSE = /^\s*```\s*$/
+const QUOTE_LINE = /^>\s?(.*)$/
 
 /** Strips trailing punctuation from an auto-detected URL, keeping balanced parentheses. */
 function trimUrl(url: string): string {
@@ -24,22 +30,16 @@ function renderInline(text: string, keyPrefix: string, myUsername?: string): Rea
     const start = match.index ?? 0
     if (start > last) out.push(text.slice(last, start))
     const key = `${keyPrefix}-${i++}`
-    const [full, code, bold, italic, url, mention] = match
+    const [full, code, strike, bold, italic, url, mention] = match
     let end = start + full.length
     if (code !== undefined) {
       out.push(<code key={key}>{code}</code>)
+    } else if (strike !== undefined) {
+      out.push(<del key={key}>{renderInline(strike, key, myUsername)}</del>)
     } else if (bold !== undefined) {
       out.push(<strong key={key}>{renderInline(bold, key, myUsername)}</strong>)
     } else if (italic !== undefined) {
       out.push(<em key={key}>{renderInline(italic, key, myUsername)}</em>)
-    } else if (mention !== undefined) {
-      const lower = mention.toLowerCase()
-      const forMe = lower === myUsername?.toLowerCase() || lower === 'everyone' || lower === 'all'
-      out.push(
-        <span key={key} className={forMe ? 'mention mention-me' : 'mention'}>
-          {full}
-        </span>,
-      )
     } else if (url !== undefined) {
       const href = trimUrl(url)
       end = start + href.length
@@ -48,6 +48,14 @@ function renderInline(text: string, keyPrefix: string, myUsername?: string): Rea
           {href}
         </a>,
       )
+    } else if (mention !== undefined) {
+      const lower = mention.toLowerCase()
+      const forMe = lower === myUsername?.toLowerCase() || lower === 'everyone' || lower === 'all'
+      out.push(
+        <span key={key} className={forMe ? 'mention mention-me' : 'mention'}>
+          {full}
+        </span>,
+      )
     }
     last = end
   }
@@ -55,10 +63,103 @@ function renderInline(text: string, keyPrefix: string, myUsername?: string): Rea
   return out
 }
 
+type Block =
+  | { kind: 'text'; text: string }
+  | { kind: 'code'; code: string; lang: string }
+  | { kind: 'quote'; text: string }
+
+/** Splits a message body into text, fenced code and quote blocks. Unclosed fences run to the end. */
+function parseBlocks(source: string): Block[] {
+  const lines = source.split('\n')
+  const blocks: Block[] = []
+  let text: string[] = []
+  let quote: string[] = []
+
+  const flushText = () => {
+    if (text.length) blocks.push({ kind: 'text', text: text.join('\n') })
+    text = []
+  }
+  const flushQuote = () => {
+    if (quote.length) blocks.push({ kind: 'quote', text: quote.join('\n') })
+    quote = []
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const open = FENCE_OPEN.exec(line)
+    if (open) {
+      flushQuote()
+      flushText()
+      const body: string[] = []
+      i++
+      while (i < lines.length && !FENCE_CLOSE.test(lines[i])) body.push(lines[i++])
+      blocks.push({ kind: 'code', code: body.join('\n'), lang: open[1] })
+      continue
+    }
+    const q = QUOTE_LINE.exec(line)
+    if (q) {
+      flushText()
+      quote.push(q[1])
+      continue
+    }
+    flushQuote()
+    text.push(line)
+  }
+  flushQuote()
+  flushText()
+  return blocks
+}
+
+function CodeBlock({ code, lang }: { code: string; lang: string }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // Clipboard can be blocked (insecure context, permissions); the code stays selectable.
+    }
+  }
+
+  return (
+    <div className="md-code" data-testid="code-block">
+      <div className="md-code-head">
+        <span className="md-code-lang">{lang || 'code'}</span>
+        <button type="button" className="md-code-copy" onClick={() => void copy()} aria-label="Copy code">
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="md-code-pre">
+        <code>{code}</code>
+      </pre>
+    </div>
+  )
+}
+
 /**
- * Markdown-lite as React nodes. Never builds HTML strings: every piece of user text
- * is rendered as a text child, so React escapes it.
+ * Markdown-lite as React nodes: fenced code blocks, blockquotes, inline code, bold, italic,
+ * strikethrough, links and @mentions. Never builds HTML strings: every piece of user text is a
+ * React text child, so React escapes it.
  */
 export function renderMarkdown(text: string, myUsername?: string): ReactNode[] {
-  return renderInline(text, 'md', myUsername).map((node, idx) => <Fragment key={idx}>{node}</Fragment>)
+  return parseBlocks(text).map((block, idx) => {
+    const key = `b${idx}`
+    if (block.kind === 'code') {
+      return <CodeBlock key={key} code={block.code} lang={block.lang} />
+    }
+    if (block.kind === 'quote') {
+      return (
+        <blockquote key={key} className="md-quote">
+          {renderInline(block.text, key, myUsername)}
+        </blockquote>
+      )
+    }
+    return <Fragment key={key}>{renderInline(block.text, key, myUsername)}</Fragment>
+  })
 }

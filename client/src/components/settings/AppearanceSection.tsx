@@ -1,0 +1,181 @@
+import { useState } from 'react'
+import { applyTheme, currentTheme } from '../../theme'
+import {
+  effectiveReduceMotion,
+  getDensity,
+  getFontSize,
+  getReduceMotionPref,
+  setDensity,
+  setFontSize,
+  setReduceMotionPref,
+  type Density,
+  type FontSize,
+} from './appearance'
+
+export type ThemeChoice = 'system' | 'light' | 'dark'
+
+/** theme.ts stores only light or dark. "System" is no stored choice, so the page follows the OS. */
+const THEME_KEY = 'sillychat-theme'
+
+function storedThemeChoice(): ThemeChoice {
+  try {
+    const v = localStorage.getItem(THEME_KEY)
+    if (v === 'light' || v === 'dark') return v
+  } catch {
+    // Storage blocked: treat as system.
+  }
+  return 'system'
+}
+
+function chooseTheme(choice: ThemeChoice): void {
+  if (choice === 'system') {
+    document.documentElement.removeAttribute('data-theme')
+    try {
+      localStorage.removeItem(THEME_KEY)
+    } catch {
+      // Not persisted.
+    }
+    return
+  }
+  applyTheme(choice)
+}
+
+const DENSITY_OPTIONS: { value: Density; label: string; hint: string }[] = [
+  { value: 'comfortable', label: 'Comfortable', hint: 'More space between messages and rows.' },
+  { value: 'compact', label: 'Compact', hint: 'Fits more messages on screen.' },
+]
+
+const FONT_OPTIONS: { value: FontSize; label: string }[] = [
+  { value: 'S', label: 'Small' },
+  { value: 'M', label: 'Medium' },
+  { value: 'L', label: 'Large' },
+]
+
+const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+]
+
+export function AppearanceSection() {
+  const [theme, setTheme] = useState<ThemeChoice>(storedThemeChoice)
+  const [density, setDensityState] = useState<Density>(getDensity)
+  const [fontSize, setFontSizeState] = useState<FontSize>(getFontSize)
+  const [reduceMotion, setReduceMotion] = useState<boolean>(effectiveReduceMotion)
+  const [motionFollowsSystem, setMotionFollowsSystem] = useState<boolean>(getReduceMotionPref() === null)
+
+  const pickTheme = (choice: ThemeChoice) => {
+    chooseTheme(choice)
+    setTheme(choice)
+  }
+
+  const pickDensity = (value: Density) => {
+    setDensity(value)
+    setDensityState(value)
+  }
+
+  const pickFont = (value: FontSize) => {
+    setFontSize(value)
+    setFontSizeState(value)
+  }
+
+  const toggleMotion = (on: boolean) => {
+    setReduceMotionPref(on)
+    setReduceMotion(on)
+    setMotionFollowsSystem(false)
+  }
+
+  const resetMotion = () => {
+    setReduceMotionPref(null)
+    setReduceMotion(effectiveReduceMotion())
+    setMotionFollowsSystem(true)
+  }
+
+  return (
+    <div className="settings-section-body">
+      <h3 className="settings-h">Appearance</h3>
+
+      <fieldset className="settings-fieldset">
+        <legend className="label">Theme</legend>
+        <div className="segmented" role="radiogroup" aria-label="Theme">
+          {THEME_OPTIONS.map((o) => (
+            <label key={o.value} className={`segment${theme === o.value ? ' selected' : ''}`}>
+              <input
+                type="radio"
+                name="theme"
+                value={o.value}
+                checked={theme === o.value}
+                data-testid={`settings-theme-${o.value}`}
+                onChange={() => pickTheme(o.value)}
+              />
+              <span>{o.label}</span>
+            </label>
+          ))}
+        </div>
+        <span className="field-hint">
+          Currently {currentTheme() === 'dark' ? 'dark' : 'light'}.{' '}
+          {theme === 'system' ? 'Following your device setting.' : ''}
+        </span>
+      </fieldset>
+
+      <fieldset className="settings-fieldset">
+        <legend className="label">Density</legend>
+        <div className="segmented" role="radiogroup" aria-label="Density">
+          {DENSITY_OPTIONS.map((o) => (
+            <label key={o.value} className={`segment${density === o.value ? ' selected' : ''}`}>
+              <input
+                type="radio"
+                name="density"
+                value={o.value}
+                checked={density === o.value}
+                data-testid={`settings-density-${o.value}`}
+                onChange={() => pickDensity(o.value)}
+              />
+              <span>{o.label}</span>
+            </label>
+          ))}
+        </div>
+        <span className="field-hint">{DENSITY_OPTIONS.find((o) => o.value === density)?.hint}</span>
+      </fieldset>
+
+      <fieldset className="settings-fieldset">
+        <legend className="label">Text size</legend>
+        <div className="segmented" role="radiogroup" aria-label="Text size">
+          {FONT_OPTIONS.map((o) => (
+            <label key={o.value} className={`segment${fontSize === o.value ? ' selected' : ''}`}>
+              <input
+                type="radio"
+                name="font-size"
+                value={o.value}
+                checked={fontSize === o.value}
+                data-testid={`settings-font-${o.value}`}
+                onChange={() => pickFont(o.value)}
+              />
+              <span>{o.label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="settings-block">
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            data-testid="settings-reduce-motion"
+            checked={reduceMotion}
+            onChange={(e) => toggleMotion(e.target.checked)}
+          />
+          <span>Reduce motion</span>
+        </label>
+        <span className="field-hint">
+          Turns off most animations and transitions.{' '}
+          {motionFollowsSystem ? 'Following your device setting.' : (
+            <button type="button" className="link-btn" onClick={resetMotion}>
+              Use device setting
+            </button>
+          )}
+        </span>
+      </div>
+    </div>
+  )
+}

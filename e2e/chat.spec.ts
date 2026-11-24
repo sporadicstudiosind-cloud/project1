@@ -138,10 +138,10 @@ test.describe('chat', () => {
     const messageId = await aliceItem.getAttribute('data-message-id');
     expect(messageId).toBeTruthy();
 
-    // Confirm dialog if the app uses window.confirm; harmless otherwise.
-    p.alice.once('dialog', (d) => void d.accept());
+    // Delete asks for confirmation in-app (confirmDialog); confirm with its Delete button.
     await aliceItem.hover();
     await aliceItem.getByTestId('message-delete').click();
+    await p.alice.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
 
     const bobDeleted = p.bob.locator(`[data-testid="message-item"][data-message-id="${messageId}"]`);
     await expect(bobDeleted).toContainText(/deleted/i);

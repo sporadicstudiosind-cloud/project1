@@ -1,7 +1,8 @@
 import { actions } from './actions'
 import { handleMention, type MentionPayload } from './featureActions'
-import { convTitle } from './conv'
-import { notifyMessage } from './notify'
+// ---- v3:NOTIF ----
+import { notifyIncomingMessage, startNotifications } from './notify'
+// ---- end v3:NOTIF ----
 import { bindModerationRealtime } from './modstate'
 import { reportDelivered } from './receipts'
 import { socket } from './socket'
@@ -45,10 +46,13 @@ export function startRealtime(): () => void {
 
     store.dispatch({ type: 'messageArrived', message: m, myId: me.id, countUnread: !(isActive && s.focused) })
 
-    if (m.userId !== me.id && conv && !conv.muted && document.hidden) {
-      const title = conv.type === 'dm' ? m.author.displayName : `${m.author.displayName} in ${convTitle(conv, me.id)}`
-      notifyMessage(m, title, () => void actions.openConversation(m.conversationId))
+    // ---- v3:NOTIF ----
+    if (m.userId !== me.id) {
+      notifyIncomingMessage(m, { me, conversation: conv, activeConversationId: s.activeId }, () =>
+        void actions.openConversation(m.conversationId),
+      )
     }
+    // ---- end v3:NOTIF ----
 
     if (isActive && s.focused) actions.markRead(m.conversationId, m.id)
   }
@@ -100,6 +104,9 @@ export function startRealtime(): () => void {
   store.dispatch({ type: 'focus', focused: document.hasFocus() })
   window.addEventListener('focus', onFocus)
   window.addEventListener('blur', onBlur)
+  // ---- v3:NOTIF ----
+  const stopNotifications = startNotifications(store)
+  // ---- end v3:NOTIF ----
 
   socket.on('connect', onConnect)
   socket.on('message:new', onMessageNew)
@@ -134,5 +141,8 @@ export function startRealtime(): () => void {
     window.clearInterval(expireTimer)
     window.removeEventListener('focus', onFocus)
     window.removeEventListener('blur', onBlur)
+    // ---- v3:NOTIF ----
+    stopNotifications()
+    // ---- end v3:NOTIF ----
   }
 }

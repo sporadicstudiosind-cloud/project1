@@ -357,9 +357,10 @@ test.describe('v2: admin, moderation, receipts and popular features', () => {
     await sendText(alice.page, `Before block ${s}`);
     await openChat(bob.page, alice.display);
 
-    bob.page.once('dialog', (d) => void d.accept());
     await bob.page.getByTestId('chat-menu').click();
     await bob.page.getByTestId('block-user').click();
+    // Blocking asks for confirmation in the app's dialog (not a native one).
+    await bob.page.getByRole('dialog').getByRole('button', { name: 'Block', exact: true }).click();
     await expect(bob.page.getByTestId('blocked-notice')).toBeVisible({ timeout: 8000 });
 
     const blockedText = `After block ${s}`;

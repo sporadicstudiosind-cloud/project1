@@ -4,8 +4,10 @@ import helmet from 'helmet';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { HttpError } from './middleware.js';
-import { getSetting } from './settings.js';
+import { db } from './db.js';
+import { HttpError, tokenFromReq } from './middleware.js';
+import { verifyToken, tokenMatchesUser } from './security.js';
+import { getSetting, getRegistrationMode, activeAnnouncement } from './settings.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
 import conversationsRouter from './routes/conversations.js';
@@ -18,6 +20,24 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
+const MAINTENANCE_DEFAULT = 'SillyChat is down for maintenance. Please try again soon.';
+
+/**
+ * While maintenance_mode is on, authenticated non-admin API requests get 503 {error, maintenance:true}.
+ * Sign-in/out, /api/meta and /api/health stay open so the client can render the maintenance screen.
+ * Unauthenticated requests pass through and are answered by the route (401) as usual.
+ * Mounted under /api, so req.path is relative to /api (e.g. '/auth/login', '/meta').
+ */
+export function maintenanceGate(req, res, next) {
+  if (!getSetting('maintenance_mode')) return next();
+  if (req.path === '/meta' || req.path === '/health' || req.path.startsWith('/auth/')) return next();
+  const payload = verifyToken(tokenFromReq(req) || '');
+  const user = payload ? db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) : undefined;
+  if (!user || !tokenMatchesUser(payload, user)) return next();
+  if (user.role === 'admin') return next();
+  res.status(503).json({ error: getSetting('maintenance_message') || MAINTENANCE_DEFAULT, maintenance: true });
+}
+
 export function createApp({ io } = {}) {
   const app = express();
   if (io) app.set('io', io);
@@ -27,11 +47,21 @@ export function createApp({ io } = {}) {
   app.use(cookieParser());
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
-  app.get('/api/meta', (_req, res) => res.json({
-    announcement: getSetting('announcement') || '',
-    registrationOpen: getSetting('registration_open') !== false,
-    moderationEnabled: !!getSetting('moderation_enabled') && !!getSetting('openrouter_api_key'),
-  }));
+  app.get('/api/meta', (_req, res) => {
+    const registrationMode = getRegistrationMode();
+    res.json({
+      appName: getSetting('app_name') || 'SillyChat',
+      accentColor: getSetting('accent_color') || '',
+      welcomeMessage: getSetting('welcome_message') || '',
+      maintenance: { on: !!getSetting('maintenance_mode'), message: getSetting('maintenance_message') || '' },
+      registrationMode,
+      registrationOpen: registrationMode !== 'closed',
+      // Only inside the announcement's schedule window (null bounds are open-ended).
+      announcement: activeAnnouncement(),
+      moderationEnabled: !!getSetting('moderation_enabled') && !!getSetting('openrouter_api_key'),
+    });
+  });
+  app.use('/api', maintenanceGate);
   app.use('/api/auth', authRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/conversations/:id/messages', messagesRouter);

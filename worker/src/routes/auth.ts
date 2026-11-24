@@ -3,7 +3,7 @@ import { setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import type { UserRow } from '../env';
-import { first, all, batch, stmt, inList } from '../db';
+import { first, all, batch, stmt, inList, run } from '../db';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security';
 import { toMe, perMemberConversations } from '../serialize';
 import { getSetting, hasAdmin } from '../settings';
@@ -13,14 +13,15 @@ import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 const r = new Hono<AppEnv>();
 
 const AVATAR_PALETTE = [
-  '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
-  '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b',
+  '#dc2626', '#f97316', '#eab308', '#22c55e', '#14b8a6',
+  '#3b82f6', '#4f46e5', '#9333ea', '#ec4899', '#64748b',
 ];
 
 const registerSchema = z.object({
   username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'must be 3-24 letters, digits or underscores'),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
+  inviteCode: z.string().trim().max(64).optional(),
 });
 const loginSchema = z.object({
   username: z.string().min(1).max(64),
@@ -67,20 +68,39 @@ function clearSession(c: Ctx) {
 
 const AVATAR_PICK = () => AVATAR_PALETTE[crypto.getRandomValues(new Uint32Array(1))[0] % AVATAR_PALETTE.length];
 
+// Invite codes are consumed with one conditional UPDATE (the check and the increment are the same statement).
+// D1 has no transactions, so a failed account insert gives the use back (refundInvite).
+const CONSUME_INVITE = `UPDATE invites SET uses = uses + 1 WHERE code = ? AND (max_uses IS NULL OR uses < max_uses)
+  AND (expires_at IS NULL OR expires_at > ?) RETURNING code`;
+async function consumeInvite(db: D1Database, code: string): Promise<string | null> {
+  return (await first<{ code: string }>(db, CONSUME_INVITE, code, Date.now()))?.code ?? null;
+}
+async function refundInvite(db: D1Database, code: string) {
+  await run(db, 'UPDATE invites SET uses = uses - 1 WHERE code = ? AND uses > 0', code);
+}
+
 // POST /api/auth/register
+// registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed'. The first account is always allowed
+// and becomes the admin; its invite code (if any) is ignored.
 r.post('/register', async (c) => {
   rateLimit(c, 'sensitive', 10, 'Too many attempts, please try again later');
-  const { username, password, displayName } = await body(c, registerSchema);
+  const { username, password, displayName, inviteCode } = await body(c, registerSchema);
   const db = c.env.DB;
   if (await first(db, 'SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', username)) {
     throw new HttpError(409, 'Username is already taken');
   }
   const isFirst = !(await first(db, 'SELECT 1 AS x FROM users LIMIT 1'));
-  if (!isFirst && (await getSetting(c.env, 'registration_open')) === false) {
+  const mode = isFirst ? 'open' : await getSetting(c.env, 'registration_mode');
+  if (!isFirst && mode === 'closed') {
     throw new HttpError(403, 'Registration is currently closed');
   }
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PICK();
+  let consumedInvite: string | null = null;
+  if (!isFirst && mode === 'invite') {
+    consumedInvite = inviteCode ? await consumeInvite(db, inviteCode) : null;
+    if (!consumedInvite) throw new HttpError(403, 'Invalid or expired invite code');
+  }
   // D1 has no transactions: decide "first user" right before the insert (the hash above is the slow part, so a
   // concurrent registration can still slip in; the post-insert check below repairs that).
   const countNow = await first<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM users');
@@ -91,11 +111,15 @@ r.post('/register', async (c) => {
       VALUES (?, ?, ?, ?, ?, ?) RETURNING *`, username, displayName ?? username, passwordHash, avatarColor, Date.now(), role)
       .first<UserRow>();
   } catch (e) {
+    if (consumedInvite) await refundInvite(db, consumedInvite);
     // Lost a race with another registration of the same username.
     if (/UNIQUE constraint failed/.test((e as Error).message)) throw new HttpError(409, 'Username is already taken');
     throw e;
   }
-  if (!user) throw new HttpError(500, 'Internal server error');
+  if (!user) {
+    if (consumedInvite) await refundInvite(db, consumedInvite);
+    throw new HttpError(500, 'Internal server error');
+  }
   if (user.role === 'user' && !(await hasAdmin(c.env))) {
     // Race: two first registrations both saw zero users. Promote the oldest account so the instance has an admin.
     const promoted = await first<{ id: number }>(db, "UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users) RETURNING id");

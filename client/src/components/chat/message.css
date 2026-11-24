@@ -1,0 +1,498 @@
+/* MSG workstream: message rendering, hover strip, reaction popover, code blocks, lightbox. */
+
+/* Hover strip: floats above the message row so it never covers the body text or group headers. */
+.message .msg-actions {
+  top: -30px;
+  right: 4px;
+  z-index: 4;
+}
+
+.message .msg-actions .icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+/* The report button keeps its own markup; this wrapper only groups it for the menu's click proxy. */
+.msg-report-wrap {
+  display: contents;
+}
+
+/* Touch has no hover: the strip stays hidden and the long-press menu takes over. */
+@media (hover: none) {
+  .message .msg-actions {
+    display: none;
+  }
+
+  .msg-content {
+    -webkit-touch-callout: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .msg-replies,
+  .msg-failed .btn,
+  .edit-actions .btn {
+    min-height: 40px;
+  }
+
+  .md-code-copy {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+}
+
+/* Continuation rows: the time shows in the gutter only on hover. */
+.msg-content {
+  position: relative;
+}
+
+.msg-time-gutter {
+  display: block;
+  width: 32px;
+  padding-top: 4px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-faint);
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.message:hover .msg-time-gutter,
+.message:focus-within .msg-time-gutter {
+  opacity: 1;
+}
+
+/* Own continuation rows have no avatar column, so the time sits beside the bubble. */
+.msg-time-gutter.mine {
+  position: absolute;
+  top: 8px;
+  left: -48px;
+  width: auto;
+  padding: 0;
+  text-align: right;
+}
+
+.msg-pending {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  color: var(--text-faint);
+  vertical-align: middle;
+}
+
+.message.pending .bubble,
+.message.pending .attach-image,
+.message.pending .attach-file {
+  opacity: 0.6;
+}
+
+.message.failed .bubble {
+  border: 1px solid var(--danger);
+}
+
+.msg-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.msg-failed-text {
+  font-weight: 600;
+}
+
+.message.mine .msg-failed {
+  justify-content: flex-end;
+}
+
+.msg-failed .btn.danger {
+  color: var(--danger);
+}
+
+.star-tag {
+  color: var(--away);
+}
+
+.star-tag svg {
+  vertical-align: -1px;
+  margin-right: 2px;
+}
+
+.msg-replies {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.msg-replies:hover {
+  background: var(--surface-hover);
+  text-decoration: underline;
+}
+
+.msg-replies:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.message.mine .msg-replies {
+  align-self: flex-end;
+}
+
+/* Edit mode: explicit Save and Cancel next to the textarea. */
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* Reaction popover: quick reactions plus "+" for the full picker. */
+.reaction-popover {
+  position: absolute;
+  right: 4px;
+  bottom: calc(100% + 30px);
+  z-index: 6;
+}
+
+.reaction-popover .reaction-picker {
+  position: static;
+  animation: none;
+}
+
+.reaction-more {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reaction-more:hover,
+.reaction-more:focus-visible {
+  background: var(--surface-hover);
+}
+
+@media (max-width: 767px) {
+  .reaction-popover {
+    right: 0;
+  }
+}
+
+/* Reaction chip and reactions row: keyboard-focusable, tooltip explains who reacted. */
+.reaction-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.reaction-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Code blocks: fenced ``` blocks with a language label and copy button. */
+.md-code {
+  display: block;
+  max-width: 100%;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-hover);
+  color: inherit;
+  overflow: hidden;
+  white-space: normal;
+}
+
+.message.mine .md-code {
+  background: rgba(0, 0, 0, 0.18);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 2px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.message.mine .md-code-head {
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+  color: inherit;
+  opacity: 0.85;
+}
+
+.md-code-lang {
+  font-family: var(--mono);
+}
+
+.md-code-copy {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.md-code-copy:hover,
+.md-code-copy:focus-visible {
+  background: var(--surface-active);
+}
+
+.md-code-pre {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.md-code-pre code {
+  font-family: inherit;
+  background: none;
+  padding: 0;
+}
+
+/* Blockquotes ("> text"). */
+.md-quote {
+  margin: 4px 0;
+  padding: 2px 10px;
+  border-left: 3px solid var(--accent);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.message.mine .md-quote {
+  border-left-color: currentColor;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.msg-body del {
+  opacity: 0.85;
+}
+
+/* Image attachment: a button that opens the lightbox. */
+.attach-image {
+  display: block;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.attach-image:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Lightbox */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(6, 7, 12, 0.9);
+  animation: fade-in 0.12s ease-out;
+}
+
+.lightbox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.lightbox-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--accent-contrast);
+  background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
+}
+
+.lightbox-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lightbox-count {
+  font-size: 12px;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.lightbox-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.lightbox-btn:hover,
+.lightbox-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.lightbox-btn[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 64px;
+  overflow: hidden;
+}
+
+.lightbox-stage.actual {
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+}
+
+.lightbox-stage img {
+  display: block;
+  border-radius: 6px;
+}
+
+.lightbox-stage img.fit {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.lightbox-stage img.actual {
+  max-width: none;
+  margin: auto;
+}
+
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--accent-contrast);
+  cursor: pointer;
+}
+
+.lightbox-nav:hover,
+.lightbox-nav:focus-visible {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.lightbox-nav.prev {
+  left: 12px;
+}
+
+.lightbox-nav.next {
+  right: 12px;
+}
+
+@media (max-width: 767px) {
+  .lightbox-stage {
+    padding: 8px;
+  }
+
+  .lightbox-nav {
+    width: 40px;
+    height: 40px;
+  }
+
+  .lightbox-nav.prev {
+    left: 4px;
+  }
+
+  .lightbox-nav.next {
+    right: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message .msg-actions,
+  .msg-time-gutter,
+  .lightbox-backdrop {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Audio player: playback speed toggle. */
+.audio-rate {
+  min-width: 34px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-active);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.audio-rate:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

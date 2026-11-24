@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
-import type { AppEnv } from './env';
-import { HttpError, tokenFromRequest } from './http';
+import type { AppEnv, Env } from './env';
+import { HttpError, tokenFromRequest, type Ctx } from './http';
 import { verifyToken, parseCookie, COOKIE_NAME } from './security';
-import { first } from './db';
+import { first, all } from './db';
 import { hub } from './hub';
-import { getSetting } from './settings';
+import { getAllSettings, announcementWindowOpen, maintenanceOf } from './settings';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
 import conversationRoutes from './routes/conversations';
@@ -32,12 +32,52 @@ app.use('*', async (c, next) => {
   c.header('X-Frame-Options', 'SAMEORIGIN');
 });
 
+// ---- maintenance -------------------------------------------------------------------------------------------------
+// While maintenance_mode is on, authenticated non-admin requests get 503 {error, maintenance:true}. Sign-in/out, /me,
+// /api/meta and /api/health stay open so the client can show the maintenance screen. One settings query per check.
+async function maintenanceState(env: Env) {
+  const rows = await all<{ key: string; value: string }>(env.DB,
+    "SELECT key, value FROM settings WHERE key IN ('maintenance_mode', 'maintenance_message')");
+  const s: Record<string, unknown> = { maintenance_mode: false, maintenance_message: '' };
+  for (const r of rows) { try { s[r.key] = JSON.parse(r.value); } catch { s[r.key] = r.value; } }
+  return maintenanceOf(s as any);
+}
+
+/** The user behind the request's token when the token is valid and the account is active, else null. */
+async function sessionUser(c: Ctx) {
+  const payload = await verifyToken(c.env, tokenFromRequest(c));
+  if (!payload) return null;
+  const u = await first<any>(c.env.DB, 'SELECT id, role, token_version, banned_at FROM users WHERE id = ?', payload.sub);
+  if (!u || u.banned_at || payload.tv !== (u.token_version ?? 0)) return null;
+  return u as { id: number; role: string };
+}
+
+const MAINTENANCE_OPEN = (path: string) => path.startsWith('/api/auth/') || path === '/api/meta' || path === '/api/health';
+app.use('/api/*', async (c, next) => {
+  if (MAINTENANCE_OPEN(new URL(c.req.url).pathname)) return next();
+  const m = await maintenanceState(c.env);
+  if (!m.on) return next();
+  const user = await sessionUser(c);
+  // Signed-out callers fall through to the normal 401; signed-in non-admins are held at the maintenance screen.
+  if (user && user.role !== 'admin') throw new HttpError(503, m.message, { maintenance: true });
+  return next();
+});
+
 app.get('/api/health', (c) => c.json({ ok: true, runtime: 'cloudflare-workers' }));
 app.get('/api/meta', async (c) => {
-  const [announcement, registrationOpen, enabled] = await Promise.all([
-    getSetting(c.env, 'announcement'), getSetting(c.env, 'registration_open'), getSetting(c.env, 'moderation_enabled'),
-  ]);
-  return c.json({ announcement: announcement || '', registrationOpen: registrationOpen !== false, moderationEnabled: !!enabled, realtime: 'ws' });
+  const s = await getAllSettings(c.env);
+  return c.json({
+    // The announcement is only served inside its scheduled window (null bounds are open).
+    announcement: s.announcement && announcementWindowOpen(s) ? s.announcement : '',
+    registrationOpen: s.registration_mode !== 'closed', // 'invite' still shows the sign-up form (with a code field)
+    registrationMode: s.registration_mode,
+    moderationEnabled: !!s.moderation_enabled,
+    appName: s.app_name,
+    accentColor: s.accent_color ?? '',
+    welcomeMessage: s.welcome_message ?? '',
+    maintenance: maintenanceOf(s),
+    realtime: 'ws',
+  });
 });
 
 app.route('/api/auth', authRoutes);
@@ -57,6 +97,10 @@ app.get('/ws', async (c) => {
   const payload = await verifyToken(c.env, token);
   const user = payload ? await first<any>(c.env.DB, 'SELECT id, role, token_version, banned_at FROM users WHERE id = ?', payload.sub) : null;
   if (!user || user.banned_at || payload!.tv !== (user.token_version ?? 0)) return c.text('unauthorized', 401);
+  if (user.role !== 'admin') {
+    const m = await maintenanceState(c.env);
+    if (m.on) return c.json({ error: m.message, maintenance: true }, 503);
+  }
   const req = new Request(c.req.raw);
   req.headers.set('x-user-id', String(user.id));
   req.headers.set('x-user-admin', user.role === 'admin' ? '1' : '0');

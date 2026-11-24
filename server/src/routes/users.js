@@ -24,6 +24,11 @@ const patchMeSchema = z.object({
     .optional(),
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),
   readReceipts: z.boolean().optional(),
+  customStatus: z.object({
+    text: z.string().trim().max(80).default(''),
+    emoji: z.string().trim().max(16).default(''),
+    expiresAt: z.number().int().positive().nullable().default(null),
+  }).nullable().optional(),
 });
 
 const PATCH_COLUMNS = {
@@ -52,12 +57,19 @@ router.get('/search', validate(searchQuery, 'query'), (req, res) => {
   res.json({ users: rows.map((r) => toPublicUser(r)) });
 });
 
-// GET /api/users/:id
+// GET /api/users/:id  -> profile + conversations shared with the caller (max 100, newest first)
 router.get('/:id', (req, res) => {
   const id = /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
   const row = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) : undefined;
   if (!row) throw new HttpError(404, 'User not found');
-  res.json({ user: toPublicUser(row) });
+  const mutual = db.prepare(`SELECT c.id AS id, c.type AS type, c.name AS name FROM conversations c
+    JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
+    JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
+    ORDER BY c.updated_at DESC LIMIT 100`).all(req.user.id, row.id);
+  res.json({
+    user: { ...toPublicUser(row), createdAt: row.created_at },
+    mutualConversations: mutual.map((c) => ({ id: c.id, type: c.type, name: c.name })),
+  });
 });
 
 // PATCH /api/users/me
@@ -69,6 +81,16 @@ router.patch('/me', validate(patchMeSchema), (req, res) => {
       sets.push(`${col} = ?`);
       vals.push(typeof req.body[key] === 'boolean' ? (req.body[key] ? 1 : 0) : req.body[key]);
     }
+  }
+  const cs = req.body.customStatus;
+  if (cs !== undefined) {
+    if (cs && cs.expiresAt != null && cs.expiresAt <= Date.now()) {
+      throw new HttpError(400, 'customStatus.expiresAt: must be in the future');
+    }
+    // null (or an empty text+emoji) clears the status entirely.
+    const clear = cs === null || (!cs.text && !cs.emoji);
+    sets.push('status_text = ?', 'status_emoji = ?', 'status_expires_at = ?');
+    vals.push(clear ? null : cs.text, clear ? null : cs.emoji, clear ? null : cs.expiresAt);
   }
   if (sets.length) {
     db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, req.user.id);

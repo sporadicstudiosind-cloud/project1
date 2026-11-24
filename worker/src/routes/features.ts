@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, batch, first, inList, now, run, stmt } from '../db';
 import {
-  HttpError, body, requireAuth, requireMember, assertCanPost, isBlockedBetween, online, later, type Ctx,
+  HttpError, body, query, requireAuth, requireMember, assertCanPost, isBlockedBetween, online, later, type Ctx,
 } from '../http';
 import {
   serializeConversation, serializeMessage, serializeMessageRow, serializeMessageForViewers, serializeMessages, perMemberConversations, toPublicUser,
@@ -11,6 +11,7 @@ import {
 import { conversationMemberIds, emitToUsers } from '../hub';
 import { saveMentions, emitMentions } from '../mentions';
 import { queueModeration } from '../moderation';
+import { screenBlocklist, recordBlocklistFlags } from '../blocklist';
 
 // Port of server/src/routes/features.js. Mounted at the app root, so every path here is complete.
 // Auth is applied per route (requireAuth), never via router-wide middleware.
@@ -103,11 +104,7 @@ r.post('/api/conversations/:id/messages/:messageId/pin', requireAuth, async (c) 
   if (writes.length) await batch(env.DB, writes);
 
   if (changed.length > 0) {
-    const on = await online(c);
-    const memberIds = await conversationMemberIds(env, convId);
-    for (const id of changed) {
-      await emitToUsers(env, memberIds, 'message:updated', await serializeMessage(env, id, null, on));
-    }
+    for (const id of changed) await emitMessageToMembers(c, convId, 'message:updated', id);
     await emitConversationToMembers(c, convId);
   }
   return c.json({ message: await serializeMessage(env, mid, c.get('user'), await online(c)) });
@@ -139,6 +136,7 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
   const { conv } = await requireMember(c, convId);
   await assertNotBlockedInDm(c, conv, me);
   const { question, options, multiple, anonymous } = input;
+  const blockHits = await screenBlocklist(env, [question, ...options].join('\n'));
 
   const t = now();
   const inserted = await first<{ id: number }>(env.DB,
@@ -158,6 +156,7 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
   const msg = await serializeMessage(env, mid, user, await online(c));
   await emitToUsers(env, await conversationMemberIds(env, convId), 'message:new', msg);
   await emitMentions(env, mid, convId, { id: me, display_name: user.display_name }, mentioned);
+  later(c, recordBlocklistFlags(env, blockHits, mid, me, convId, question));
   later(c, queueModeration(env, mid));
   return c.json({ message: msg }, 201);
 });
@@ -319,12 +318,49 @@ r.delete('/api/blocks/:userId', requireAuth, async (c) => {
   return c.body(null, 204);
 });
 
+// ============================================================ STARS (per-viewer bookmarks)
+
+const starSchema = z.object({ starred: z.boolean() });
+
+r.post('/api/messages/:messageId/star', requireAuth, async (c) => {
+  const input = await body(c, starSchema);
+  const env = c.env;
+  const mid = parseId(c, 'messageId');
+  const me = c.get('user').id;
+  const msg = await first<{ conversation_id: number }>(env.DB, 'SELECT conversation_id FROM messages WHERE id = ?', mid);
+  if (!msg) throw new HttpError(404, 'Message not found');
+  await requireMember(c, msg.conversation_id);
+  if (input.starred) await run(env.DB, 'INSERT OR IGNORE INTO stars (user_id, message_id, created_at) VALUES (?, ?, ?)', me, mid, now());
+  else await run(env.DB, 'DELETE FROM stars WHERE user_id = ? AND message_id = ?', me, mid);
+  return c.body(null, 204);
+});
+
+const starsQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+// Newest first. Messages in conversations the viewer has left drop out of the list.
+r.get('/api/stars', requireAuth, async (c) => {
+  const { before, limit } = query(c, starsQuery);
+  const me = c.get('user');
+  const cursor = before ?? null;
+  const rows = await all<any>(c.env.DB, `SELECT m.* FROM stars s
+      JOIN messages m ON m.id = s.message_id
+      JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = s.user_id
+      WHERE s.user_id = ? AND m.deleted_at IS NULL AND (? IS NULL OR m.id < ?)
+      ORDER BY m.id DESC LIMIT ?`, me.id, cursor, cursor, limit + 1);
+  const hasMore = rows.length > limit;
+  return c.json({ messages: await serializeMessages(c.env, rows.slice(0, limit), me, await online(c)), hasMore });
+});
+
 // ============================================================ CHAT PREFS (sidebar pin / archive)
 
 const prefsSchema = z.object({
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
-}).refine((v) => v.pinned !== undefined || v.archived !== undefined, { message: 'pinned or archived is required' });
+  notify: z.enum(['all', 'mentions', 'none']).optional(),
+}).refine((v) => v.pinned !== undefined || v.archived !== undefined || v.notify !== undefined, { message: 'pinned, archived or notify is required' });
 
 r.patch('/api/conversations/:id/prefs', requireAuth, async (c) => {
   const input = await body(c, prefsSchema);
@@ -332,9 +368,13 @@ r.patch('/api/conversations/:id/prefs', requireAuth, async (c) => {
   const convId = parseId(c, 'id');
   const me = c.get('user').id;
   await requireMember(c, convId);
-  await run(env.DB, 'UPDATE conversation_members SET pinned = COALESCE(?, pinned), archived = COALESCE(?, archived) WHERE conversation_id = ? AND user_id = ?',
+  // notify is the source of truth; muted mirrors it (muted = notify 'none').
+  await run(env.DB, `UPDATE conversation_members SET pinned = COALESCE(?, pinned), archived = COALESCE(?, archived),
+      notify = COALESCE(?, notify), muted = COALESCE(?, muted) WHERE conversation_id = ? AND user_id = ?`,
     input.pinned === undefined ? null : input.pinned ? 1 : 0,
     input.archived === undefined ? null : input.archived ? 1 : 0,
+    input.notify ?? null,
+    input.notify === undefined ? null : input.notify === 'none' ? 1 : 0,
     convId, me);
   const conversation = await serializeConversation(env, convId, me, await online(c));
   await emitToUsers(env, [me], 'conversation:updated', conversation);

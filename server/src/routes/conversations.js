@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
-import { serializeConversation, serializeMessageRow } from '../serialize.js';
+import { serializeConversation, serializeMessageRow, toPublicUser } from '../serialize.js';
 import { emitToUser, emitToConversation } from '../socket.js';
 
 const router = Router();
@@ -62,10 +62,16 @@ const createSchema = z.discriminatedUnion('type', [
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   topic: z.string().trim().max(280).optional(),
+  slowModeSeconds: z.number().int().min(0).max(3600).optional(),
 });
 const addMembersSchema = z.object({ userIds: z.array(posId).min(1).max(200) });
 const readSchema = z.object({ messageId: z.coerce.number().int().min(0) });
 const muteSchema = z.object({ muted: z.boolean() });
+const mediaQuery = z.object({
+  kind: z.enum(['images', 'files', 'links']),
+  before: posId.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
 
 // --- search (must be before /:id) ---
 router.get('/search/messages', validate(searchQuery, 'query'), (req, res) => {
@@ -144,17 +150,31 @@ router.get('/:id', (req, res) => {
   res.json({ conversation: serializeConversation(convId, req.user.id) });
 });
 
-// --- rename / topic (group, owner/admin) ---
+// --- rename / topic (group, owner/admin) and slow mode (group owner/admin or site admin) ---
 router.patch('/:id', validate(patchSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
-  const { conv, member } = requireMember(convId, me);
-  if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
-  if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
-  const { name, topic } = req.body;
+  const { name, topic, slowModeSeconds } = req.body;
+  const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
+  if (!conv) throw new HttpError(404, 'Conversation not found');
+  const member = memberRow.get(convId, me);
+  const isGroupMod = !!member && conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  const siteAdminSlowMode = slowModeSeconds !== undefined && req.user.role === 'admin';
+  if (!member && !siteAdminSlowMode) throw new HttpError(403, 'Not a member of this conversation');
+
+  if (slowModeSeconds !== undefined) {
+    if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can use slow mode');
+    if (!isGroupMod && req.user.role !== 'admin') throw new HttpError(403, 'Owner or admin only');
+  }
+  if (name !== undefined || topic !== undefined) {
+    if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
+    if (!isGroupMod) throw new HttpError(403, 'Owner or admin only');
+  }
+
   tx(() => {
     if (name !== undefined) db.prepare('UPDATE conversations SET name = ? WHERE id = ?').run(name, convId);
     if (topic !== undefined) db.prepare('UPDATE conversations SET topic = ? WHERE id = ?').run(topic, convId);
+    if (slowModeSeconds !== undefined) db.prepare('UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?').run(slowModeSeconds, convId);
     touchConv.run(now(), convId);
   });
   notifyMembers(req, convId, 'conversation:updated', currentMemberIds(convId));
@@ -251,14 +271,88 @@ router.post('/:id/read', validate(readSchema), (req, res) => {
   res.status(204).end();
 });
 
-// --- mute (self only) ---
+// --- mute (self only). Kept in sync with notify: muted <=> notify 'none'. ---
 router.patch('/:id/mute', validate(muteSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
   requireMember(convId, me);
-  db.prepare('UPDATE conversation_members SET muted = ? WHERE conversation_id = ? AND user_id = ?')
-    .run(req.body.muted ? 1 : 0, convId, me);
+  const { muted } = req.body;
+  const current = db.prepare('SELECT notify FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, me);
+  const notify = muted ? 'none' : (current?.notify === 'none' ? 'all' : current?.notify ?? 'all');
+  db.prepare('UPDATE conversation_members SET muted = ?, notify = ? WHERE conversation_id = ? AND user_id = ?')
+    .run(muted ? 1 : 0, notify, convId, me);
+  const io = req.app.get('io');
+  if (io) emitToUser(io, me, 'conversation:updated', serializeConversation(convId, me));
   res.status(204).end();
+});
+
+// --- shared media: images, files (non-image attachments) or links (http(s) URLs in bodies). Newest first. ---
+const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+function extractUrls(body) {
+  const out = [];
+  for (const m of body.matchAll(URL_RE)) {
+    const url = m[0].replace(/[.,;:!?)\]}>]+$/, '');
+    if (url.length > 2048) continue;
+    try { new URL(url); } catch { continue; }
+    out.push(url);
+  }
+  return [...new Set(out)];
+}
+const userById = db.prepare('SELECT * FROM users WHERE id = ?');
+
+router.get('/:id/media', validate(mediaQuery, 'query'), (req, res) => {
+  const convId = parseId(req.params.id);
+  const me = req.user.id;
+  requireMember(convId, me);
+  const { kind, before, limit } = req.query;
+  const isSiteAdmin = req.user.role === 'admin';
+
+  const kindSql = kind === 'images'
+    ? "m.attachment_url IS NOT NULL AND m.attachment_type LIKE 'image/%'"
+    : kind === 'files'
+      ? "m.attachment_url IS NOT NULL AND (m.attachment_type IS NULL OR m.attachment_type NOT LIKE 'image/%')"
+      : "(m.body LIKE '%http://%' OR m.body LIKE '%https://%')";
+  // Hidden (moderated) messages are only visible to their author and site admins.
+  const visibleSql = isSiteAdmin ? '' : ' AND (m.hidden_at IS NULL OR m.user_id = ?)';
+  const BATCH = 50;
+  const fetchBatch = (cursor) => {
+    const params = [convId];
+    if (!isSiteAdmin) params.push(me);
+    const cursorSql = cursor != null ? ' AND m.id < ?' : '';
+    if (cursor != null) params.push(cursor);
+    return db.prepare(`SELECT m.* FROM messages m WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND ${kindSql}${visibleSql}${cursorSql}
+      ORDER BY m.id DESC LIMIT ${BATCH}`).all(...params);
+  };
+
+  const items = [];
+  let hasMore = false;
+  let cursor = before ?? null;
+  let stop = false;
+  while (!stop) {
+    const rows = fetchBatch(cursor);
+    if (rows.length === 0) break;
+    for (const r of rows) {
+      const made = kind === 'links'
+        ? extractUrls(r.body ?? '').map((url) => ({ url, attachment: null }))
+        : [{ attachment: { url: r.attachment_url, name: r.attachment_name, type: r.attachment_type } }];
+      if (made.length === 0) continue;
+      // Pages end on message boundaries so a message's links are never split across pages.
+      if (items.length >= limit) { hasMore = true; stop = true; break; }
+      const author = toPublicUser(userById.get(r.user_id));
+      for (const m of made) {
+        items.push({
+          messageId: r.id,
+          attachment: m.attachment,
+          ...(kind === 'links' ? { url: m.url } : {}),
+          createdAt: r.created_at,
+          author,
+        });
+      }
+    }
+    cursor = rows[rows.length - 1].id;
+    if (rows.length < BATCH) break;
+  }
+  res.json({ items, hasMore });
 });
 
 export default router;

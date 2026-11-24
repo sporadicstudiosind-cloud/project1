@@ -1,18 +1,20 @@
 // Port of server/src/routes/messages.js. Mounted at /api/conversations/:id/messages.
-// Realtime: message events go to the conversation's current members (emitToConversation reads them from D1).
+// Realtime: message events go to the conversation's current members (read from D1 at emit time). Each member gets
+// their own copy (serializeMessageForViewers: starred, poll `mine`, hidden-body blanking), built with a fixed query count.
 // Moderation and fan-out run after the response via later(). Block mode screens before insert (fail-open).
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppEnv } from '../env';
+import type { AppEnv, Env } from '../env';
 import { all, batch, first, now, run, stmt } from '../db';
 import {
   assertCanPost, body as readBody, HttpError, isBlockedBetween, later, online, query, requireAuth, requireMember, type Ctx,
 } from '../http';
-import { serializeMessage, serializeMessages } from '../serialize';
-import { emitToConversation } from '../hub';
+import { serializeMessage, serializeMessageForViewers, serializeMessages } from '../serialize';
+import { emitToUsers } from '../hub';
 import { getSetting } from '../settings';
 import { isModerationActive, queueModeration, classifyNow, flagMessage } from '../moderation';
 import { saveMentions, emitMentions } from '../mentions';
+import { screenBlocklist, recordBlocklistFlags, type BlocklistMatch } from '../blocklist';
 import { searchMessagesHandler } from './conversations';
 
 const r = new Hono<AppEnv>();
@@ -28,14 +30,16 @@ r.use(async (c, next) => {
 });
 r.use(requireAuth);
 
+const DEDUPE_MS = 10 * 60 * 1000;  // clientId idempotency window
+
 function parseId(value: string | undefined) {
   const n = Number(value);
   if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Invalid id');
   return n;
 }
 
-const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** Parses :id and checks membership (404 / 403). */
 async function ctx(c: Ctx) {
@@ -52,12 +56,24 @@ async function loadMessage(c: Ctx, convId: number, messageId: number) {
 function after(c: Ctx, fn: () => Promise<unknown>) {
   later(c, (async () => fn())());
 }
-/** Broadcast a message event; the payload is serialized once with no viewer, after the response. */
-function emitMessage(c: Ctx, convId: number, event: string, messageId: number, presence: Set<number>) {
-  after(c, async () => emitToConversation(c.env, convId, event, await serializeMessage(c.env, messageId, null, presence)));
+async function memberViewers(env: Env, convId: number) {
+  return all<{ id: number; role: string; read_receipts: number }>(env.DB,
+    `SELECT u.id AS id, u.role AS role, u.read_receipts AS read_receipts FROM conversation_members cm
+     JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
 }
-async function isHidden(c: Ctx, messageId: number) {
-  return ((await first<{ hidden_at: number | null }>(c.env.DB, 'SELECT hidden_at FROM messages WHERE id = ?', messageId))?.hidden_at ?? null) != null;
+/** The message as each current member sees it, built once for the whole conversation (fixed query count). */
+async function viewerCopies(env: Env, convId: number, messageId: number, presence: Set<number>) {
+  const row = await first<any>(env.DB, 'SELECT * FROM messages WHERE id = ?', messageId);
+  if (!row) return null;
+  const viewers = await memberViewers(env, convId);
+  return { viewers, copies: await serializeMessageForViewers(env, row, viewers, presence) };
+}
+/** Broadcast a message event to every member, each with their own copy. Runs after the response. */
+function emitMessage(c: Ctx, convId: number, event: string, messageId: number, presence: Set<number>) {
+  after(c, async () => {
+    const built = await viewerCopies(c.env, convId, messageId, presence);
+    if (built) await emitToUsers(c.env, built.viewers.map((v) => v.id), event, null, built.copies);
+  });
 }
 
 // 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
@@ -82,9 +98,27 @@ async function flagBlockViolation(c: Ctx, verdict: Verdict, messageId: number, u
   }));
 }
 
+/** Slow mode: a non-exempt sender may post once per slow_mode_seconds in a conversation. Exempt: site admins and group owner/admin. */
+async function enforceSlowMode(c: Ctx, conv: any, member: any) {
+  const slow = Number(conv.slow_mode_seconds ?? 0);
+  if (!(slow > 0)) return;
+  const user = c.get('user');
+  const exempt = user.role === 'admin' || (conv.type === 'group' && ['owner', 'admin'].includes(member.role));
+  if (exempt) return;
+  const t = now();
+  const last = await first<{ t: number | null }>(c.env.DB,
+    'SELECT MAX(created_at) AS t FROM messages WHERE conversation_id = ? AND user_id = ? AND created_at > ?', conv.id, user.id, t - slow * 1000);
+  if (last?.t != null) {
+    const retryAfter = Math.max(1, Math.ceil((last.t + slow * 1000 - t) / 1000));
+    throw new HttpError(429, `Slow mode is on: wait ${retryAfter}s`, { retryAfter });
+  }
+}
+
 // --- schemas ---
 const listQuery = z.object({
   before: z.coerce.number().int().positive().optional(),
+  after: z.coerce.number().int().positive().optional(),
+  around: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 const attachmentSchema = z.object({
@@ -96,22 +130,58 @@ const postSchema = z.object({
   body: z.string().trim().max(4000).default(''),
   replyToId: z.coerce.number().int().positive().nullable().optional(),
   attachment: attachmentSchema.nullable().optional(),
+  clientId: z.string().max(64).nullable().optional(),
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
 const reactionSchema = z.object({ emoji: z.string().trim().min(1).max(16) });
 const reportSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
 // --- list (paginated, ascending in response) ---
+// ?around=<id> centers a window on a message; ?after=<id> returns the newer page; ?before=<id> the older page (default: latest).
 r.get('/', async (c) => {
-  const { before, limit } = query(c, listQuery);
+  const { before, after: afterId, around, limit } = query(c, listQuery);
   const { convId } = await ctx(c);
   const db = c.env.DB;
+  const viewer = c.get('user');
+  const presence = await online(c);
+
+  if (around) {
+    const target = await loadMessage(c, convId, around);
+    const beforeN = Math.floor((limit - 1) / 2);
+    const afterN = limit - 1 - beforeN;
+    const [olderRows, newerRows] = await Promise.all([
+      all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?', convId, around, beforeN + 1),
+      all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id ASC LIMIT ?', convId, around, afterN + 1),
+    ]);
+    const rows = [...olderRows.slice(0, beforeN).reverse(), target, ...newerRows.slice(0, afterN)];
+    return c.json({
+      messages: await serializeMessages(c.env, rows, viewer, presence),
+      hasMore: olderRows.length > beforeN,
+      hasNewer: newerRows.length > afterN,
+    });
+  }
+
+  if (afterId) {
+    const rows = await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id ASC LIMIT ?', convId, afterId, limit + 1);
+    return c.json({ messages: await serializeMessages(c.env, rows.slice(0, limit), viewer, presence), hasNewer: rows.length > limit });
+  }
+
   const rows = before
     ? await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?', convId, before, limit + 1)
     : await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?', convId, limit + 1);
   const hasMore = rows.length > limit;
-  const messages = await serializeMessages(c.env, rows.slice(0, limit).reverse(), c.get('user'), await online(c));
-  return c.json({ messages, hasMore });
+  const messages = await serializeMessages(c.env, rows.slice(0, limit).reverse(), viewer, presence);
+  return c.json({ messages, hasMore, hasNewer: false });
+});
+
+// --- replies to one message (ascending, max 200) ---
+r.get('/:messageId/replies', async (c) => {
+  const { convId } = await ctx(c);
+  const mid = parseId(c.req.param('messageId'));
+  await loadMessage(c, convId, mid);
+  const rows = await all<any>(c.env.DB,
+    'SELECT * FROM messages WHERE conversation_id = ? AND reply_to_id = ? ORDER BY id ASC LIMIT 200', convId, mid);
+  return c.json({ messages: await serializeMessages(c.env, rows, c.get('user'), await online(c)) });
 });
 
 // --- create ---
@@ -119,11 +189,23 @@ r.post('/', async (c) => {
   const input = await readBody(c, postSchema);
   const user = c.get('user');
   assertCanPost(user);
-  const { convId, conv } = await ctx(c);
+  const { convId, conv, member } = await ctx(c);
   const db = c.env.DB;
   const me = user.id;
   const { body: text, replyToId, attachment } = input;
+  const clientId = input.clientId || null;
   if (!text && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
+  const presence = await online(c);
+
+  // Idempotent retry: the same (user, clientId) within 10 min returns the message that was already stored.
+  if (clientId) {
+    const dup = await first<{ id: number }>(db,
+      'SELECT id FROM messages WHERE user_id = ? AND client_id = ? AND conversation_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1',
+      me, clientId, convId, now() - DEDUPE_MS);
+    if (dup) return c.json({ message: await serializeMessage(c.env, dup.id, user, presence) }, 200);
+  }
+
+  await enforceSlowMode(c, conv, member);
   if (conv.type === 'dm') {
     const other = await first<{ user_id: number }>(db, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1', convId, me);
     if (other && await isBlockedBetween(c, me, other.user_id)) throw new HttpError(403, 'You cannot message this user');
@@ -132,6 +214,7 @@ r.post('/', async (c) => {
     const target = await first<{ conversation_id: number }>(db, 'SELECT conversation_id FROM messages WHERE id = ?', replyToId);
     if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
   }
+  const hits = await screenBlocklist(c.env, text);
 
   const mode = await moderationPlan(c, text);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
@@ -143,7 +226,7 @@ r.post('/', async (c) => {
 
   const t = now();
   const mid = (await run(db, insertMsgSql, convId, me, text, replyToId ?? null,
-    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status)).lastInsertRowid;
+    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId)).lastInsertRowid;
   await batch(db, [
     stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
@@ -153,14 +236,18 @@ r.post('/', async (c) => {
 
   if (screen?.verdict?.violation) await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
 
-  const hidden = await isHidden(c, mid);
-  const presence = await online(c);
   const ids = await saveMentions(c.env, mid, convId, text);
-  emitMessage(c, convId, 'message:new', mid, presence);
+  const built = await viewerCopies(c.env, convId, mid, presence);
+  if (!built) throw new HttpError(500, 'Message could not be read back');
+  const hidden = built.copies[me]?.moderation?.hidden === true;
+  after(c, async () => {
+    await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:new', null, built.copies);
+    await recordBlocklistFlags(c.env, hits, mid, me, convId, text);
+  });
   if (!hidden && ids.length) after(c, () => emitMentions(c.env, mid, convId, { id: me, display_name: user.display_name }, ids));
   if (mode === 'async') after(c, () => queueModeration(c.env, mid));
 
-  return c.json({ message: await serializeMessage(c.env, mid, user, presence) }, 201);
+  return c.json({ message: built.copies[me] }, 201);
 });
 
 // --- edit (author only) ---
@@ -174,6 +261,7 @@ r.patch('/:messageId', async (c) => {
   if (row.user_id !== user.id) throw new HttpError(403, 'Only the author can edit this message');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   const text = input.body;
+  const hits = await screenBlocklist(c.env, text);
 
   const mode = await moderationPlan(c, text);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
@@ -189,7 +277,11 @@ r.patch('/:messageId', async (c) => {
 
   const presence = await online(c);
   await saveMentions(c.env, mid, convId, text);
-  emitMessage(c, convId, 'message:updated', mid, presence);
+  after(c, async () => {
+    const built = await viewerCopies(c.env, convId, mid, presence);
+    if (built) await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:updated', null, built.copies);
+    await recordBlocklistFlags(c.env, hits, mid, user.id, convId, text);
+  });
   if (mode === 'async') after(c, () => queueModeration(c.env, mid));
 
   return c.json({ message: await serializeMessage(c.env, mid, user, presence) });

@@ -1,9 +1,22 @@
-import { adminApi } from '../../adminApi'
+import { useEffect, useId } from 'react'
+import { adminApi, type ActivityDay } from '../../adminApi'
 import { onFlagEvent } from '../../modstate'
-import { useEffect } from 'react'
 import type { AdminStats, AiModerationStatus, ModerationProvider, ProviderStatus } from '../../types'
+import { EmptyState, Skeleton } from '../../ui'
 import { fmtDateTime, SeverityChip, useLoader, type Loader } from './shared'
 import type { AdminTab } from './AdminConsole'
+import { BarChart, type BarDatum } from './feat/charts'
+import {
+  delta,
+  deltaSr,
+  deltaText,
+  fmtUtcDay,
+  fmtUtcDayLong,
+  sumDays,
+  type Delta,
+  type MetricKey,
+} from './feat/format'
+import './feat/feat.css'
 
 const STATUS_REFRESH_MS = 15_000
 
@@ -19,23 +32,80 @@ const STAT_LABELS: { key: keyof AdminStats; label: string }[] = [
   { key: 'flagsToday', label: 'Flags today' },
 ]
 
+/** Stat cards that get a delta line versus yesterday (from the activity series). */
+const TODAY_DELTA: Partial<Record<keyof AdminStats, { metric: MetricKey; goodWhenUp: boolean }>> = {
+  messagesToday: { metric: 'messages', goodWhenUp: true },
+  flagsToday: { metric: 'flags', goodWhenUp: false },
+}
+
+const WEEK_CARDS: { key: string; label: string; metric: MetricKey; goodWhenUp: boolean; average?: boolean }[] = [
+  { key: 'messages', label: 'Messages, last 7 days', metric: 'messages', goodWhenUp: true },
+  { key: 'signups', label: 'Sign-ups, last 7 days', metric: 'signups', goodWhenUp: true },
+  { key: 'flags', label: 'Flags, last 7 days', metric: 'flags', goodWhenUp: false },
+  { key: 'activeUsers', label: 'Average daily active users', metric: 'activeUsers', goodWhenUp: true, average: true },
+]
+
+const CHARTS: { key: MetricKey; title: string; unit: string; tone: 'accent' | 'online' | 'danger' | 'away'; hint: string }[] = [
+  { key: 'messages', title: 'Messages per day', unit: 'messages', tone: 'accent', hint: 'Messages posted each UTC day.' },
+  { key: 'signups', title: 'Sign-ups per day', unit: 'sign-ups', tone: 'online', hint: 'New accounts created each UTC day.' },
+  { key: 'flags', title: 'Flags per day', unit: 'flags', tone: 'danger', hint: 'Moderation flags raised each UTC day.' },
+  {
+    key: 'activeUsers',
+    title: 'Active users per day',
+    unit: 'active users',
+    tone: 'away',
+    hint: 'Distinct people who sent at least one message that day.',
+  },
+]
+
 const QUICK_LINKS: { tab: AdminTab; label: string }[] = [
-  { tab: 'users', label: 'Manage users' },
   { tab: 'moderation', label: 'Review queue' },
+  { tab: 'insights', label: 'Moderation insights' },
+  { tab: 'blocklist', label: 'Blocklist' },
+  { tab: 'invites', label: 'Invites' },
+  { tab: 'users', label: 'Manage users' },
   { tab: 'conversations', label: 'Browse conversations' },
   { tab: 'settings', label: 'Moderation settings' },
   { tab: 'audit', label: 'Audit log' },
 ]
 
+/** Splits the series into the most recent half and the half before it. */
+function periods(days: ActivityDay[]): { current: [number, number]; previous: [number, number] } {
+  const half = Math.floor(days.length / 2)
+  return { current: [days.length - half, days.length], previous: [days.length - 2 * half, days.length - half] }
+}
+
+function periodValue(days: ActivityDay[], metric: MetricKey, [from, to]: [number, number], average: boolean): number {
+  const total = sumDays(days, metric, from, to)
+  const len = Math.max(1, to - from)
+  return average ? Math.round(total / len) : total
+}
+
+function DeltaLine({ d, goodWhenUp, period }: { d: Delta; goodWhenUp: boolean; period: string }) {
+  const good = d.direction !== 'flat' && (d.direction === 'up') === goodWhenUp
+  const cls = d.direction === 'flat' ? '' : good ? ' good' : ' bad'
+  const arrow = d.direction === 'up' ? '▲' : d.direction === 'down' ? '▼' : '•'
+  return (
+    <span className={`feat-delta${cls}`}>
+      <span aria-hidden="true">{arrow}</span>
+      {deltaText(d)}
+      <span className="feat-delta-sub">{period}</span>
+      <span className="sr-only">{deltaSr(d, period)}</span>
+    </span>
+  )
+}
+
 export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
   const stats: Loader<AdminStats> = useLoader(() => adminApi.stats(), [])
   const flags = useLoader(() => adminApi.flags('open', 1), [])
+  const activity: Loader<{ days: ActivityDay[] }> = useLoader(() => adminApi.activity(14), [])
 
   useEffect(
     () =>
       onFlagEvent(() => {
         stats.reload()
         flags.reload()
+        activity.reload()
       }),
     // The loaders' reload functions are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -50,17 +120,64 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const days = activity.data?.days ?? []
+  const { current, previous } = periods(days)
   const latest = flags.data?.flags.slice(0, 5) ?? []
+
+  const todayDelta = (key: keyof AdminStats): Delta | null => {
+    const spec = TODAY_DELTA[key]
+    if (!spec || days.length < 2) return null
+    const last = days[days.length - 1][spec.metric]
+    const prev = days[days.length - 2][spec.metric]
+    return delta(last, prev)
+  }
 
   return (
     <div className="admin-dashboard">
       {stats.error && <div className="form-error">{stats.error}</div>}
-      <div className="stat-grid">
-        {STAT_LABELS.map((s) => (
-          <div className="stat-card" key={s.key} data-testid={`stat-${s.key}`}>
-            <span className="stat-label">{s.label}</span>
-            <span className="stat-value">{stats.data ? stats.data[s.key].toLocaleString() : '—'}</span>
-          </div>
+      <div className="stat-grid feat-stat-grid">
+        {STAT_LABELS.map((s) => {
+          const d = todayDelta(s.key)
+          const spec = TODAY_DELTA[s.key]
+          return (
+            <div className="stat-card" key={s.key} data-testid={`stat-${s.key}`}>
+              <span className="stat-label">{s.label}</span>
+              <span className="stat-value">{stats.data ? stats.data[s.key].toLocaleString() : '—'}</span>
+              {d && spec && <DeltaLine d={d} goodWhenUp={spec.goodWhenUp} period="vs yesterday" />}
+            </div>
+          )
+        })}
+      </div>
+
+      <h3 className="feat-section-title">Last 7 days</h3>
+      {activity.error && <div className="form-error">Activity: {activity.error}</div>}
+      <div className="stat-grid feat-stat-grid feat-week-grid" data-testid="admin-week-cards">
+        {WEEK_CARDS.map((c) => {
+          const value = periodValue(days, c.metric, current, !!c.average)
+          const prev = periodValue(days, c.metric, previous, !!c.average)
+          const d = delta(value, prev)
+          return (
+            <div className="stat-card" key={c.key} data-testid={`activity-week-${c.key}`}>
+              <span className="stat-label">{c.label}</span>
+              <span className="stat-value">{activity.data ? value.toLocaleString() : activity.loading ? '…' : '—'}</span>
+              {activity.data && <DeltaLine d={d} goodWhenUp={c.goodWhenUp} period="vs prior 7 days" />}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="feat-charts" data-testid="admin-activity-charts">
+        {CHARTS.map((c) => (
+          <ActivityChart
+            key={c.key}
+            metric={c.key}
+            title={c.title}
+            unit={c.unit}
+            tone={c.tone}
+            hint={c.hint}
+            days={days}
+            loading={activity.loading && !activity.data}
+          />
         ))}
       </div>
 
@@ -75,7 +192,9 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
             </button>
           </div>
           {flags.error && <div className="form-error">{flags.error}</div>}
-          {!flags.loading && latest.length === 0 && <p className="muted-text">No open flags. Nice and quiet.</p>}
+          {!flags.loading && latest.length === 0 && !flags.error && (
+            <EmptyState title="No open flags" body="Nothing is waiting for review." />
+          )}
           <ul className="mini-list">
             {latest.map((f) => (
               <li key={f.id}>
@@ -96,7 +215,7 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
 
         <section className="admin-panel">
           <div className="panel-head">
-            <h3>Quick links</h3>
+            <h3>Quick actions</h3>
           </div>
           <div className="quick-links">
             {QUICK_LINKS.map((q) => (
@@ -111,6 +230,49 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
   )
 }
 
+function ActivityChart({
+  metric,
+  title,
+  unit,
+  tone,
+  hint,
+  days,
+  loading,
+}: {
+  metric: MetricKey
+  title: string
+  unit: string
+  tone: 'accent' | 'online' | 'danger' | 'away'
+  hint: string
+  days: ActivityDay[]
+  loading: boolean
+}) {
+  const headingId = useId()
+  const total = sumDays(days, metric, 0, days.length)
+  const data: BarDatum[] = days.map((d) => ({
+    key: d.date,
+    label: fmtUtcDay(d.date),
+    longLabel: fmtUtcDayLong(d.date),
+    value: d[metric],
+  }))
+  return (
+    <section className="admin-panel feat-chart-panel" aria-labelledby={headingId} data-testid={`chart-${metric}`}>
+      <div className="panel-head">
+        <h3 id={headingId}>{title}</h3>
+        {days.length > 0 && <span className="muted-text">{total.toLocaleString()} in {days.length} days</span>}
+      </div>
+      <p className="feat-chart-caption">{hint}</p>
+      {loading ? (
+        <Skeleton w="100%" h={180} radius={10} />
+      ) : days.length === 0 ? (
+        <p className="feat-chart-caption">No activity data yet.</p>
+      ) : (
+        <BarChart title={title} data={data} tone={tone} unit={unit} />
+      )}
+    </section>
+  )
+}
+
 function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModerationStatus>; onSettings: () => void }) {
   const data = status.data
   return (
@@ -122,7 +284,7 @@ function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModera
         </button>
       </div>
       {status.error && <div className="form-error">{status.error}</div>}
-      {!data && !status.error && <p className="muted-text">Loading status...</p>}
+      {!data && !status.error && <Skeleton w="100%" h={72} radius={10} />}
       {data && (
         <>
           {!data.active && (

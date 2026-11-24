@@ -1,31 +1,36 @@
-import { useEffect, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { Icon, IconButton } from './Icon'
+import { useFocusTrap } from '../ui/focus'
+import { useEscape } from '../ui/overlays'
 
 interface ModalProps {
   title: string
   onClose: () => void
   children: ReactNode
+  /** 'top' stacks the dialog above admin overlays (used by the UI kit's confirm and prompt dialogs). */
+  layer?: 'top'
 }
 
-export function Modal({ title, onClose, children }: ModalProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+/**
+ * Modal dialog. Focus moves into the dialog on open, Tab stays inside it, Escape and a click on the
+ * scrim close it, and focus returns to the element that opened it. The dialog is labelled by its title.
+ */
+export function Modal({ title, onClose, children, layer }: ModalProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useFocusTrap(ref, true)
+  useEscape(onClose)
 
   return (
     <div
-      className="modal-backdrop"
+      className={layer === 'top' ? 'modal-backdrop ui-layer-top' : 'modal-backdrop'}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <header className="modal-head">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <IconButton label="Close" onClick={onClose}>
             <Icon name="close" />
           </IconButton>

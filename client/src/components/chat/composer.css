@@ -1,0 +1,351 @@
+/* Composer v3: emoji picker, :shortcode popup, staged files, notices, drop overlay, formatting row. */
+
+/* ---------- Emoji picker ---------- */
+.emoji-picker {
+  position: relative;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 10px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+}
+
+.emoji-picker.floating {
+  position: fixed;
+}
+
+.emoji-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.emoji-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.emoji-tab {
+  flex: 0 0 auto;
+  min-width: 32px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.emoji-tab:hover {
+  background: var(--surface-hover);
+}
+
+.emoji-tab.active {
+  background: var(--surface-active);
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  max-height: 232px;
+  overflow-y: auto;
+}
+
+.emoji-cell {
+  width: 100%;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+.emoji-cell:hover,
+.emoji-cell:focus-visible {
+  background: var(--surface-hover);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.emoji-empty {
+  grid-column: 1 / -1;
+  margin: 12px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- :shortcode suggestions ---------- */
+.shortcode-popup {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% - 4px);
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+}
+
+.shortcode-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shortcode-option.active {
+  background: var(--surface-active);
+}
+
+.shortcode-char {
+  font-size: 20px;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+.shortcode-name {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- Notices above the composer ---------- */
+.composer-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 6px 8px 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  background: var(--surface-inset);
+  color: var(--text);
+}
+
+.composer-notice.error {
+  color: var(--danger-text);
+}
+
+.composer-notice.slow {
+  color: var(--warning-text);
+}
+
+.composer-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-notice-dismiss {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.composer-notice-dismiss:hover {
+  background: var(--surface-hover);
+}
+
+/* ---------- Staged files ---------- */
+.attach-tray {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attach-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 4px 4px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.attach-chip.error {
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+
+.attach-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.attach-chip-name {
+  color: var(--text);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-chip-status {
+  white-space: nowrap;
+}
+
+.attach-remove {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.attach-remove:hover {
+  background: var(--surface-hover);
+}
+
+/* ---------- Drop overlay (rendered into the chat section) ---------- */
+.chat:has(> .composer-wrap) {
+  position: relative;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-md);
+  margin: 8px;
+  pointer-events: none;
+}
+
+.drop-overlay-card {
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: var(--fw-semibold);
+}
+
+/* ---------- Formatting row and counter ---------- */
+.composer-hints {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  min-height: 24px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.composer-format {
+  display: flex;
+  gap: 2px;
+}
+
+.fmt-btn {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.fmt-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.composer-hint-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-count.near {
+  color: var(--warning-text);
+}
+
+.composer-count.over {
+  color: var(--danger-text);
+  font-weight: var(--fw-semibold);
+}
+
+.composer-emoji-anchor {
+  position: relative;
+}
+
+@media (max-width: 600px) {
+  .composer-hint-text {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-cell,
+  .emoji-tab,
+  .shortcode-option {
+    transition: none;
+  }
+}

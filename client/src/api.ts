@@ -1,20 +1,33 @@
 import type {
   Attachment,
   Conversation,
+  CustomStatus,
   Me,
+  MediaItem, // ---- v3:PANELS ----
+  MediaKind,
   Message,
+  UserProfileResponse,
+  NotifyLevel, // ---- v3:SIDEBAR ----
   PublicUser,
   UserStatus,
 } from './types'
 import { handleBanned } from './modstate'
+// ---- v3:SHELL ----
+import { reportMaintenance } from './components/shell/maintenance'
+// ---- end v3:SHELL ----
 
 export class ApiError extends Error {
   readonly status: number
+  // ---- v3:COMPOSER ----
+  /** The parsed error body (e.g. `retryAfter` on a 429 slow-mode response). */
+  readonly data: unknown
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, data?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.data = data
+    // ---- end v3:COMPOSER ----
   }
 }
 
@@ -49,7 +62,14 @@ export async function req<T>(method: string, path: string, body?: unknown): Prom
         ? data.error
         : `Request failed (${res.status})`
     if (res.status === 403 && message === 'This account has been banned') handleBanned(message)
-    throw new ApiError(message, res.status)
+    // ---- v3:SHELL ----
+    if (res.status === 503 && data && typeof data === 'object' && (data as { maintenance?: unknown }).maintenance === true) {
+      reportMaintenance(message)
+    }
+    // ---- end v3:SHELL ----
+    // ---- v3:COMPOSER ----
+    throw new ApiError(message, res.status, data)
+    // ---- end v3:COMPOSER ----
   }
   return data as T
 }
@@ -64,7 +84,8 @@ export interface ProfilePatch {
 }
 
 export const api = {
-  register: (body: { username: string; password: string; displayName?: string }) =>
+  // ---- v3:SHELL ---- inviteCode is required by the server when registration is invite-only.
+  register: (body: { username: string; password: string; displayName?: string; inviteCode?: string }) =>
     req<{ user: Me }>('POST', '/auth/register', body),
   login: (body: { username: string; password: string }) =>
     req<{ user: Me }>('POST', '/auth/login', body),
@@ -78,6 +99,11 @@ export const api = {
     req<{ users: PublicUser[] }>('GET', `/users/search?q=${encodeURIComponent(q)}`),
   getUser: (id: number) => req<{ user: PublicUser }>('GET', `/users/${id}`),
   updateMe: (patch: ProfilePatch) => req<{ user: Me }>('PATCH', '/users/me', patch),
+  // ---- v3:PROFILE ----
+  /** Sets (or with null, clears) the viewer's custom status. */
+  setCustomStatus: (customStatus: CustomStatus | null) =>
+    req<{ user: Me }>('PATCH', '/users/me', { customStatus }),
+  // ---- end v3:PROFILE ----
 
   listConversations: () => req<{ conversations: Conversation[] }>('GET', '/conversations'),
   getConversation: (id: number) =>
@@ -99,6 +125,9 @@ export const api = {
   markRead: (id: number, messageId: number) =>
     req<void>('POST', `/conversations/${id}/read`, { messageId }),
   setMuted: (id: number, muted: boolean) => req<void>('PATCH', `/conversations/${id}/mute`, { muted }),
+  // ---- v3:MSG ----
+  star: (messageId: number, starred: boolean) => req<void>('POST', `/messages/${messageId}/star`, { starred }),
+  // ---- end v3:MSG ----
 
   listMessages: (id: number, opts: { before?: number; limit?: number }) => {
     const params = new URLSearchParams()
@@ -112,7 +141,9 @@ export const api = {
   },
   sendMessage: (
     id: number,
-    body: { body: string; replyToId?: number; attachment?: Attachment },
+    // ---- v3:COMPOSER ----
+    body: { body: string; replyToId?: number; attachment?: Attachment; clientId?: string },
+    // ---- end v3:COMPOSER ----
   ) => req<{ message: Message }>('POST', `/conversations/${id}/messages`, body),
   editMessage: (id: number, messageId: number, body: string) =>
     req<{ message: Message }>('PATCH', `/conversations/${id}/messages/${messageId}`, { body }),
@@ -124,6 +155,53 @@ export const api = {
     }),
   searchMessages: (q: string) =>
     req<{ results: Message[] }>('GET', `/conversations/search/messages?q=${encodeURIComponent(q)}`),
+
+  // ---- v3:SIDEBAR ----
+  setNotify: (id: number, notify: NotifyLevel) =>
+    req<void>('PATCH', `/conversations/${id}/prefs`, { notify }),
+  // ---- end v3:SIDEBAR ----
+
+  // ---- v3:PANELS ----
+  /** Public profile plus bio, join date and conversations the viewer shares with the user. */
+  userProfile: (id: number) => req<UserProfileResponse>('GET', `/users/${id}`),
+  /** One page of a conversation's media. Pass the smallest messageId seen so far as `before`. */
+  media: (conversationId: number, kind: MediaKind, before?: number) => {
+    const params = new URLSearchParams({ kind, limit: '30' })
+    if (before !== undefined) params.set('before', String(before))
+    return req<{ items: MediaItem[]; hasMore: boolean }>('GET', `/conversations/${conversationId}/media?${params}`)
+  },
+  /** Starred messages across all conversations, newest first. */
+  stars: (before?: number) => {
+    const qs = before !== undefined ? `?before=${before}` : ''
+    return req<{ messages: Message[]; hasMore: boolean }>('GET', `/stars${qs}`)
+  },
+  replies: (conversationId: number, messageId: number) =>
+    req<{ messages: Message[] }>('GET', `/conversations/${conversationId}/messages/${messageId}/replies`),
+  /** A window of messages centred on messageId (used to find a thread parent that is not loaded). */
+  aroundMessage: (conversationId: number, messageId: number, limit = 20) =>
+    req<{ messages: Message[]; hasMore: boolean; hasNewer: boolean }>(
+      'GET',
+      `/conversations/${conversationId}/messages?around=${messageId}&limit=${limit}`,
+    ),
+  /** Group owner/admin only. 0 turns slow mode off. */
+  setSlowMode: (conversationId: number, slowModeSeconds: number) =>
+    req<{ conversation: Conversation }>('PATCH', `/conversations/${conversationId}`, { slowModeSeconds }),
+  // ---- end v3:PANELS ----
+
+  // ---- v3:SCROLL ----
+  /** Messages centred on messageId: `{messages, hasMore, hasNewer}`. Used to open a conversation at a message. */
+  messagesAround: (id: number, messageId: number, limit = 50) =>
+    req<{ messages: Message[]; hasMore: boolean; hasNewer: boolean }>(
+      'GET',
+      `/conversations/${id}/messages?around=${messageId}&limit=${limit}`,
+    ),
+  /** The page of messages newer than messageId (ascending): `{messages, hasNewer}`. */
+  messagesAfter: (id: number, messageId: number, limit = 50) =>
+    req<{ messages: Message[]; hasNewer: boolean }>(
+      'GET',
+      `/conversations/${id}/messages?after=${messageId}&limit=${limit}`,
+    ),
+  // ---- end v3:SCROLL ----
 
   upload: (file: File) => {
     const form = new FormData()

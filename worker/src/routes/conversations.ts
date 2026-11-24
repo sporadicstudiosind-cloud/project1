@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, batch, first, now, run, stmt } from '../db';
 import { assertCanPost, body, query, requireAuth, requireMember, later, online, HttpError, isBlockedBetween, type Ctx } from '../http';
-import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages } from '../serialize';
+import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, toPublicUser } from '../serialize';
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
 
 const r = new Hono<AppEnv>();
@@ -58,7 +58,14 @@ const createSchema = z.discriminatedUnion('type', [
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   topic: z.string().trim().max(280).optional(),
+  slowModeSeconds: z.number().int().min(0).max(3600).optional(),
 });
+const mediaQuery = z.object({
+  kind: z.enum(['images', 'files', 'links']).default('images'),
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
 const addMembersSchema = z.object({ userIds: z.array(posId).min(1).max(200) });
 const readSchema = z.object({ messageId: z.coerce.number().int().min(0) });
 const muteSchema = z.object({ muted: z.boolean() });
@@ -145,18 +152,30 @@ r.get('/:id', async (c) => {
   return c.json({ conversation: await serializeConversation(c.env, convId, c.get('user').id, await online(c)) });
 });
 
-// --- rename / topic (group, owner/admin) ---
+// --- rename / topic (group, owner/admin) and slow mode (group owner/admin, or site admin) ---
 r.patch('/:id', async (c) => {
   const me = c.get('user').id;
+  const siteAdmin = c.get('user').role === 'admin';
   const input = await body(c, patchSchema);
   const convId = parseId(c.req.param('id'));
-  const { conv, member } = await requireMember(c, convId);
-  if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
-  if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
-  const { name, topic } = input;
+  const conv = await first<any>(c.env.DB, 'SELECT * FROM conversations WHERE id = ?', convId);
+  if (!conv) throw new HttpError(404, 'Conversation not found');
+  const member = await first<any>(c.env.DB, 'SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, me);
+  const { name, topic, slowModeSeconds } = input;
+  const editsText = name !== undefined || topic !== undefined;
+  // Only a site admin may change slow mode without being a member of the conversation.
+  if (!member && (editsText || !siteAdmin)) throw new HttpError(403, 'Not a member of this conversation');
+  const groupMod = !!member && conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  if (editsText) {
+    if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
+    if (!groupMod) throw new HttpError(403, 'Owner or admin only');
+  }
+  if (slowModeSeconds !== undefined && !siteAdmin && !groupMod) throw new HttpError(403, 'Owner or admin only');
+
   const stmts: D1PreparedStatement[] = [];
   if (name !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET name = ? WHERE id = ?', name, convId));
   if (topic !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET topic = ? WHERE id = ?', topic, convId));
+  if (slowModeSeconds !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?', slowModeSeconds, convId));
   stmts.push(stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', now(), convId));
   await batch(c.env.DB, stmts);
   await emitConv(c, convId, 'conversation:updated', await conversationMemberIds(c.env, convId));
@@ -257,14 +276,60 @@ r.post('/:id/read', async (c) => {
   return c.body(null, 204);
 });
 
-// --- mute (self only) ---
+// --- mute (self only). muted is kept in step with notify: mute = 'none'; unmute turns 'none' back into 'all'. ---
 r.patch('/:id/mute', async (c) => {
   const me = c.get('user').id;
   const input = await body(c, muteSchema);
   const convId = parseId(c.req.param('id'));
   await requireMember(c, convId);
-  await run(c.env.DB, 'UPDATE conversation_members SET muted = ? WHERE conversation_id = ? AND user_id = ?', input.muted ? 1 : 0, convId, me);
+  const m = input.muted ? 1 : 0;
+  await run(c.env.DB, `UPDATE conversation_members SET muted = ?,
+      notify = CASE WHEN ? = 1 THEN 'none' WHEN notify = 'none' THEN 'all' ELSE notify END
+    WHERE conversation_id = ? AND user_id = ?`, m, m, convId, me);
   return c.body(null, 204);
+});
+
+// --- media: images / files (attachments) or links (http(s) URLs in bodies), newest first ---
+r.get('/:id/media', async (c) => {
+  const { kind, before, limit } = query(c, mediaQuery);
+  const convId = parseId(c.req.param('id'));
+  const me = c.get('user');
+  await requireMember(c, convId);
+  const db = c.env.DB;
+  const admin = me.role === 'admin' ? 1 : 0;
+  // Hidden messages are visible to their author and to site admins only.
+  const visible = '(hidden_at IS NULL OR user_id = ? OR ? = 1)';
+  const cursor = before ?? null;
+  let rows: any[];
+  if (kind === 'links') {
+    rows = await all<any>(db, `SELECT id, user_id, body, created_at FROM messages
+      WHERE conversation_id = ? AND deleted_at IS NULL AND body LIKE '%http%' AND ${visible} AND (? IS NULL OR id < ?)
+      ORDER BY id DESC LIMIT ?`, convId, me.id, admin, cursor, cursor, limit + 1);
+  } else {
+    const typeFilter = kind === 'images' ? "attachment_type LIKE 'image/%'" : "(attachment_type IS NULL OR attachment_type NOT LIKE 'image/%')";
+    rows = await all<any>(db, `SELECT id, user_id, attachment_url, attachment_name, attachment_type, created_at FROM messages
+      WHERE conversation_id = ? AND deleted_at IS NULL AND attachment_url IS NOT NULL AND ${typeFilter} AND ${visible} AND (? IS NULL OR id < ?)
+      ORDER BY id DESC LIMIT ?`, convId, me.id, admin, cursor, cursor, limit + 1);
+  }
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  const authorIds = [...new Set(page.map((m) => m.user_id).filter((x) => x != null))];
+  const authors = authorIds.length ? await all<any>(db, 'SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(authorIds)) : [];
+  const on = await online(c);
+  const authorMap = new Map(authors.map((u) => [u.id, toPublicUser(u, on)]));
+  const items = page.flatMap((m): any[] => {
+    const author = authorMap.get(m.user_id) ?? toPublicUser(null, on);
+    if (kind === 'links') {
+      const urls = [...new Set(String(m.body).match(URL_RE) ?? [])].map((u) => u.replace(/[.,;:!?)\]]+$/, ''));
+      return [...new Set(urls)].map((url) => ({ messageId: m.id, attachment: null, url, createdAt: m.created_at, author }));
+    }
+    return [{
+      messageId: m.id,
+      attachment: { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type },
+      createdAt: m.created_at, author,
+    }];
+  });
+  return c.json({ items, hasMore });
 });
 
 export default r;

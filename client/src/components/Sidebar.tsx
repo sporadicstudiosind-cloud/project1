@@ -1,38 +1,130 @@
-import { useMemo, useState, type KeyboardEvent } from 'react'
-import { actions } from '../actions'
-import { convAvatar, convTitle, otherMember, previewText, sortConversations } from '../conv'
-import { formatListTime } from '../format'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { convTitle, sortConversations, tabMatches, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
 import type { Conversation, Dialog, Me } from '../types'
-import { Avatar, PresenceDot } from './Avatar'
+import { EmptyState, Kbd } from '../ui'
 import { AdminButton } from './admin/AdminButton'
+import { ConversationRow } from './sidebar/ConversationRow'
+import { FolderTabs } from './sidebar/FolderTabs'
+import { MeCard } from './sidebar/MeCard'
+import { readStoredTab, storeTab } from './sidebar/sidebarPrefs'
 import { Icon, IconButton } from './Icon'
-import { ConvMenu } from './ConvMenu'
 import { FIcon } from './featureIcons'
-import { useDraft } from '../drafts'
-
-const STATUS_LABEL: Record<string, string> = { online: 'Online', away: 'Away', dnd: 'Do not disturb', invisible: 'Invisible' }
+import './features.css'
+import './sidebar/sidebar.css'
 
 interface SidebarProps {
   me: Me
   onDialog: (dialog: Dialog) => void
 }
 
+const EMPTY_TAB_TEXT: Record<SidebarTab, string> = {
+  all: 'No conversations yet.',
+  unread: 'No unread conversations.',
+  dms: 'No direct messages yet.',
+  groups: 'No group chats yet.',
+}
+
 export function Sidebar({ me, onDialog }: SidebarProps) {
   const state = useAppState()
   const [filter, setFilter] = useState('')
+  const [tab, setTab] = useState<SidebarTab>(readStoredTab)
+  const [showArchived, setShowArchived] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
   const all = useMemo(() => sortConversations(Object.values(state.conversations)), [state.conversations])
   const q = filter.trim().toLowerCase()
-  const [showArchived, setShowArchived] = useState(false)
-  const matching = q ? all.filter((c) => convTitle(c, me.id).toLowerCase().includes(q)) : all
+  const mentioned = (c: Conversation) => !!state.mentioned[c.id]
+  const matchesQuery = (c: Conversation) => !q || convTitle(c, me.id).toLowerCase().includes(q)
+  const inTab = (c: Conversation) => tabMatches(c, tab, mentioned(c))
+
+  // Counts for the folder tabs, over live (not archived) conversations.
+  const live = all.filter((c) => !c.archived)
+  const counts: Record<SidebarTab, number> = {
+    all: live.length,
+    unread: live.filter((c) => tabMatches(c, 'unread', mentioned(c))).length,
+    dms: live.filter((c) => c.type === 'dm').length,
+    groups: live.filter((c) => c.type === 'group').length,
+  }
+
   // Pinned chats float to the top; archived chats sit behind the "Archived (n)" toggle.
-  const regular = matching.filter((c) => !c.archived)
+  const regular = all.filter((c) => !c.archived && matchesQuery(c) && inTab(c))
   const visible = [...regular.filter((c) => c.pinned), ...regular.filter((c) => !c.pinned)]
   const archivedCount = all.filter((c) => c.archived).length
-  const archivedRows = showArchived ? matching.filter((c) => c.archived) : []
+  const archivedRows = showArchived ? all.filter((c) => c.archived && matchesQuery(c) && inTab(c)) : []
+
+  const selectTab = (t: SidebarTab) => {
+    setTab(t)
+    storeTab(t)
+  }
+
+  // "/" focuses the filter from anywhere, unless the user is typing or a dialog is open.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      const el = document.activeElement as HTMLElement | null
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      e.preventDefault()
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const rowItems = () => Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('.conv-item-main') ?? [])
+
+  // Up/Down/Home/End move between rows; Enter and Space already activate the focused button.
+  const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!(e.target instanceof HTMLElement) || !e.target.classList.contains('conv-item-main')) return
+    const items = rowItems()
+    const i = items.indexOf(e.target as HTMLButtonElement)
+    let next = -1
+    if (e.key === 'ArrowDown') next = Math.min(items.length - 1, i + 1)
+    else if (e.key === 'ArrowUp') next = Math.max(0, i - 1)
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = items.length - 1
+    if (next < 0 || i < 0) return
+    e.preventDefault()
+    items[next]?.focus()
+  }
+
+  const onFilterKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape' && filter) {
+      e.preventDefault()
+      setFilter('')
+    } else if (e.key === 'ArrowDown') {
+      const first = rowItems()[0]
+      if (first) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+  }
+
+  const typingFor = (c: Conversation) =>
+    Object.values(state.typing[c.id] ?? {})
+      .map((t) => t.displayName)
+      .filter(Boolean)
+
+  const row = (c: Conversation) => (
+    <li key={c.id} className="conv-li">
+      <ConversationRow
+        conv={c}
+        meId={me.id}
+        active={c.id === state.activeId}
+        mentioned={mentioned(c)}
+        typingNames={typingFor(c)}
+      />
+    </li>
+  )
+
+  const emptyText = all.length === 0 ? EMPTY_TAB_TEXT.all : q ? `No conversations match "${filter.trim()}".` : EMPTY_TAB_TEXT[tab]
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" aria-label="Conversations">
       <div className="sidebar-head">
         <div className="brand">
           <span className="brand-mark">S</span>
@@ -55,26 +147,58 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
         </div>
       </div>
 
-      <div className="sidebar-filter">
+      <div className="sidebar-filter" role="search">
         <Icon name="search" size={16} />
         <input
+          ref={inputRef}
+          type="search"
           placeholder="Filter conversations"
           aria-label="Filter conversations"
+          data-testid="sidebar-filter-input"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          onKeyDown={onFilterKey}
         />
+        {filter ? (
+          <button
+            type="button"
+            className="sidebar-filter-clear"
+            aria-label="Clear filter"
+            data-testid="sidebar-filter-clear"
+            onClick={() => {
+              setFilter('')
+              inputRef.current?.focus()
+            }}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        ) : (
+          <span className="sidebar-filter-hint" aria-hidden="true">
+            <Kbd>/</Kbd>
+          </span>
+        )}
       </div>
 
-      <div className="conv-list">
-        {visible.map((c) => (
-          <ConversationRow key={c.id} conv={c} meId={me.id} active={c.id === state.activeId} mentioned={!!state.mentioned[c.id]} />
-        ))}
-        {visible.length === 0 && archivedCount === 0 && (
-          <div className="empty-list">
-            {all.length === 0
-              ? 'No conversations yet. Start a chat with the buttons above.'
-              : 'No conversations match your filter.'}
-          </div>
+      <FolderTabs tab={tab} counts={counts} onChange={selectTab} />
+
+      <div className="conv-list" ref={listRef} onKeyDown={onListKey}>
+        {visible.length > 0 && (
+          <ul className="conv-ul" aria-label="Conversations">
+            {visible.map(row)}
+          </ul>
+        )}
+        {visible.length === 0 && archivedRows.length === 0 && (
+          <EmptyState
+            title={all.length === 0 ? 'Start a conversation' : 'Nothing to show'}
+            body={emptyText}
+            action={
+              all.length === 0 ? (
+                <button type="button" className="btn primary small" onClick={() => onDialog({ kind: 'newDm' })}>
+                  New direct message
+                </button>
+              ) : undefined
+            }
+          />
         )}
         {archivedCount > 0 && (
           <button
@@ -88,91 +212,14 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
             Archived ({archivedCount})
           </button>
         )}
-        {archivedRows.map((c) => (
-          <ConversationRow key={c.id} conv={c} meId={me.id} active={c.id === state.activeId} mentioned={!!state.mentioned[c.id]} />
-        ))}
+        {archivedRows.length > 0 && (
+          <ul className="conv-ul" aria-label="Archived conversations">
+            {archivedRows.map(row)}
+          </ul>
+        )}
       </div>
-      <button type="button" className="me-card" data-testid="me-card" onClick={() => onDialog({ kind: 'settings' })} title="Profile & settings">
-        <span className="me-avatar">
-          <Avatar name={me.displayName} color={me.avatarColor} url={me.avatarUrl} size={34} />
-          <PresenceDot user={{ online: me.status !== 'invisible', status: me.status, lastSeen: null }} />
-        </span>
-        <span className="me-text">
-          <span className="me-name" data-testid="me-displayname">{me.displayName}</span>
-          <span className="me-status">@{me.username} · {STATUS_LABEL[me.status] ?? me.status}</span>
-        </span>
-      </button>
+
+      <MeCard me={me} onOpenSettings={() => onDialog({ kind: 'settings' })} />
     </aside>
-  )
-}
-
-function ConversationRow({
-  conv,
-  meId,
-  active,
-  mentioned,
-}: {
-  conv: Conversation
-  meId: number
-  active: boolean
-  mentioned: boolean
-}) {
-  const title = convTitle(conv, meId)
-  const avatar = convAvatar(conv, meId)
-  const other = conv.type === 'dm' ? otherMember(conv, meId) : undefined
-  const draft = useDraft(conv.id).replace(/\s+/g, ' ').trim()
-  const open = () => void actions.openConversation(conv.id)
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={`conv-item${active ? ' active' : ''}`}
-      data-testid="conversation-item"
-      data-conversation-id={conv.id}
-      onClick={open}
-      onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          open()
-        }
-      }}
-    >
-      <div className="avatar-wrap">
-        <Avatar name={avatar.name} color={avatar.color} url={avatar.url} />
-        {other && <PresenceDot user={other} />}
-      </div>
-      <div className="conv-body">
-        <div className="conv-row">
-          {conv.pinned && (
-            <span className="conv-pin-icon" title="Pinned">
-              <FIcon name="pin" size={12} />
-            </span>
-          )}
-          <span className="conv-title">{title}</span>
-          {conv.lastMessage && <span className="conv-time">{formatListTime(conv.lastMessage.createdAt)}</span>}
-          <ConvMenu conv={conv} />
-        </div>
-        <div className="conv-row">
-          {draft && !active ? (
-            <span className="conv-preview draft-preview">
-              <span className="draft-label">Draft:</span> {draft}
-            </span>
-          ) : (
-            <span className="conv-preview">{previewText(conv, meId)}</span>
-          )}
-          {mentioned && (
-            <span className="mention-badge" data-testid="mention-badge" title="You were mentioned">
-              @
-            </span>
-          )}
-          {conv.unreadCount > 0 && (
-            <span className="unread-badge" data-testid="unread-badge">
-              {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
   )
 }

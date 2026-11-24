@@ -15,6 +15,7 @@ export function AudioPlayer({ src, name }: { src: string; name: string }) {
   const [current, setCurrent] = useState(0)
   const [duration, setDuration] = useState(0)
   const [failed, setFailed] = useState(false)
+  const [rate, setRate] = useState(1)
 
   useEffect(() => {
     const el = audioRef.current
@@ -68,6 +69,12 @@ export function AudioPlayer({ src, name }: { src: string; name: string }) {
     }
   }
 
+  const cycleRate = () => {
+    const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1
+    setRate(next)
+    if (audioRef.current) audioRef.current.playbackRate = next
+  }
+
   const seek = (value: number) => {
     const el = audioRef.current
     if (!el) return
@@ -113,11 +120,22 @@ export function AudioPlayer({ src, name }: { src: string; name: string }) {
         step={0.1}
         value={Math.min(current, duration || current)}
         aria-label="Seek"
+        aria-valuetext={`${formatSeconds(current)} of ${duration ? formatSeconds(duration) : 'unknown length'}`}
         onChange={(e) => seek(Number(e.target.value))}
       />
       <span className="audio-time">
         {formatSeconds(current)} / {duration ? formatSeconds(duration) : '--:--'}
       </span>
+      <button
+        type="button"
+        className="audio-rate"
+        data-testid="audio-rate"
+        aria-label={`Playback speed ${rate}x`}
+        title="Playback speed"
+        onClick={cycleRate}
+      >
+        {rate}x
+      </button>
     </div>
   )
 }

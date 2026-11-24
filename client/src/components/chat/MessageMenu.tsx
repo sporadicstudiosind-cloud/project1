@@ -1,0 +1,194 @@
+import { useEffect, useRef, type TouchEvent } from 'react'
+import { api, errorMessage } from '../../api'
+import { store } from '../../store'
+import { Menu, confirmDialog, toast } from '../../ui'
+import type { Conversation, Me, Message } from '../../types'
+
+/** Actions a message menu (right-click, "more" button, long-press) can trigger. */
+export type MessageAction =
+  | 'reply'
+  | 'react'
+  | 'copy'
+  | 'quote'
+  | 'link'
+  | 'star'
+  | 'pin'
+  | 'forward'
+  | 'replies'
+  | 'edit'
+  | 'delete'
+  | 'report'
+
+export interface MenuItem {
+  label: string
+  onSelect: () => void
+  danger?: boolean
+  disabled?: boolean
+  separator?: boolean
+}
+
+export type MenuAnchor = HTMLElement | { x: number; y: number }
+
+/** Items for one message. Pending (not yet saved) and deleted messages get no actions. */
+export function messageMenuItems(
+  msg: Message,
+  conv: Conversation,
+  me: Me,
+  run: (action: MessageAction) => void,
+): MenuItem[] {
+  if (msg.deleted || msg.pending) return []
+  const mine = msg.userId === me.id
+  const canPin = conv.type === 'dm' || conv.myRole === 'owner' || conv.myRole === 'admin'
+  const hasBody = msg.body.trim().length > 0
+  const item = (label: string, action: MessageAction, extra: Partial<MenuItem> = {}): MenuItem => ({
+    label,
+    onSelect: () => run(action),
+    ...extra,
+  })
+  const sep: MenuItem = { label: '', onSelect: () => {}, separator: true }
+
+  const items: MenuItem[] = [item('Reply', 'reply'), item('React', 'react')]
+  if (hasBody) items.push(item('Copy text', 'copy'), item('Quote', 'quote'))
+  items.push(item('Copy link', 'link'))
+  items.push(item(msg.starred ? 'Unstar' : 'Star', 'star'))
+  if (canPin) items.push(item(msg.pinned ? 'Unpin' : 'Pin', 'pin'))
+  items.push(item('Forward', 'forward'))
+  if ((msg.replyCount ?? 0) > 0) {
+    items.push(sep, item(`View ${msg.replyCount} ${msg.replyCount === 1 ? 'reply' : 'replies'}`, 'replies'))
+  }
+  if (mine) {
+    items.push(sep, item('Edit', 'edit'), item('Delete', 'delete', { danger: true }))
+  } else {
+    items.push(sep, item('Report', 'report', { danger: true }))
+  }
+  return items
+}
+
+interface MessageMenuProps {
+  anchor: MenuAnchor
+  msg: Message
+  conv: Conversation
+  me: Me
+  onAction: (action: MessageAction) => void
+  onClose: () => void
+}
+
+export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: MessageMenuProps) {
+  const items = messageMenuItems(msg, conv, me, (action) => {
+    onClose()
+    onAction(action)
+  })
+  return <Menu items={items} anchor={anchor} onClose={onClose} />
+}
+
+/** Quote text for the composer: each line prefixed with "> ". */
+export function quoteText(body: string): string {
+  return body
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n')
+}
+
+/** Composer listens for this and inserts the quoted text. detail.text is already "> " prefixed. */
+export function dispatchQuote(conversationId: number, body: string): void {
+  window.dispatchEvent(
+    new CustomEvent('sillychat:quote', { detail: { conversationId, text: quoteText(body) } }),
+  )
+}
+
+/** PANELS listens for this to open the thread (replies) view. */
+export function dispatchOpenThread(conversationId: number, messageId: number): void {
+  window.dispatchEvent(new CustomEvent('sillychat:open-thread', { detail: { conversationId, messageId } }))
+}
+
+export async function copyText(text: string, okMessage = 'Copied'): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(okMessage)
+  } catch {
+    toast.error('Could not copy to the clipboard')
+  }
+}
+
+export function messageLink(messageId: number): string {
+  return `${window.location.href.split('#')[0]}#message-${messageId}`
+}
+
+export async function toggleStar(msg: Message): Promise<void> {
+  const starred = !msg.starred
+  try {
+    await api.star(msg.id, starred)
+  } catch (err) {
+    toast.error(errorMessage(err))
+    return
+  }
+  const latest = store.getState().messages[msg.conversationId]?.items.find((m) => m.id === msg.id) ?? msg
+  store.dispatch({ type: 'messageUpdated', message: { ...latest, starred } })
+  toast.success(starred ? 'Starred' : 'Removed from starred')
+}
+
+/** Delete needs an explicit confirm: the server has no undelete. Resolves true when deleted. */
+export async function confirmDelete(): Promise<boolean> {
+  return confirmDialog({
+    title: 'Delete this message?',
+    body: 'It will be removed for everyone in this conversation. This cannot be undone.',
+    confirmLabel: 'Delete',
+    danger: true,
+  })
+}
+
+const INTERACTIVE = 'a,button,input,textarea,select,audio,video,[contenteditable="true"]'
+const MOVE_TOLERANCE_PX = 10
+
+/**
+ * Long-press (450 ms) for touch: opens the message menu at the touch point. Moving more than a few
+ * pixels (scrolling) cancels it; a press that fired swallows the follow-up click.
+ */
+export function useLongPress(onLongPress: (x: number, y: number) => void, delayMs = 450) {
+  const timer = useRef<number | undefined>(undefined)
+  const origin = useRef<{ x: number; y: number } | null>(null)
+  const fired = useRef(false)
+  const callback = useRef(onLongPress)
+  callback.current = onLongPress
+
+  const cancel = () => {
+    window.clearTimeout(timer.current)
+    timer.current = undefined
+    origin.current = null
+  }
+  useEffect(() => cancel, [])
+
+  return {
+    onTouchStart(e: TouchEvent<HTMLElement>) {
+      const target = e.target as Element
+      if (e.touches.length !== 1 || target.closest?.(INTERACTIVE)) return
+      const touch = e.touches[0]
+      fired.current = false
+      origin.current = { x: touch.clientX, y: touch.clientY }
+      const { x, y } = origin.current
+      timer.current = window.setTimeout(() => {
+        fired.current = true
+        origin.current = null
+        callback.current(x, y)
+      }, delayMs)
+    },
+    onTouchMove(e: TouchEvent<HTMLElement>) {
+      const start = origin.current
+      if (!start || e.touches.length !== 1) return
+      const touch = e.touches[0]
+      if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > MOVE_TOLERANCE_PX) cancel()
+    },
+    onTouchEnd(e: TouchEvent<HTMLElement>) {
+      cancel()
+      if (fired.current) {
+        // Stop the synthesized click that would follow a long press.
+        e.preventDefault()
+        fired.current = false
+      }
+    },
+    onTouchCancel() {
+      cancel()
+      fired.current = false
+    },
+  }
+}

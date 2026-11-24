@@ -1,5 +1,5 @@
 import { relativeLastSeen } from './format'
-import type { Conversation, Message, UserStatus } from './types'
+import type { Conversation, CustomStatus, Message, NotifyLevel, PublicUser, UserStatus } from './types'
 
 export type PresenceState = 'online' | 'away' | 'dnd' | 'offline'
 
@@ -55,13 +55,122 @@ export function presenceLabel(u: { online: boolean; status: UserStatus; lastSeen
   }
 }
 
-export function previewText(conv: Conversation, meId: number): string {
+/** The user's custom status if it is still live (the server nulls expired ones; this guards clock skew). */
+export function activeCustomStatus(user: Pick<PublicUser, 'customStatus'> | undefined, now = Date.now()): CustomStatus | null {
+  const cs = user?.customStatus
+  if (!cs || !(cs.text || cs.emoji)) return null
+  if (cs.expiresAt !== null && cs.expiresAt <= now) return null
+  return cs
+}
+
+// ---- notification levels ----
+
+export const NOTIFY_LABEL: Record<NotifyLevel, string> = {
+  all: 'All messages',
+  mentions: 'Mentions only',
+  none: 'Nothing',
+}
+
+export function notifyLevel(conv: Conversation): NotifyLevel {
+  if (conv.notify) return conv.notify
+  return conv.muted ? 'none' : 'all'
+}
+
+// ---- folders ----
+
+export type SidebarTab = 'all' | 'unread' | 'dms' | 'groups'
+export const SIDEBAR_TABS: SidebarTab[] = ['all', 'unread', 'dms', 'groups']
+
+export function tabMatches(conv: Conversation, tab: SidebarTab, mentioned: boolean): boolean {
+  switch (tab) {
+    case 'all':
+      return true
+    case 'unread':
+      return conv.unreadCount > 0 || mentioned
+    case 'dms':
+      return conv.type === 'dm'
+    case 'groups':
+      return conv.type === 'group'
+  }
+}
+
+// ---- previews ----
+
+/**
+ * Removes markdown syntax so a message reads as plain text in a one-line preview.
+ * Keeps the words of code blocks and links; drops fences, emphasis markers, quote and list markers.
+ */
+export function stripMarkdown(src: string): string {
+  return src
+    .replace(/```[^\n]*\n?/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/gm, '')
+    .replace(/\*\*|__|~~|\*/g, '')
+    .replace(/(^|[^\w])_([^_\n]+)_(?=[^\w]|$)/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export interface PreviewParts {
+  /** "You" or an author name, shown before the text in groups. Empty when none. */
+  who: string
+  /** The preview text, already plain (no markdown). */
+  text: string
+  /** Set for previews that describe an attachment or message kind, so the row can style them. */
+  kind: 'text' | 'photo' | 'voice' | 'file' | 'poll' | 'forwarded' | 'hidden' | 'deleted' | 'empty' | 'system'
+}
+
+function attachmentLabel(msg: Message): { text: string; kind: PreviewParts['kind'] } | null {
+  const a = msg.attachment
+  if (!a) return null
+  const type = (a.type || '').toLowerCase()
+  const name = a.name || ''
+  if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|heic|avif)$/i.test(name)) return { text: '📷 Photo', kind: 'photo' }
+  if (type.startsWith('audio/') || /\.(webm|ogg|mp3|m4a|wav)$/i.test(name)) return { text: '🎤 Voice message', kind: 'voice' }
+  return { text: `📎 ${name || 'File'}`, kind: 'file' }
+}
+
+/** Structured preview of a conversation's last message. `previewText` flattens it. */
+export function previewParts(conv: Conversation, meId: number): PreviewParts {
   const msg: Message | null = conv.lastMessage
-  if (!msg) return 'No messages yet'
-  if (msg.deleted) return 'Message deleted'
-  const body = msg.body || (msg.attachment ? `Attachment: ${msg.attachment.name}` : '')
+  if (!msg) return { who: '', text: 'No messages yet', kind: 'empty' }
+  if (msg.deleted) return { who: '', text: 'Message deleted', kind: 'deleted' }
+  if (msg.moderation?.hidden) return { who: '', text: 'Message hidden by moderation', kind: 'hidden' }
+
   const who = msg.userId === meId ? 'You' : conv.type === 'group' ? msg.author.displayName : ''
-  return who ? `${who}: ${body}` : body
+  const body = stripMarkdown(msg.body || '')
+
+  if (msg.poll) {
+    return { who, text: `📊 Poll: ${msg.poll.question}`, kind: 'poll' }
+  }
+
+  let content: string
+  let kind: PreviewParts['kind'] = 'text'
+  const att = attachmentLabel(msg)
+  if (body && att && att.kind === 'photo') {
+    content = `📷 ${body}`
+    kind = 'photo'
+  } else if (body) {
+    content = body
+  } else if (att) {
+    content = att.text
+    kind = att.kind
+  } else {
+    content = ''
+    kind = 'empty'
+  }
+
+  if (msg.forwarded) {
+    return { who, text: content ? `↪ Forwarded: ${content}` : '↪ Forwarded', kind: 'forwarded' }
+  }
+  if (msg.kind === 'system') kind = 'system'
+  return { who, text: content, kind }
+}
+
+export function previewText(conv: Conversation, meId: number): string {
+  const p = previewParts(conv, meId)
+  return p.who && p.text ? `${p.who}: ${p.text}` : p.text
 }
 
 export function sortConversations(list: Conversation[]): Conversation[] {

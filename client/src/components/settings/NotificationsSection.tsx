@@ -1,0 +1,173 @@
+import { useState } from 'react'
+import { requestNotificationPermission } from '../../notify'
+import { isValidTime, playTestSound, setNotifSettings, useNotifSettings } from '../../notifications/settings'
+import { toast } from '../../ui'
+
+type Permission = NotificationPermission | 'unsupported'
+
+function readPermission(): Permission {
+  return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+}
+
+function formatVolume(v: number): string {
+  return `${Math.round(v * 100)}%`
+}
+
+/** Notification preferences. Stored per browser by notifications/settings.ts. */
+export function NotificationsSection() {
+  const s = useNotifSettings()
+  const [permission, setPermission] = useState<Permission>(readPermission)
+
+  const askForPermission = async () => {
+    await requestNotificationPermission()
+    setPermission(readPermission())
+  }
+
+  const testSound = () => {
+    if (!playTestSound()) toast.info('Sound is not available in this browser.')
+  }
+
+  const setDnd = (patch: { enabled?: boolean; from?: string; to?: string }) => setNotifSettings({ dnd: patch })
+
+  return (
+    <div className="settings-section-body">
+      <h3 className="settings-h">Notifications</h3>
+
+      <div className="settings-block">
+        <h4 className="settings-h2">Desktop notifications</h4>
+        <div className="row-between-wrap">
+          <span data-testid="settings-notif-permission" data-state={permission}>
+            {permission === 'granted' && 'Allowed by your browser.'}
+            {permission === 'default' && 'Not allowed yet.'}
+            {permission === 'denied' && 'Blocked by your browser.'}
+            {permission === 'unsupported' && 'Not supported in this browser.'}
+          </span>
+          {permission === 'default' && (
+            <button type="button" className="btn small" data-testid="settings-notif-request" onClick={() => void askForPermission()}>
+              Allow notifications
+            </button>
+          )}
+        </div>
+        {permission === 'denied' && (
+          <span className="field-hint">Allow notifications for this site in your browser's settings to turn them on.</span>
+        )}
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            data-testid="settings-notif-desktop"
+            checked={s.desktop}
+            disabled={permission !== 'granted' && permission !== 'default'}
+            onChange={(e) => setNotifSettings({ desktop: e.target.checked })}
+          />
+          <span>Show desktop notifications when SillyChat is in the background</span>
+        </label>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            data-testid="settings-notif-previews"
+            checked={s.previews}
+            onChange={(e) => setNotifSettings({ previews: e.target.checked })}
+          />
+          <span>Show message text in notifications</span>
+        </label>
+        <span className="field-hint">When off, notifications say "New message" instead of showing what was sent.</span>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-h2">Sound</h4>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            data-testid="settings-notif-sound"
+            checked={s.sound}
+            onChange={(e) => setNotifSettings({ sound: e.target.checked })}
+          />
+          <span>Play a sound for new messages</span>
+        </label>
+        <div className="settings-row">
+          <label className="field grow">
+            <span className="label">Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              data-testid="settings-notif-volume"
+              disabled={!s.sound}
+              value={s.volume}
+              aria-valuetext={formatVolume(s.volume)}
+              onChange={(e) => setNotifSettings({ volume: Number(e.target.value) })}
+            />
+          </label>
+          <span className="volume-readout muted-text" aria-hidden="true">
+            {formatVolume(s.volume)}
+          </span>
+          <button type="button" className="btn small" data-testid="settings-notif-test-sound" onClick={testSound}>
+            Test sound
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-h2">Mentions</h4>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            data-testid="settings-notif-mentions-only"
+            checked={s.mentionsOnlyGlobal}
+            onChange={(e) => setNotifSettings({ mentionsOnlyGlobal: e.target.checked })}
+          />
+          <span>Only notify me about mentions, in every conversation</span>
+        </label>
+        <span className="field-hint">
+          Each conversation can also have its own level: all messages, mentions only, or off. Off silences mentions too.
+        </span>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-h2">Quiet hours</h4>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            data-testid="settings-dnd-enabled"
+            checked={s.dnd.enabled}
+            onChange={(e) => setDnd({ enabled: e.target.checked })}
+          />
+          <span>Silence notifications on a schedule</span>
+        </label>
+        <div className="settings-row">
+          <label className="field">
+            <span className="label">From</span>
+            <input
+              type="time"
+              className="input"
+              data-testid="settings-dnd-from"
+              disabled={!s.dnd.enabled}
+              value={s.dnd.from}
+              onChange={(e) => {
+                if (isValidTime(e.target.value)) setDnd({ from: e.target.value })
+              }}
+            />
+          </label>
+          <label className="field">
+            <span className="label">To</span>
+            <input
+              type="time"
+              className="input"
+              data-testid="settings-dnd-to"
+              disabled={!s.dnd.enabled}
+              value={s.dnd.to}
+              onChange={(e) => {
+                if (isValidTime(e.target.value)) setDnd({ to: e.target.value })
+              }}
+            />
+          </label>
+        </div>
+        <span className="field-hint">
+          During these hours (your local time), messages arrive without sounds or desktop notifications. A window can
+          cross midnight.
+        </span>
+      </div>
+    </div>
+  )
+}

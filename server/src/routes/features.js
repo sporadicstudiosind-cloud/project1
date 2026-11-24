@@ -7,6 +7,7 @@ import {
 import { serializeConversation, serializeMessage, serializeMessageRow, toPublicUser } from '../serialize.js';
 import { emitToUser, emitToConversation } from '../socket.js';
 import { saveMentions, emitMentions } from '../mentions.js';
+import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
 
 // Mounted at the app root (paths are complete). Auth is applied per route, never via router.use,
 // so unrelated requests falling through this router are not rejected here.
@@ -145,6 +146,7 @@ router.post('/api/conversations/:id/polls', requireAuth, validate(pollSchema), (
   const { conv } = requireMember(convId, me);
   assertNotBlockedInDm(conv, me);
   const { question, options, multiple, anonymous } = req.body;
+  const flagHits = screenForBlocklist([question, ...options].join('\n'));
 
   const t = now();
   const mid = tx(() => {
@@ -157,6 +159,7 @@ router.post('/api/conversations/:id/polls', requireAuth, validate(pollSchema), (
     return id;
   });
 
+  recordBlocklistFlag({ flagHits, messageId: mid, userId: me, conversationId: convId, body: question });
   emitMessageToMembers(req, convId, 'message:new', mid);
   emitMentions(io(req), mid, convId, me, saveMentions(mid, convId, question));
   scheduleModeration(mid);
@@ -303,24 +306,77 @@ router.delete('/api/blocks/:userId', requireAuth, (req, res) => {
   res.status(204).end();
 });
 
+// ============================================================ STARS (per-viewer bookmarks)
+const starSchema = z.object({ starred: z.boolean() });
+const insertStar = db.prepare('INSERT OR IGNORE INTO stars (user_id, message_id, created_at) VALUES (?, ?, ?)');
+const deleteStar = db.prepare('DELETE FROM stars WHERE user_id = ? AND message_id = ?');
+const starsQuery = z.object({
+  before: posId.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+router.post('/api/messages/:messageId/star', requireAuth, validate(starSchema), (req, res) => {
+  const mid = parseId(req.params.messageId);
+  const me = req.user.id;
+  const row = findMsgById.get(mid);
+  if (!row) throw new HttpError(404, 'Message not found');
+  requireMember(row.conversation_id, me);
+  if (req.body.starred) {
+    if (row.deleted_at != null) throw new HttpError(400, 'Cannot star a deleted message');
+    insertStar.run(me, mid, now());
+  } else {
+    deleteStar.run(me, mid);
+  }
+  // Sync the caller's other tabs; other members never see someone else's stars.
+  const i = io(req);
+  if (i) emitToUser(i, me, 'message:updated', serializeMessageRow(row, req.user));
+  res.status(204).end();
+});
+
+// Starred messages, newest first. `before` is a message id (exclusive). Only conversations I'm still in.
+router.get('/api/stars', requireAuth, validate(starsQuery, 'query'), (req, res) => {
+  const me = req.user.id;
+  const { before, limit } = req.query;
+  const isSiteAdmin = req.user.role === 'admin';
+  const params = [me, me];
+  if (!isSiteAdmin) params.push(me);
+  if (before) params.push(before);
+  params.push(limit + 1);
+  const rows = db.prepare(`SELECT m.* FROM stars s
+    JOIN messages m ON m.id = s.message_id
+    JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+    WHERE s.user_id = ? AND m.deleted_at IS NULL${isSiteAdmin ? '' : ' AND (m.hidden_at IS NULL OR m.user_id = ?)'}${before ? ' AND m.id < ?' : ''}
+    ORDER BY m.id DESC LIMIT ?`).all(...params);
+  res.json({
+    messages: rows.slice(0, limit).map((r) => serializeMessageRow(r, req.user)),
+    hasMore: rows.length > limit,
+  });
+});
+
 // ============================================================ CHAT PREFS (sidebar pin / archive)
 const prefsSchema = z.object({
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
-}).refine((v) => v.pinned !== undefined || v.archived !== undefined, { message: 'pinned or archived is required' });
+  notify: z.enum(['all', 'mentions', 'none']).optional(),
+}).refine((v) => v.pinned !== undefined || v.archived !== undefined || v.notify !== undefined,
+  { message: 'pinned, archived or notify is required' });
 
+// notify and muted are kept in sync: muted = (notify === 'none').
 const setPrefs = db.prepare(`UPDATE conversation_members SET
-  pinned = COALESCE(?, pinned), archived = COALESCE(?, archived)
+  pinned = COALESCE(?, pinned), archived = COALESCE(?, archived),
+  notify = COALESCE(?, notify), muted = COALESCE(?, muted)
   WHERE conversation_id = ? AND user_id = ?`);
 
 router.patch('/api/conversations/:id/prefs', requireAuth, validate(prefsSchema), (req, res) => {
   const convId = parseId(req.params.id);
   const me = req.user.id;
   requireMember(convId, me);
-  const { pinned, archived } = req.body;
+  const { pinned, archived, notify } = req.body;
   setPrefs.run(
     pinned === undefined ? null : (pinned ? 1 : 0),
     archived === undefined ? null : (archived ? 1 : 0),
+    notify ?? null,
+    notify === undefined ? null : (notify === 'none' ? 1 : 0),
     convId, me,
   );
   const conversation = serializeConversation(convId, me);
