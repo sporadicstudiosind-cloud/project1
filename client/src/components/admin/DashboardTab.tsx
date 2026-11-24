@@ -129,14 +129,11 @@ function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModera
             <p className="form-error admin-inline-note">Moderation is inactive: it is disabled or no provider has an API key.</p>
           )}
           <div className="provider-status-grid">
-            {(Object.keys(data.providers) as ModerationProvider[]).map((key) => (
-              <ProviderStatusCard
-                key={key}
-                name={key}
-                provider={data.providers[key]}
-                primary={data.primary === key}
-              />
-            ))}
+            {(Object.entries(data.providers) as [ModerationProvider, ProviderStatus | undefined][])
+              .filter((entry): entry is [ModerationProvider, ProviderStatus] => !!entry[1])
+              .map(([key, provider]) => (
+                <ProviderStatusCard key={key} name={key} provider={provider} primary={data.primary === key} />
+              ))}
           </div>
           <div className={data.pending > 0 ? 'backlog warn' : 'backlog'} data-testid="admin-ai-backlog" data-pending={data.pending}>
             <strong>
@@ -144,7 +141,7 @@ function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModera
             </strong>
             <span className="help-text">
               Messages stay visible while waiting; they're scanned when a provider has quota again. Batch size {data.batchSize}.
-              {data.fallback ? ' Fallback to the other provider is on.' : ' Fallback is off.'}
+              {data.fallback ? ' Fallback to other providers is on.' : ' Fallback is off.'}
             </span>
           </div>
         </>

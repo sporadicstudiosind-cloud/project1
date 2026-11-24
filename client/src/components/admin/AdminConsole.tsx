@@ -1,3 +1,4 @@
+import { ErrorBoundary } from '../ErrorBoundary'
 import { useCallback, useEffect, useState } from 'react'
 import { markFlagsSeen, useFlagBadge } from '../../modstate'
 import type { Me } from '../../types'
@@ -88,14 +89,16 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
       </nav>
 
       <div className="admin-body" role="tabpanel">
-        {tab === 'dashboard' && (
-          <DashboardTab onTab={setTab} />
-        )}
-        {tab === 'users' && <UsersTab meId={me.id} />}
-        {tab === 'conversations' && <ConversationsTab focusId={focusConversation} onFocusConsumed={consumeFocus} />}
-        {tab === 'moderation' && <ModerationTab onOpenConversation={openConversation} />}
-        {tab === 'settings' && <SettingsTab />}
-        {tab === 'audit' && <AuditTab />}
+        <ErrorBoundary label={`The ${tab} tab`} resetKey={tab}>
+          {tab === 'dashboard' && (
+            <DashboardTab onTab={setTab} />
+          )}
+          {tab === 'users' && <UsersTab meId={me.id} />}
+          {tab === 'conversations' && <ConversationsTab focusId={focusConversation} onFocusConsumed={consumeFocus} />}
+          {tab === 'moderation' && <ModerationTab onOpenConversation={openConversation} />}
+          {tab === 'settings' && <SettingsTab />}
+          {tab === 'audit' && <AuditTab />}
+        </ErrorBoundary>
       </div>
     </div>
   )

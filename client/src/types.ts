@@ -170,7 +170,7 @@ export interface AuditEntry {
   createdAt: number
 }
 
-export type ModerationProvider = 'openrouter' | 'gemini'
+export type ModerationProvider = 'workers_ai' | 'openrouter' | 'gemini' // workers_ai only on the Cloudflare backend
 
 export interface AdminSettings {
   moderation_enabled: boolean
@@ -195,6 +195,10 @@ export interface AdminSettings {
   openrouter_zero_retention: boolean
   moderation_batch_size: number
   moderation_batch_wait_seconds: number
+  // Cloudflare Workers backend only (absent on the Node server):
+  workers_ai_available?: boolean // read-only: the Worker has an AI binding
+  workers_ai_model?: string
+  workers_ai_daily_limit?: number
 }
 
 export interface TestResult {
@@ -225,7 +229,7 @@ export interface AiModerationStatus {
   /** Messages waiting to be scanned. */
   pending: number
   batchSize: number
-  providers: Record<ModerationProvider, ProviderStatus>
+  providers: Partial<Record<ModerationProvider, ProviderStatus>>
 }
 
 // ---- features ----

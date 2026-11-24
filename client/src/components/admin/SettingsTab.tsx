@@ -7,7 +7,9 @@ import { Notice, useLoader, useNotice } from './shared'
 const MAX_ANNOUNCEMENT = 500
 const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-26b-a4b-it:free'
 const DEFAULT_GEMINI_MODEL = 'gemma-4-26b-a4b-it'
+const DEFAULT_WORKERS_AI_MODEL = '@cf/google/gemma-4-26b-a4b-it'
 const PROVIDER_NAMES: Record<ModerationProvider, string> = {
+  workers_ai: 'Cloudflare Workers AI (free daily allocation)',
   openrouter: 'OpenRouter (free models)',
   gemini: 'Google AI Studio (Gemini API free tier)',
 }
@@ -21,6 +23,8 @@ interface Draft {
   openrouter_zero_retention: boolean
   gemini_model: string
   gemini_daily_limit: string
+  workers_ai_model: string
+  workers_ai_daily_limit: string
   moderation_batch_size: string
   moderation_batch_wait_seconds: string
   moderation_mode: 'async' | 'block'
@@ -43,6 +47,8 @@ function toDraft(s: AdminSettings): Draft {
     openrouter_zero_retention: s.openrouter_zero_retention,
     gemini_model: s.gemini_model,
     gemini_daily_limit: String(s.gemini_daily_limit),
+    workers_ai_model: s.workers_ai_model ?? DEFAULT_WORKERS_AI_MODEL,
+    workers_ai_daily_limit: String(s.workers_ai_daily_limit ?? 0),
     moderation_batch_size: String(s.moderation_batch_size),
     moderation_batch_wait_seconds: String(s.moderation_batch_wait_seconds),
     moderation_mode: s.moderation_mode,
@@ -114,6 +120,13 @@ export function SettingsTab() {
         ban_threshold: toInt(draft.ban_threshold, 'Ban threshold', 0),
         registration_open: draft.registration_open,
       }
+      // Only the Cloudflare backend knows these keys (the Node server rejects unknown settings).
+      if (current.workers_ai_available) {
+        Object.assign(patch, {
+          workers_ai_model: draft.workers_ai_model.trim() || DEFAULT_WORKERS_AI_MODEL,
+          workers_ai_daily_limit: toInt(draft.workers_ai_daily_limit, 'Workers AI daily budget', 0),
+        })
+      }
       if (openrouterKey.trim()) patch.openrouter_api_key = openrouterKey.trim()
       if (geminiKey.trim()) patch.gemini_api_key = geminiKey.trim()
       await adminApi.saveSettings(patch)
@@ -134,7 +147,7 @@ export function SettingsTab() {
       if (provider === 'openrouter') setOpenrouterKey('')
       else setGeminiKey('')
       setTests({})
-      ok(`${PROVIDER_NAMES[provider].split(' (')[0]} API key cleared`)
+      ok(`${(PROVIDER_NAMES[provider] ?? provider).split(' (')[0]} API key cleared`)
       settings.reload()
     } catch (err) {
       fail(err)
@@ -184,8 +197,11 @@ export function SettingsTab() {
     }
   }
 
-  const primaryName = PROVIDER_NAMES[draft.moderation_provider]
-  const otherProvider: ModerationProvider = draft.moderation_provider === 'openrouter' ? 'gemini' : 'openrouter'
+  const providerLabel = (p: ModerationProvider) => (PROVIDER_NAMES[p] ?? String(p)).split(' (')[0]
+  const primaryName = providerLabel(draft.moderation_provider)
+  const hasWorkersAi = !!current.workers_ai_available || draft.moderation_provider === 'workers_ai'
+  const fallbackNames = ((hasWorkersAi ? ['workers_ai', 'openrouter', 'gemini'] : ['openrouter', 'gemini']) as ModerationProvider[])
+    .filter((p) => p !== draft.moderation_provider).map(providerLabel).join(', then ')
 
   return (
     <form className="admin-settings" onSubmit={save}>
@@ -207,6 +223,7 @@ export function SettingsTab() {
               value={draft.moderation_provider}
               onChange={(e) => set('moderation_provider', e.target.value as ModerationProvider)}
             >
+              {hasWorkersAi && <option value="workers_ai">Cloudflare Workers AI (built in, no key)</option>}
               <option value="openrouter">OpenRouter (free models)</option>
               <option value="gemini">Google AI Studio (Gemini API free tier)</option>
             </select>
@@ -222,7 +239,7 @@ export function SettingsTab() {
                 disabled={testing !== null}
                 onClick={() => void runTest('primary')}
               >
-                {testing === 'primary' ? 'Testing...' : `Test primary (${primaryName.split(' (')[0]})`}
+                {testing === 'primary' ? 'Testing...' : `Test primary (${primaryName})`}
               </button>
             </div>
             <TestOutcome result={tests.primary} testid="admin-test-result" />
@@ -230,13 +247,56 @@ export function SettingsTab() {
         </div>
 
         <Toggle
-          label="Fall back to the other provider when the primary is rate-limited or out of quota"
-          help={`If ${PROVIDER_NAMES[draft.moderation_provider].split(' (')[0]} is unavailable, batches go to ${PROVIDER_NAMES[otherProvider].split(' (')[0]} instead.`}
+          label="Fall back to other providers when the primary is rate-limited or out of quota"
+          help={`If ${primaryName} is unavailable, batches go to ${fallbackNames} (any that are configured).`}
           checked={draft.moderation_fallback}
           onChange={(v) => set('moderation_fallback', v)}
         />
 
         <div className="provider-grid">
+          {hasWorkersAi && (
+            <ProviderCard
+              title="Cloudflare Workers AI"
+              badge={draft.moderation_provider === 'workers_ai' ? 'Primary' : undefined}
+              footer={
+                <TestRow
+                  testid="admin-test-workers_ai"
+                  label="Test Workers AI"
+                  busy={testing === 'workers_ai'}
+                  onTest={() => void runTest('workers_ai')}
+                  result={tests.workers_ai}
+                  resultTestid="admin-test-result-workers_ai"
+                />
+              }
+            >
+              <p className="help-text">
+                Built into this Cloudflare deployment: no API key needed, and messages stay inside Cloudflare. Uses the free daily
+                Workers AI allocation (resets 00:00 UTC); when it runs out, batches fall back to the providers below.
+              </p>
+              <label className="field">
+                <span className="label">Model</span>
+                <input
+                  className="input"
+                  data-testid="admin-workers-ai-model"
+                  value={draft.workers_ai_model}
+                  onChange={(e) => set('workers_ai_model', e.target.value)}
+                />
+                <span className="help-text">A Workers AI model ID, e.g. <code>{DEFAULT_WORKERS_AI_MODEL}</code>.</span>
+              </label>
+              <label className="field">
+                <span className="label">Daily request budget</span>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  data-testid="admin-workers-ai-budget"
+                  value={draft.workers_ai_daily_limit}
+                  onChange={(e) => set('workers_ai_daily_limit', e.target.value)}
+                />
+                <span className="help-text">0 = no local limit (Cloudflare's free allocation still applies).</span>
+              </label>
+            </ProviderCard>
+          )}
           <ProviderCard
             title="OpenRouter"
             badge={draft.moderation_provider === 'openrouter' ? 'Primary' : undefined}
