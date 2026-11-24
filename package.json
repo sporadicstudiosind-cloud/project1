@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "server",
-    "client"
+    "client",
+    "worker"
   ],
   "scripts": {
     "dev": "npm run dev -w server & npm run dev -w client",

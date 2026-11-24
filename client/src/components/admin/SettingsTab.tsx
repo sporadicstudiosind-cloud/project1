@@ -1,14 +1,28 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { adminApi, type AdminSettingsPatch } from '../../adminApi'
 import { setAnnouncement } from '../../modstate'
-import type { AdminSettings, TestResult } from '../../types'
+import type { AdminSettings, ModerationProvider, TestResult } from '../../types'
 import { Notice, useLoader, useNotice } from './shared'
 
 const MAX_ANNOUNCEMENT = 500
+const DEFAULT_OPENROUTER_MODEL = 'google/gemma-4-26b-a4b-it:free'
+const DEFAULT_GEMINI_MODEL = 'gemma-4-26b-a4b-it'
+const PROVIDER_NAMES: Record<ModerationProvider, string> = {
+  openrouter: 'OpenRouter (free models)',
+  gemini: 'Google AI Studio (Gemini API free tier)',
+}
 
 interface Draft {
   moderation_enabled: boolean
+  moderation_provider: ModerationProvider
+  moderation_fallback: boolean
   moderation_model: string
+  openrouter_daily_limit: string
+  openrouter_zero_retention: boolean
+  gemini_model: string
+  gemini_daily_limit: string
+  moderation_batch_size: string
+  moderation_batch_wait_seconds: string
   moderation_mode: 'async' | 'block'
   hide_flagged: boolean
   strike_threshold: string
@@ -17,10 +31,20 @@ interface Draft {
   registration_open: boolean
 }
 
+type TestKey = 'primary' | ModerationProvider
+
 function toDraft(s: AdminSettings): Draft {
   return {
     moderation_enabled: s.moderation_enabled,
+    moderation_provider: s.moderation_provider,
+    moderation_fallback: s.moderation_fallback,
     moderation_model: s.moderation_model,
+    openrouter_daily_limit: String(s.openrouter_daily_limit),
+    openrouter_zero_retention: s.openrouter_zero_retention,
+    gemini_model: s.gemini_model,
+    gemini_daily_limit: String(s.gemini_daily_limit),
+    moderation_batch_size: String(s.moderation_batch_size),
+    moderation_batch_wait_seconds: String(s.moderation_batch_wait_seconds),
     moderation_mode: s.moderation_mode,
     hide_flagged: s.hide_flagged,
     strike_threshold: String(s.strike_threshold),
@@ -30,20 +54,23 @@ function toDraft(s: AdminSettings): Draft {
   }
 }
 
-function toInt(value: string, label: string, min: number): number {
+function toInt(value: string, label: string, min: number, max = Number.MAX_SAFE_INTEGER): number {
   const n = Number(value)
-  if (!Number.isInteger(n) || n < min) throw new Error(`${label} must be a whole number of at least ${min}`)
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(max === Number.MAX_SAFE_INTEGER ? `${label} must be a whole number of at least ${min}` : `${label} must be a whole number from ${min} to ${max}`)
+  }
   return n
 }
 
 export function SettingsTab() {
   const settings = useLoader(() => adminApi.settings(), [])
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [apiKey, setApiKey] = useState('')
+  const [openrouterKey, setOpenrouterKey] = useState('')
+  const [geminiKey, setGeminiKey] = useState('')
   const [announcement, setAnnouncementText] = useState('')
   const [saving, setSaving] = useState(false)
-  const [test, setTest] = useState<TestResult | null>(null)
-  const [testing, setTesting] = useState(false)
+  const [tests, setTests] = useState<Partial<Record<TestKey, TestResult>>>({})
+  const [testing, setTesting] = useState<TestKey | null>(null)
   const { notice, setNotice, ok, fail } = useNotice()
 
   useEffect(() => {
@@ -58,6 +85,12 @@ export function SettingsTab() {
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => (d ? { ...d, [key]: value } : d))
 
+  const resetAfterSave = () => {
+    setOpenrouterKey('')
+    setGeminiKey('')
+    setTests({})
+  }
+
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setSaving(true)
@@ -65,7 +98,15 @@ export function SettingsTab() {
     try {
       const patch: AdminSettingsPatch = {
         moderation_enabled: draft.moderation_enabled,
-        moderation_model: draft.moderation_model.trim() || 'openai/gpt-oss-safeguard-20b',
+        moderation_provider: draft.moderation_provider,
+        moderation_fallback: draft.moderation_fallback,
+        moderation_model: draft.moderation_model.trim() || DEFAULT_OPENROUTER_MODEL,
+        openrouter_daily_limit: toInt(draft.openrouter_daily_limit, 'OpenRouter daily budget', 0),
+        openrouter_zero_retention: draft.openrouter_zero_retention,
+        gemini_model: draft.gemini_model.trim() || DEFAULT_GEMINI_MODEL,
+        gemini_daily_limit: toInt(draft.gemini_daily_limit, 'Google AI Studio daily budget', 0),
+        moderation_batch_size: toInt(draft.moderation_batch_size, 'Batch size', 1, 25),
+        moderation_batch_wait_seconds: toInt(draft.moderation_batch_wait_seconds, 'Max batch wait', 0, 300),
         moderation_mode: draft.moderation_mode,
         hide_flagged: draft.hide_flagged,
         strike_threshold: toInt(draft.strike_threshold, 'Strike threshold', 0),
@@ -73,10 +114,10 @@ export function SettingsTab() {
         ban_threshold: toInt(draft.ban_threshold, 'Ban threshold', 0),
         registration_open: draft.registration_open,
       }
-      if (apiKey.trim()) patch.openrouter_api_key = apiKey.trim()
+      if (openrouterKey.trim()) patch.openrouter_api_key = openrouterKey.trim()
+      if (geminiKey.trim()) patch.gemini_api_key = geminiKey.trim()
       await adminApi.saveSettings(patch)
-      setApiKey('')
-      setTest(null)
+      resetAfterSave()
       ok('Settings saved')
       settings.reload()
     } catch (err) {
@@ -86,28 +127,33 @@ export function SettingsTab() {
     }
   }
 
-  const clearKey = async () => {
+  const clearKey = async (provider: ModerationProvider) => {
     setNotice(null)
     try {
-      await adminApi.saveSettings({ openrouter_api_key: '' })
-      setApiKey('')
-      setTest(null)
-      ok('API key cleared')
+      await adminApi.saveSettings(provider === 'openrouter' ? { openrouter_api_key: '' } : { gemini_api_key: '' })
+      if (provider === 'openrouter') setOpenrouterKey('')
+      else setGeminiKey('')
+      setTests({})
+      ok(`${PROVIDER_NAMES[provider].split(' (')[0]} API key cleared`)
       settings.reload()
     } catch (err) {
       fail(err)
     }
   }
 
-  const runTest = async () => {
-    setTesting(true)
-    setTest(null)
+  const runTest = async (key: TestKey) => {
+    setTesting(key)
+    setTests((t) => ({ ...t, [key]: undefined }))
     try {
-      setTest(await adminApi.testSettings())
+      const result = await adminApi.testConnection(key === 'primary' ? undefined : key)
+      setTests((t) => ({ ...t, [key]: result }))
     } catch (err) {
-      setTest({ ok: false, error: err instanceof Error ? err.message : 'Test failed', latencyMs: 0 })
+      setTests((t) => ({
+        ...t,
+        [key]: { ok: false, error: err instanceof Error ? err.message : 'Test failed', latencyMs: 0 },
+      }))
     } finally {
-      setTesting(false)
+      setTesting(null)
     }
   }
 
@@ -138,6 +184,9 @@ export function SettingsTab() {
     }
   }
 
+  const primaryName = PROVIDER_NAMES[draft.moderation_provider]
+  const otherProvider: ModerationProvider = draft.moderation_provider === 'openrouter' ? 'gemini' : 'openrouter'
+
   return (
     <form className="admin-settings" onSubmit={save}>
       <section className="admin-panel">
@@ -149,92 +198,283 @@ export function SettingsTab() {
           onChange={(v) => set('moderation_enabled', v)}
         />
 
-        <div className="field">
-          <span className="label">OpenRouter API key</span>
-          <div className="key-row">
-            <input
-              className="input"
-              type="password"
-              data-testid="admin-key-input"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={current.openrouter_key_set ? 'Enter a new key to replace it' : 'sk-or-...'}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-            {current.openrouter_key_set && (
-              <button type="button" className="btn small danger" data-testid="admin-key-clear" onClick={() => void clearKey()}>
-                Clear
-              </button>
-            )}
-          </div>
-          <span className="help-text">
-            {current.openrouter_key_set ? (
-              <>
-                Key set: <code>{current.openrouter_key_hint}</code>
-              </>
-            ) : (
-              'No key set. Moderation is inactive until one is added.'
-            )}{' '}
-            The key is write-only and never shown in full.
-          </span>
-        </div>
-
-        <label className="field">
-          <span className="label">Model</span>
-          <input
-            className="input"
-            data-testid="admin-model-input"
-            value={draft.moderation_model}
-            onChange={(e) => set('moderation_model', e.target.value)}
-          />
-          <span className="help-text">
-            Any OpenRouter model that supports structured JSON output. Default is <code>openai/gpt-oss-safeguard-20b</code>, a
-            safety-classifier model. Changes apply to the next scanned message.
-          </span>
-        </label>
-
-        <label className="field">
-          <span className="label">Mode</span>
-          <select
-            className="input"
-            data-testid="admin-mode-select"
-            value={draft.moderation_mode}
-            onChange={(e) => set('moderation_mode', e.target.value as 'async' | 'block')}
-          >
-            <option value="async">Async: deliver, then scan</option>
-            <option value="block">Block: scan before delivery</option>
-          </select>
-          <span className="help-text">
-            {draft.moderation_mode === 'block'
-              ? 'Messages wait for the scan. Flagged messages are stored but hidden, and the sender sees they were blocked.'
-              : 'Messages are delivered immediately and scanned right after. Flagged ones are hidden shortly after.'}
-          </span>
-        </label>
-
-        <Toggle
-          label="Hide flagged messages from everyone else"
-          help="When off, flagged messages stay visible while a moderator reviews them."
-          checked={draft.hide_flagged}
-          onChange={(v) => set('hide_flagged', v)}
-        />
-
         <div className="field-grid">
           <label className="field">
-            <span className="label">Strike threshold</span>
-            <input className="input" type="number" min={0} value={draft.strike_threshold} onChange={(e) => set('strike_threshold', e.target.value)} />
-            <span className="help-text">Auto-suspend at this many strikes. 0 disables.</span>
+            <span className="label">Primary provider</span>
+            <select
+              className="input"
+              data-testid="admin-provider-select"
+              value={draft.moderation_provider}
+              onChange={(e) => set('moderation_provider', e.target.value as ModerationProvider)}
+            >
+              <option value="openrouter">OpenRouter (free models)</option>
+              <option value="gemini">Google AI Studio (Gemini API free tier)</option>
+            </select>
+            <span className="help-text">Used first for every batch. Both providers cost nothing with the free models below.</span>
           </label>
+          <div className="field">
+            <span className="label">Primary connection</span>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn"
+                data-testid="admin-test-connection"
+                disabled={testing !== null}
+                onClick={() => void runTest('primary')}
+              >
+                {testing === 'primary' ? 'Testing...' : `Test primary (${primaryName.split(' (')[0]})`}
+              </button>
+            </div>
+            <TestOutcome result={tests.primary} testid="admin-test-result" />
+          </div>
+        </div>
+
+        <Toggle
+          label="Fall back to the other provider when the primary is rate-limited or out of quota"
+          help={`If ${PROVIDER_NAMES[draft.moderation_provider].split(' (')[0]} is unavailable, batches go to ${PROVIDER_NAMES[otherProvider].split(' (')[0]} instead.`}
+          checked={draft.moderation_fallback}
+          onChange={(v) => set('moderation_fallback', v)}
+        />
+
+        <div className="provider-grid">
+          <ProviderCard
+            title="OpenRouter"
+            badge={draft.moderation_provider === 'openrouter' ? 'Primary' : undefined}
+            footer={
+              <TestRow
+                testid="admin-test-openrouter"
+                label="Test OpenRouter"
+                busy={testing === 'openrouter'}
+                onTest={() => void runTest('openrouter')}
+                result={tests.openrouter}
+                resultTestid="admin-test-result-openrouter"
+              />
+            }
+          >
+            <label className="field">
+              <span className="label">API key</span>
+              <div className="key-row">
+                <input
+                  className="input"
+                  type="password"
+                  data-testid="admin-key-input"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={current.openrouter_key_set ? 'Enter a new key to replace it' : 'sk-or-...'}
+                  value={openrouterKey}
+                  onChange={(e) => setOpenrouterKey(e.target.value)}
+                />
+                {current.openrouter_key_set && (
+                  <button type="button" className="btn small danger" data-testid="admin-key-clear" onClick={() => void clearKey('openrouter')}>
+                    Clear
+                  </button>
+                )}
+              </div>
+              <span className="help-text">
+                {current.openrouter_key_set ? (
+                  <>
+                    Key set: <code>{current.openrouter_key_hint}</code>
+                  </>
+                ) : (
+                  'No key set.'
+                )}{' '}
+                Write-only: never shown in full.
+              </span>
+            </label>
+
+            <label className="field">
+              <span className="label">Model</span>
+              <input
+                className="input"
+                data-testid="admin-model-input"
+                value={draft.moderation_model}
+                onChange={(e) => set('moderation_model', e.target.value)}
+              />
+              <span className="help-text">
+                Any OpenRouter model ID. IDs ending in <code>:free</code> cost nothing; free accounts get ~20 requests/min and ~50/day.
+              </span>
+            </label>
+
+            <label className="field">
+              <span className="label">Daily request budget</span>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                data-testid="admin-openrouter-budget"
+                value={draft.openrouter_daily_limit}
+                onChange={(e) => set('openrouter_daily_limit', e.target.value)}
+              />
+              <span className="help-text">Requests per UTC day the server will send. Free accounts: 50. 0 = no local limit.</span>
+            </label>
+
+            <Toggle
+              label="Zero data retention only"
+              help="Only route to providers that don't store prompts. Most free endpoints don't qualify, so turning this on can stop free models from working."
+              checked={draft.openrouter_zero_retention}
+              onChange={(v) => set('openrouter_zero_retention', v)}
+            />
+          </ProviderCard>
+
+          <ProviderCard
+            title="Google AI Studio"
+            badge={draft.moderation_provider === 'gemini' ? 'Primary' : undefined}
+            footer={
+              <TestRow
+                testid="admin-test-gemini"
+                label="Test Google AI Studio"
+                busy={testing === 'gemini'}
+                onTest={() => void runTest('gemini')}
+                result={tests.gemini}
+                resultTestid="admin-test-result-gemini"
+              />
+            }
+          >
+            <label className="field">
+              <span className="label">API key</span>
+              <div className="key-row">
+                <input
+                  className="input"
+                  type="password"
+                  data-testid="admin-gemini-key-input"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={current.gemini_key_set ? 'Enter a new key to replace it' : 'AIza...'}
+                  value={geminiKey}
+                  onChange={(e) => setGeminiKey(e.target.value)}
+                />
+                {current.gemini_key_set && (
+                  <button type="button" className="btn small danger" data-testid="admin-gemini-key-clear" onClick={() => void clearKey('gemini')}>
+                    Clear
+                  </button>
+                )}
+              </div>
+              <span className="help-text">
+                {current.gemini_key_set ? (
+                  <>
+                    Key set: <code>{current.gemini_key_hint}</code>.{' '}
+                  </>
+                ) : (
+                  'No key set. '
+                )}
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">
+                  Get a free key at aistudio.google.com — no billing needed
+                </a>
+              </span>
+            </label>
+
+            <label className="field">
+              <span className="label">Model</span>
+              <input
+                className="input"
+                data-testid="admin-gemini-model-input"
+                value={draft.gemini_model}
+                onChange={(e) => set('gemini_model', e.target.value)}
+              />
+              <span className="help-text">Gemini API model ID. Default: <code>{DEFAULT_GEMINI_MODEL}</code>.</span>
+            </label>
+
+            <label className="field">
+              <span className="label">Daily request budget</span>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                data-testid="admin-gemini-budget"
+                value={draft.gemini_daily_limit}
+                onChange={(e) => set('gemini_daily_limit', e.target.value)}
+              />
+              <span className="help-text">0 = rely on Google's limits (see your limits in AI Studio). Set a number to cap requests locally.</span>
+            </label>
+          </ProviderCard>
+        </div>
+
+        <div className="subsection">
+          <h4 className="subhead">Batching</h4>
+          <p className="help-text">
+            Several messages are classified in one request, so a 50-request daily quota covers ~500 messages. Flagged messages are
+            hidden after the batch is scanned (a few seconds' delay).
+          </p>
+          <div className="field-grid">
+            <label className="field">
+              <span className="label">Batch size</span>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={25}
+                data-testid="admin-batch-size"
+                value={draft.moderation_batch_size}
+                onChange={(e) => set('moderation_batch_size', e.target.value)}
+              />
+              <span className="help-text">Messages per request, 1–25.</span>
+            </label>
+            <label className="field">
+              <span className="label">Max wait (seconds)</span>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={300}
+                data-testid="admin-batch-wait"
+                value={draft.moderation_batch_wait_seconds}
+                onChange={(e) => set('moderation_batch_wait_seconds', e.target.value)}
+              />
+              <span className="help-text">Longest a message waits for others to fill its batch. 0 = send right away.</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="privacy-note" role="note" data-testid="admin-privacy-note">
+          <strong>Privacy.</strong> Free tiers may log or train on what you send. Google's free tier may use prompts to improve its
+          products (and isn't permitted for serving users in the EEA, UK or Switzerland). Tell your users, and avoid sending sensitive
+          data.
+        </div>
+
+        <div className="subsection">
+          <h4 className="subhead">Enforcement</h4>
           <label className="field">
-            <span className="label">Suspension (hours)</span>
-            <input className="input" type="number" min={1} value={draft.suspension_hours} onChange={(e) => set('suspension_hours', e.target.value)} />
-            <span className="help-text">How long an automatic suspension lasts.</span>
+            <span className="label">Mode</span>
+            <select
+              className="input"
+              data-testid="admin-mode-select"
+              value={draft.moderation_mode}
+              onChange={(e) => set('moderation_mode', e.target.value as 'async' | 'block')}
+            >
+              <option value="async">Async: deliver, then scan</option>
+              <option value="block">Block: scan before delivery</option>
+            </select>
+            <span className="help-text">
+              {draft.moderation_mode === 'block'
+                ? 'Messages wait for the scan. Flagged messages are stored but hidden, and the sender sees they were blocked.'
+                : 'Messages are delivered immediately and scanned right after. Flagged ones are hidden shortly after.'}
+            </span>
           </label>
-          <label className="field">
-            <span className="label">Ban threshold</span>
-            <input className="input" type="number" min={0} value={draft.ban_threshold} onChange={(e) => set('ban_threshold', e.target.value)} />
-            <span className="help-text">Auto-ban at this many strikes. 0 disables.</span>
-          </label>
+
+          <Toggle
+            label="Hide flagged messages from everyone else"
+            help="When off, flagged messages stay visible while a moderator reviews them."
+            checked={draft.hide_flagged}
+            onChange={(v) => set('hide_flagged', v)}
+          />
+
+          <div className="field-grid">
+            <label className="field">
+              <span className="label">Strike threshold</span>
+              <input className="input" type="number" min={0} value={draft.strike_threshold} onChange={(e) => set('strike_threshold', e.target.value)} />
+              <span className="help-text">Auto-suspend at this many strikes. 0 disables.</span>
+            </label>
+            <label className="field">
+              <span className="label">Suspension (hours)</span>
+              <input className="input" type="number" min={1} value={draft.suspension_hours} onChange={(e) => set('suspension_hours', e.target.value)} />
+              <span className="help-text">How long an automatic suspension lasts.</span>
+            </label>
+            <label className="field">
+              <span className="label">Ban threshold</span>
+              <input className="input" type="number" min={0} value={draft.ban_threshold} onChange={(e) => set('ban_threshold', e.target.value)} />
+              <span className="help-text">Auto-ban at this many strikes. 0 disables.</span>
+            </label>
+          </div>
         </div>
       </section>
 
@@ -246,23 +486,6 @@ export function SettingsTab() {
           checked={draft.registration_open}
           onChange={(v) => set('registration_open', v)}
         />
-      </section>
-
-      <section className="admin-panel">
-        <h3>Connection test</h3>
-        <p className="help-text">Tests the saved key and model. Save changes first.</p>
-        <div className="row-between">
-          <button type="button" className="btn" data-testid="admin-test-connection" disabled={testing} onClick={() => void runTest()}>
-            {testing ? 'Testing...' : 'Test connection'}
-          </button>
-          {test && (
-            <span className={test.ok ? 'test-result ok' : 'test-result fail'} data-testid="admin-test-result" data-ok={test.ok}>
-              {test.ok
-                ? `OK · ${test.model ?? draft.moderation_model} · ${test.latencyMs} ms`
-                : `Failed${test.error ? `: ${test.error}` : ''}${test.latencyMs ? ` · ${test.latencyMs} ms` : ''}`}
-            </span>
-          )}
-        </div>
       </section>
 
       <section className="admin-panel">
@@ -299,6 +522,56 @@ export function SettingsTab() {
         </button>
       </div>
     </form>
+  )
+}
+
+function ProviderCard({ title, badge, children, footer }: { title: string; badge?: string; children: ReactNode; footer: ReactNode }) {
+  return (
+    <div className="provider-card">
+      <div className="panel-head">
+        <h4 className="subhead">{title}</h4>
+        {badge && <span className="status-chip ok">{badge}</span>}
+      </div>
+      {children}
+      {footer}
+    </div>
+  )
+}
+
+function TestRow({
+  testid,
+  label,
+  busy,
+  onTest,
+  result,
+  resultTestid,
+}: {
+  testid: string
+  label: string
+  busy: boolean
+  onTest: () => void
+  result: TestResult | undefined
+  resultTestid: string
+}) {
+  return (
+    <div className="test-row">
+      <button type="button" className="btn small" data-testid={testid} disabled={busy} onClick={onTest}>
+        {busy ? 'Testing...' : label}
+      </button>
+      <TestOutcome result={result} testid={resultTestid} />
+    </div>
+  )
+}
+
+function TestOutcome({ result, testid }: { result: TestResult | undefined; testid: string }) {
+  if (!result) return null
+  const text = result.ok
+    ? `OK · ${result.model ?? ''} · ${result.latencyMs} ms`
+    : `Failed${result.error ? `: ${result.error}` : ''}${result.latencyMs ? ` · ${result.latencyMs} ms` : ''}`
+  return (
+    <span className={result.ok ? 'test-result ok' : 'test-result fail'} data-testid={testid} data-ok={result.ok}>
+      {text}
+    </span>
   )
 }
 

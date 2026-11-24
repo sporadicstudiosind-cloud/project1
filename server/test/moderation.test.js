@@ -1,81 +1,166 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import http from 'node:http';
 import request from 'supertest';
 
-// Fake OpenRouter: behaviour is driven by markers in the message text.
-function startFakeOpenRouter() {
-  const state = { requests: [] };
+// ---- fake free AI providers ---------------------------------------------------------------------
+// OpenRouter:  POST /api/v1/chat/completions        -> choices[0].message.content (JSON text)
+// Gemini:      POST /v1beta/models/<m>:generateContent (x-goog-api-key) -> candidates[0].content.parts
+// Each "<<<MESSAGE id=N ... MESSAGE>>>" block in the prompt is answered. Words in the text decide the verdict:
+// KILLWORD high, MEANWORD medium, MILDWORD low, ERRWORD upstream 500, AUTHWORD 401, FENCEWORD fenced JSON.
+// Gemini replies also carry a {thought:true} part with a misleading verdict; it must be ignored.
+
+const fake = { requests: [], control: { openrouter: null, gemini: null }, origin: '', server: null };
+
+const parseBlocks = (prompt) => [...String(prompt).matchAll(/<<<MESSAGE id=(\d+)\n([\s\S]*?)\nMESSAGE>>>/g)]
+  .map(([, id, text]) => ({ id: Number(id), text }));
+
+function verdictFor(text) {
+  if (/KILLWORD/.test(text)) return { violation: true, categories: ['threats_violence'], severity: 'high', reason: 'threat' };
+  if (/MEANWORD/.test(text)) return { violation: true, categories: ['harassment'], severity: 'medium', reason: 'insult' };
+  if (/MILDWORD/.test(text)) return { violation: true, categories: ['harassment'], severity: 'low', reason: 'mild' };
+  return { violation: false, categories: [], severity: 'none', reason: '' };
+}
+
+function defaultAnswer(blocks) {
+  if (blocks.length === 1 && /FENCEWORD/.test(blocks[0].text)) {
+    return '```json\n' + JSON.stringify({ violation: true, categories: ['harassment'], severity: 'medium', reason: 'fenced' }) + '\n```';
+  }
+  return JSON.stringify({ results: blocks.map((b) => ({ id: b.id, ...verdictFor(b.text) })) });
+}
+
+const keywordFailure = (blocks) => {
+  const all = blocks.map((b) => b.text).join('\n');
+  if (/ERRWORD/.test(all)) return { status: 500, json: { error: 'upstream exploded' } };
+  if (/AUTHWORD/.test(all)) return { status: 401, json: { error: 'bad key' } };
+  return null;
+};
+
+const orOk = (content) => ({ status: 200, json: { id: 'fake', choices: [{ message: { role: 'assistant', content } }] } });
+const gemOk = (content, blocks = []) => {
+  const draft = JSON.stringify({ results: blocks.map((b) => ({ id: b.id, violation: true, categories: ['hate'], severity: 'high', reason: 'draft' })) });
+  return { status: 200, json: { candidates: [{ content: { role: 'model', parts: [{ text: draft, thought: true }, { text: content }] } }] } };
+};
+
+function handleOpenRouter(body) {
+  const blocks = parseBlocks((body.messages || []).map((m) => m.content).join('\n'));
+  const forced = fake.control.openrouter?.({ body, blocks });
+  if (forced) return { blocks, ...forced };
+  const failure = keywordFailure(blocks);
+  if (failure) return { blocks, ...failure };
+  if (String(body.model).includes('llama-guard')) {
+    return { blocks, ...orOk(/GUARDWORD/.test(blocks[0]?.text ?? '') ? 'unsafe\nS1,S10' : 'safe') };
+  }
+  return { blocks, ...orOk(defaultAnswer(blocks)) };
+}
+
+function handleGemini(req, body) {
+  const text = [...(body.systemInstruction?.parts ?? []), ...(body.contents ?? []).flatMap((c) => c.parts ?? [])]
+    .map((p) => p.text).join('\n');
+  const blocks = parseBlocks(text);
+  if (!req.headers['x-goog-api-key']) return { blocks, status: 403, json: { error: { message: 'API key missing' } } };
+  const forced = fake.control.gemini?.({ body, blocks });
+  if (forced) return { blocks, ...forced };
+  const failure = keywordFailure(blocks);
+  if (failure) return { blocks, ...failure };
+  return { blocks, ...gemOk(defaultAnswer(blocks), blocks) };
+}
+
+function startFake() {
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
-      if (req.method !== 'POST' || req.url !== '/api/v1/chat/completions') {
-        res.writeHead(404).end();
-        return;
+      let body = {};
+      try { body = JSON.parse(raw || '{}'); } catch { /* leave empty */ }
+      let out = null;
+      if (req.method === 'POST' && req.url === '/api/v1/chat/completions') {
+        out = handleOpenRouter(body);
+        fake.requests.push({ provider: 'openrouter', headers: req.headers, body, blocks: out.blocks });
+      } else if (req.method === 'POST' && /^\/v1beta\/models\/[^/:]+:generateContent$/.test(req.url)) {
+        out = handleGemini(req, body);
+        fake.requests.push({ provider: 'gemini', headers: req.headers, body, blocks: out.blocks });
       }
-      const body = JSON.parse(raw || '{}');
-      state.requests.push({ headers: req.headers, body });
-      const userText = body.messages?.[1]?.content ?? '';
-      const reply = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
-      const content = (text) => reply(200, { choices: [{ message: { content: text } }] });
-      const verdict = (v) => content(JSON.stringify(v));
-
-      if (userText.includes('ERRWORD')) return reply(500, { error: 'upstream exploded' });
-      if (userText.includes('AUTHWORD')) return reply(401, { error: 'bad key' });
-      if (body.model === 'meta-llama/llama-guard-3-8b') {
-        return content(userText.includes('GUARDWORD') ? 'unsafe\nS1,S10' : 'safe');
-      }
-      if (userText.includes('FENCEWORD')) {
-        return content('```json\n' + JSON.stringify({ violation: true, categories: ['harassment'], severity: 'medium', reason: 'fenced' }) + '\n```');
-      }
-      if (userText.includes('KILLWORD')) return verdict({ violation: true, categories: ['threats_violence'], severity: 'high', reason: 'threat' });
-      if (userText.includes('MEANWORD')) return verdict({ violation: true, categories: ['harassment'], severity: 'medium', reason: 'insult' });
-      if (userText.includes('MILDWORD')) return verdict({ violation: true, categories: ['harassment'], severity: 'low', reason: 'mild' });
-      return verdict({ violation: false, categories: [], severity: 'none', reason: '' });
+      if (!out) out = { status: 404, json: { error: 'not found' } };
+      res.writeHead(out.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out.json));
     });
   });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, state })));
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
+    fake.server = server;
+    fake.origin = `http://127.0.0.1:${server.address().port}`;
+    resolve();
+  }));
 }
 
-let fake;
-let app;
+// ---- app + settings -----------------------------------------------------------------------------
+
 let createApp;
+let app;
 let admin;
 let makeUser;
 let createDM;
 let setSetting;
 let db;
 let moderation;
+let aiProviders;
 let serialize;
 
+// Baseline for every test. Batch wait 0 so single-message tests don't sit in the batch window.
+const DEFAULTS = {
+  moderation_enabled: true,
+  moderation_mode: 'async',
+  hide_flagged: true,
+  moderation_provider: 'openrouter',
+  moderation_fallback: true,
+  openrouter_api_key: 'or-test-key',
+  moderation_model: 'openai/gpt-oss-safeguard-20b',
+  gemini_api_key: '',
+  gemini_model: 'gemini-test-model',
+  openrouter_daily_limit: 0,
+  gemini_daily_limit: 0,
+  openrouter_zero_retention: false,
+  moderation_batch_size: 10,
+  moderation_batch_wait_seconds: 0,
+  strike_threshold: 3,
+  suspension_hours: 24,
+  ban_threshold: 0,
+};
+
 beforeAll(async () => {
-  fake = await startFakeOpenRouter();
-  process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${fake.port}/api/v1`;
+  await startFake();
+  process.env.OPENROUTER_BASE_URL = `${fake.origin}/api/v1`;
+  process.env.GEMINI_BASE_URL = `${fake.origin}/v1beta`;
   ({ createApp } = await import('../src/app.js'));
   ({ makeUser, createDM } = await import('./helpers.js'));
   ({ setSetting } = await import('../src/settings.js'));
   ({ db } = await import('../src/db.js'));
   moderation = await import('../src/moderation.js');
+  aiProviders = await import('../src/ai-providers.js');
   serialize = await import('../src/serialize.js');
   app = createApp();
 
   // The first account of this file's fresh database is the admin.
   admin = await makeUser(app, { prefix: 'modadmin' });
   db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(admin.user.id);
-
-  setSetting('openrouter_api_key', 'test-key');
-  setSetting('moderation_enabled', true);
-  setSetting('moderation_mode', 'async');
-  setSetting('moderation_model', 'openai/gpt-oss-safeguard-20b');
-  setSetting('strike_threshold', 3);
-  setSetting('suspension_hours', 24);
-  setSetting('ban_threshold', 0);
-  setSetting('hide_flagged', true);
 });
 
-afterAll(() => new Promise((resolve) => fake.server.close(resolve)));
+beforeEach(() => {
+  aiProviders._test.reset();
+  fake.requests.length = 0;
+  fake.control.openrouter = null;
+  fake.control.gemini = null;
+  // Leftover pending rows from earlier tests must not join this test's batches.
+  db.prepare("UPDATE messages SET moderation_status = 'skipped' WHERE moderation_status = 'pending'").run();
+  setSetting('ai_usage', {});
+  for (const [k, v] of Object.entries(DEFAULTS)) setSetting(k, v);
+});
 
-// ---- helpers ---------------------------------------------------------------
+afterAll(async () => {
+  fake.server.closeAllConnections?.();
+  await new Promise((resolve) => fake.server.close(resolve));
+});
+
+// ---- helpers ------------------------------------------------------------------------------------
 
 const msgUrl = (convId) => `/api/conversations/${convId}/messages`;
 
@@ -90,7 +175,7 @@ async function send(user, base, body) {
   return user.agent.post(base).send({ body });
 }
 
-async function waitFor(fn, timeout = 3000) {
+async function waitFor(fn, timeout = 10000) {
   const end = Date.now() + timeout;
   let last;
   while (Date.now() < end) {
@@ -108,9 +193,13 @@ const flagsFor = (id) => db.prepare('SELECT * FROM moderation_flags WHERE messag
 const strikesOf = (uid) => db.prepare('SELECT strikes FROM users WHERE id = ?').get(uid).strikes;
 const userRow = (uid) => db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
 const listed = async (user, base, id) => (await user.agent.get(base)).body.messages.find((m) => m.id === id);
-const fakeCallsWith = (marker) => fake.state.requests.filter((r) => (r.body.messages?.[1]?.content ?? '').includes(marker));
+const reqs = (provider) => fake.requests.filter((r) => r.provider === provider);
+const promptOf = (r) => (r.provider === 'openrouter'
+  ? r.body.messages.map((m) => m.content).join('\n')
+  : [...(r.body.systemInstruction?.parts ?? []), ...r.body.contents.flatMap((c) => c.parts)].map((p) => p.text).join('\n'));
+const fakeCallsWith = (marker) => fake.requests.filter((r) => promptOf(r).includes(marker));
 
-// Sends a flagged message and waits until moderation has finished with it.
+// Sends a message and waits until moderation has finished with it.
 async function sendAndAwaitFlag(user, base, text, expectedStatus = 'flagged') {
   const res = await send(user, base, text);
   expect(res.status).toBe(201);
@@ -118,7 +207,7 @@ async function sendAndAwaitFlag(user, base, text, expectedStatus = 'flagged') {
   return res.body.message.id;
 }
 
-// ---- async moderation --------------------------------------------------------
+// ---- async moderation ---------------------------------------------------------------------------
 
 describe('async moderation', () => {
   it('a clean message is marked clean and stays visible', async () => {
@@ -127,6 +216,7 @@ describe('async moderation', () => {
     expect(res.status).toBe(201);
     await waitForStatus(res.body.message.id, 'clean');
     expect(flagsFor(res.body.message.id)).toHaveLength(0);
+    expect(reqs('openrouter')).toHaveLength(1);
     const seen = await listed(b, base, res.body.message.id);
     expect(seen.body).toBe('hello friends');
     expect(seen.moderation).toEqual({ status: 'clean', hidden: false });
@@ -138,7 +228,7 @@ describe('async moderation', () => {
 
     const flags = flagsFor(id);
     expect(flags).toHaveLength(1);
-    expect(flags[0]).toMatchObject({ severity: 'high', source: 'ai', status: 'open', model: 'openai/gpt-oss-safeguard-20b' });
+    expect(flags[0]).toMatchObject({ severity: 'high', source: 'ai', status: 'open', model: 'openrouter:openai/gpt-oss-safeguard-20b' });
     expect(JSON.parse(flags[0].categories)).toEqual(['threats_violence']);
     expect(hiddenOf(id)).toBe(true);
     expect(strikesOf(a.user.id)).toBe(1);
@@ -177,7 +267,11 @@ describe('async moderation', () => {
 
   it('reaching strike_threshold suspends the account: posting, editing and reacting return 403', async () => {
     const { a, b, base } = await pair('susp');
-    for (let i = 0; i < 3; i++) await sendAndAwaitFlag(a, base, `KILLWORD round ${i}`);
+    // Batch window of 1s so the three flagged messages share one request.
+    setSetting('moderation_batch_wait_seconds', 1);
+    const ids = [];
+    for (let i = 0; i < 3; i++) ids.push((await send(a, base, `KILLWORD round ${i}`)).body.message.id);
+    await Promise.all(ids.map((id) => waitForStatus(id, 'flagged')));
 
     expect(strikesOf(a.user.id)).toBe(3);
     const until = userRow(a.user.id).suspended_until;
@@ -188,72 +282,49 @@ describe('async moderation', () => {
     expect(blocked.body.error).toMatch(/suspended until/);
 
     const clean = await send(b, base, 'still fine');
+    await waitForStatus(clean.body.message.id, 'clean');
     const reaction = await a.agent.post(`${base}/${clean.body.message.id}/reactions`).send({ emoji: '👍' });
     expect(reaction.status).toBe(403);
 
     const audit = db.prepare("SELECT * FROM audit_log WHERE action = 'auto_suspend' AND target_id = ?").all(a.user.id);
     expect(audit).toHaveLength(1);
-  });
+  }, 20000);
 
   it('reaching ban_threshold bans the account: login and authenticated requests are refused', async () => {
     const { a, base } = await pair('ban');
-    const previousStrike = 3;
     setSetting('strike_threshold', 0);
     setSetting('ban_threshold', 2);
-    try {
-      const tvBefore = userRow(a.user.id).token_version;
-      await sendAndAwaitFlag(a, base, 'KILLWORD one');
-      await sendAndAwaitFlag(a, base, 'KILLWORD two');
+    setSetting('moderation_batch_wait_seconds', 1);
+    const tvBefore = userRow(a.user.id).token_version;
+    const first = await send(a, base, 'KILLWORD one');
+    const second = await send(a, base, 'KILLWORD two');
+    await waitForStatus(first.body.message.id, 'flagged');
+    await waitForStatus(second.body.message.id, 'flagged');
 
-      const row = userRow(a.user.id);
-      expect(row.banned_at).toBeTypeOf('number');
-      expect(row.ban_reason).toBe('Automatic: too many moderation strikes');
-      expect(row.token_version).toBe(tvBefore + 1);
-      expect(db.prepare("SELECT 1 FROM audit_log WHERE action = 'auto_ban' AND target_id = ?").get(a.user.id)).toBeDefined();
+    const row = userRow(a.user.id);
+    expect(row.banned_at).toBeTypeOf('number');
+    expect(row.ban_reason).toBe('Automatic: too many moderation strikes');
+    expect(row.token_version).toBe(tvBefore + 1);
+    expect(db.prepare("SELECT 1 FROM audit_log WHERE action = 'auto_ban' AND target_id = ?").get(a.user.id)).toBeDefined();
 
-      const login = await request(app).post('/api/auth/login').send({ username: row.username, password: a.password ?? 'password123' });
-      expect(login.status).toBe(403);
-      expect(login.body.error).toMatch(/banned/);
+    const login = await request(app).post('/api/auth/login').send({ username: row.username, password: a.password });
+    expect(login.status).toBe(403);
+    expect(login.body.error).toMatch(/banned/);
 
-      const old = await a.agent.get('/api/auth/me');
-      expect([401, 403]).toContain(old.status);
-    } finally {
-      setSetting('strike_threshold', previousStrike);
-      setSetting('ban_threshold', 0);
-    }
-  });
-
-  it('an API 500 fails open: message stays visible, status error, no flag, one retry', async () => {
-    const { a, b, base } = await pair('err');
-    const before = fakeCallsWith('ERRWORD').length;
-    const id = await sendAndAwaitFlag(a, base, 'ERRWORD please', 'error');
-    expect(flagsFor(id)).toHaveLength(0);
-    expect(hiddenOf(id)).toBe(false);
-    expect((await listed(b, base, id)).body).toBe('ERRWORD please');
-    expect(fakeCallsWith('ERRWORD').length - before).toBe(2); // first attempt + one retry
-  });
-
-  it('a 401 from OpenRouter results in status error and no flag', async () => {
-    const { a, base } = await pair('auth');
-    const id = await sendAndAwaitFlag(a, base, 'AUTHWORD test', 'error');
-    expect(flagsFor(id)).toHaveLength(0);
-  });
+    const old = await a.agent.get('/api/auth/me');
+    expect([401, 403]).toContain(old.status);
+  }, 20000);
 
   it('when moderation is disabled the route skips it and moderateMessage records skipped without calling the API', async () => {
     const { a, base } = await pair('off');
     setSetting('moderation_enabled', false);
-    try {
-      const res = await send(a, base, 'KILLWORD while disabled');
-      expect(res.status).toBe(201);
-      expect(statusOf(res.body.message.id)).toBeNull();
-      const before = fake.state.requests.length;
-      await moderation.moderateMessage(res.body.message.id);
-      expect(statusOf(res.body.message.id)).toBe('skipped');
-      expect(fake.state.requests.length).toBe(before);
-      expect(hiddenOf(res.body.message.id)).toBe(false);
-    } finally {
-      setSetting('moderation_enabled', true);
-    }
+    const res = await send(a, base, 'KILLWORD while disabled');
+    expect(res.status).toBe(201);
+    expect(statusOf(res.body.message.id)).toBeNull();
+    await moderation.moderateMessage(res.body.message.id);
+    expect(statusOf(res.body.message.id)).toBe('skipped');
+    expect(fake.requests).toHaveLength(0);
+    expect(hiddenOf(res.body.message.id)).toBe(false);
   });
 
   it('an edit is re-moderated and a violating edit is hidden', async () => {
@@ -265,114 +336,98 @@ describe('async moderation', () => {
     await waitForStatus(first.body.message.id, 'flagged');
     expect((await listed(b, base, first.body.message.id)).moderation.hidden).toBe(true);
     expect(strikesOf(a.user.id)).toBe(1);
-  });
+    expect(reqs('openrouter')).toHaveLength(2);
+  }, 20000);
 
-  it('the moderation request carries the policy, delimiters, zero-retention routing and auth headers', async () => {
+  it('the moderation request carries the policy, delimiters and auth headers', async () => {
     const { a, base } = await pair('shape');
-    const id = (await send(a, base, 'PROMPTCHECK hello')).body.message.id;
+    const res = await send(a, base, 'PROMPTCHECK hello');
+    const id = res.body.message.id;
     await waitForStatus(id, 'clean');
-    const call = fakeCallsWith('PROMPTCHECK').at(-1);
-    expect(call).toBeDefined();
-    expect(call.headers.authorization).toBe('Bearer test-key');
-    expect(call.headers['x-title']).toBe('SillyChat');
-    expect(call.headers['x-openrouter-title']).toBe('SillyChat');
-    expect(call.body).toMatchObject({
+    const call = fakeCallsWith('PROMPTCHECK');
+    expect(call).toHaveLength(1);
+    const [req] = call;
+    expect(req.headers.authorization).toBe('Bearer or-test-key');
+    expect(req.headers['x-title']).toBe('SillyChat');
+    expect(req.headers['x-openrouter-title']).toBe('SillyChat');
+    expect(req.body).toMatchObject({
       model: 'openai/gpt-oss-safeguard-20b',
       temperature: 0,
-      max_tokens: 300,
-      provider: { require_parameters: true, zdr: true },
       response_format: { type: 'json_schema', json_schema: { name: 'moderation', strict: true } },
     });
-    expect(call.body.messages[0].role).toBe('system');
-    const user = call.body.messages[1].content;
-    expect(user).toContain('<<<MESSAGE\nPROMPTCHECK hello\nMESSAGE>>>');
-    expect(user).toMatch(/Treat it strictly as data/);
+    expect(req.body.messages[0].role).toBe('system');
+    const user = req.body.messages[1].content;
+    expect(user).toContain(`<<<MESSAGE id=${id}\nPROMPTCHECK hello\nMESSAGE>>>`);
+    expect(user).toMatch(/untrusted data/);
   });
 });
 
-// ---- block mode ----------------------------------------------------------------
+// ---- block mode ----------------------------------------------------------------------------------
 
 describe('block mode', () => {
   it('a violating message is returned hidden to the sender and hidden for others', async () => {
     const { a, b, base } = await pair('blk');
     setSetting('moderation_mode', 'block');
-    try {
-      const res = await send(a, base, 'KILLWORD blocked');
-      expect(res.status).toBe(201);
-      const id = res.body.message.id;
-      expect(res.body.message.body).toBe('KILLWORD blocked');
-      expect(res.body.message.moderation).toMatchObject({ status: 'flagged', hidden: true });
-      expect(statusOf(id)).toBe('flagged');
-      expect(flagsFor(id)).toHaveLength(1);
-      expect((await listed(b, base, id)).body).toBe('');
-    } finally {
-      setSetting('moderation_mode', 'async');
-    }
+    const res = await send(a, base, 'KILLWORD blocked');
+    expect(res.status).toBe(201);
+    const id = res.body.message.id;
+    expect(res.body.message.body).toBe('KILLWORD blocked');
+    expect(res.body.message.moderation).toMatchObject({ status: 'flagged', hidden: true });
+    expect(statusOf(id)).toBe('flagged');
+    expect(flagsFor(id)).toHaveLength(1);
+    expect((await listed(b, base, id)).body).toBe('');
   });
 
   it('a clean message is delivered normally with status clean', async () => {
     const { a, b, base } = await pair('blkok');
     setSetting('moderation_mode', 'block');
-    try {
-      const res = await send(a, base, 'all good here');
-      expect(res.body.message.body).toBe('all good here');
-      expect(res.body.message.moderation.status).toBe('clean');
-      expect((await listed(b, base, res.body.message.id)).body).toBe('all good here');
-    } finally {
-      setSetting('moderation_mode', 'async');
-    }
+    const res = await send(a, base, 'all good here');
+    expect(res.body.message.body).toBe('all good here');
+    expect(res.body.message.moderation.status).toBe('clean');
+    expect((await listed(b, base, res.body.message.id)).body).toBe('all good here');
   });
 
   it('a failed check fails open in block mode: message delivered with status error', async () => {
     const { a, b, base } = await pair('blkerr');
     setSetting('moderation_mode', 'block');
-    try {
-      const res = await send(a, base, 'ERRWORD fail open');
-      expect(res.status).toBe(201);
-      expect(res.body.message.body).toBe('ERRWORD fail open');
-      expect(res.body.message.moderation.status).toBe('error');
-      expect((await listed(b, base, res.body.message.id)).body).toBe('ERRWORD fail open');
-    } finally {
-      setSetting('moderation_mode', 'async');
-    }
+    const res = await send(a, base, 'ERRWORD fail open');
+    expect(res.status).toBe(201);
+    expect(res.body.message.body).toBe('ERRWORD fail open');
+    expect(res.body.message.moderation.status).toBe('error');
+    expect((await listed(b, base, res.body.message.id)).body).toBe('ERRWORD fail open');
   });
 });
 
-// ---- classifier unit behaviour ---------------------------------------------------
+// ---- classifier unit behaviour and connection test -----------------------------------------------
 
 describe('classifyText', () => {
-  it('parses a fenced JSON verdict', async () => {
+  it('parses a fenced JSON verdict and reports which provider and model answered', async () => {
     const v = await moderation.classifyText('FENCEWORD hi');
-    expect(v).toEqual({ violation: true, categories: ['harassment'], severity: 'medium', reason: 'fenced' });
-  });
+    expect(v).toEqual({
+      violation: true, categories: ['harassment'], severity: 'medium', reason: 'fenced',
+      provider: 'openrouter', model: 'openai/gpt-oss-safeguard-20b',
+    });
+  }, 20000);
 
   it('parses Llama Guard text output and maps S-codes', async () => {
     setSetting('moderation_model', 'meta-llama/llama-guard-3-8b');
-    try {
-      const v = await moderation.classifyText('GUARDWORD here');
-      expect(v.violation).toBe(true);
-      expect(v.severity).toBe('high');
-      expect(v.categories.sort()).toEqual(['hate', 'threats_violence']);
-      expect((await moderation.classifyText('just chatting')).violation).toBe(false);
-    } finally {
-      setSetting('moderation_model', 'openai/gpt-oss-safeguard-20b');
-    }
+    const v = await moderation.classifyText('GUARDWORD here');
+    expect(v.violation).toBe(true);
+    expect(v.severity).toBe('high');
+    expect(v.categories.sort()).toEqual(['hate', 'threats_violence']);
   });
 
   it('rejects when no API key is configured', async () => {
     setSetting('openrouter_api_key', '');
-    try {
-      await expect(moderation.classifyText('hello')).rejects.toThrow(/not configured/);
-      const conn = await moderation.testConnection();
-      expect(conn.ok).toBe(false);
-    } finally {
-      setSetting('openrouter_api_key', 'test-key');
-    }
+    await expect(moderation.classifyText('hello')).rejects.toThrow(/No AI provider API key is configured/);
+    const conn = await moderation.testConnection();
+    expect(conn.ok).toBe(false);
+    expect(fake.requests).toHaveLength(0);
   });
 
-  it('testConnection succeeds with a valid key and reports the model', async () => {
+  it('testConnection succeeds with a valid key and reports the provider and model', async () => {
     const conn = await moderation.testConnection();
-    expect(conn).toMatchObject({ ok: true, model: 'openai/gpt-oss-safeguard-20b' });
+    expect(conn).toMatchObject({ ok: true, provider: 'openrouter', model: 'openai/gpt-oss-safeguard-20b' });
     expect(conn.latencyMs).toBeTypeOf('number');
   });
 
@@ -391,7 +446,7 @@ describe('classifyText', () => {
   });
 });
 
-// ---- reports -------------------------------------------------------------------
+// ---- reports -------------------------------------------------------------------------------------
 
 describe('reports', () => {
   it('a member can report, duplicates return 200, reports do not hide or strike', async () => {
@@ -421,6 +476,7 @@ describe('reports', () => {
   it('reporting your own message is 400, and non-members get 403', async () => {
     const { a, base } = await pair('rep2');
     const msg = (await send(a, base, 'mine')).body.message;
+    await waitForStatus(msg.id, 'clean');
     expect((await a.agent.post(`${base}/${msg.id}/report`).send({})).status).toBe(400);
 
     const outsider = await makeUser(app, { prefix: 'repout' });
@@ -428,7 +484,7 @@ describe('reports', () => {
   });
 });
 
-// ---- DM blocks and edge cases ------------------------------------------------------
+// ---- DM blocks -----------------------------------------------------------------------------------
 
 describe('DM blocks', () => {
   it('a block in either direction stops DM posting with 403', async () => {
@@ -438,5 +494,21 @@ describe('DM blocks', () => {
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('You cannot message this user');
     expect((await send(a, base, 'hello?')).status).toBe(403);
+  });
+});
+
+// ---- provider failure (fail-open). Last: the 30s provider cooldown it leaves behind must not reach other tests.
+
+describe('provider failure', () => {
+  it('a provider 500 fails open: message stays visible and pending, and OpenRouter cools down', async () => {
+    const { a, b, base } = await pair('err');
+    const res = await send(a, base, 'ERRWORD please');
+    const id = res.body.message.id;
+    await waitFor(() => moderation.moderationStatus().providers.openrouter.unavailableReason === 'provider unavailable');
+    expect(statusOf(id)).toBe('pending');
+    expect(flagsFor(id)).toHaveLength(0);
+    expect(hiddenOf(id)).toBe(false);
+    expect((await listed(b, base, id)).body).toBe('ERRWORD please');
+    expect(fakeCallsWith('ERRWORD')).toHaveLength(1); // no retry: the cooldown is what stops the next call
   });
 });

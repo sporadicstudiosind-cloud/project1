@@ -1,0 +1,27 @@
+{
+  // SillyChat on Cloudflare's free plan (no card): Workers + Static Assets + D1 + Durable Objects + Workers AI.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sillychat",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/uploads/*", "/ws"]
+  },
+  "d1_databases": [
+    // Create with: npx wrangler d1 create sillychat  → paste the database_id here.
+    { "binding": "DB", "database_name": "sillychat", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "ChatHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatHub"] }],
+  // Workers AI (free daily allocation). Remove if you don't want Cloudflare-hosted moderation.
+  "ai": { "binding": "AI" },
+  // Optional file storage via R2 binding (if your account can enable R2 without a card):
+  // "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "sillychat-uploads" }],
+  "vars": { "STORAGE_DRIVER": "s3", "PUBLIC_URL": "" }
+  // Secrets (npx wrangler secret put NAME): JWT_SECRET, S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
+  // and optionally OPENROUTER_API_KEY, GEMINI_API_KEY (these can also be set in Admin → Settings).
+}

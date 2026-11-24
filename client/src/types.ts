@@ -170,10 +170,10 @@ export interface AuditEntry {
   createdAt: number
 }
 
+export type ModerationProvider = 'openrouter' | 'gemini'
+
 export interface AdminSettings {
   moderation_enabled: boolean
-  openrouter_key_set: boolean
-  openrouter_key_hint: string
   moderation_model: string
   moderation_mode: 'async' | 'block'
   hide_flagged: boolean
@@ -182,13 +182,50 @@ export interface AdminSettings {
   ban_threshold: number
   announcement: string
   registration_open: boolean
+  // Zero-cost providers (OpenRouter free models and Google AI Studio free tier).
+  moderation_provider: ModerationProvider
+  moderation_fallback: boolean
+  openrouter_key_set: boolean // read-only
+  openrouter_key_hint: string // read-only, masked
+  gemini_key_set: boolean // read-only
+  gemini_key_hint: string // read-only, masked
+  gemini_model: string
+  openrouter_daily_limit: number
+  gemini_daily_limit: number
+  openrouter_zero_retention: boolean
+  moderation_batch_size: number
+  moderation_batch_wait_seconds: number
 }
 
 export interface TestResult {
   ok: boolean
-  model?: string
+  provider?: ModerationProvider | null
+  model?: string | null
   error?: string
   latencyMs: number
+}
+
+export interface ProviderStatus {
+  label: string
+  configured: boolean
+  model: string
+  usedToday: number
+  /** 0 = no local limit (the provider's own 429s decide). */
+  dailyLimit: number
+  available: boolean
+  unavailableReason: string | null
+  /** Epoch ms when the provider comes back, or null if unknown / no cutoff. */
+  availableAt: number | null
+}
+
+export interface AiModerationStatus {
+  primary: ModerationProvider
+  fallback: boolean
+  active: boolean
+  /** Messages waiting to be scanned. */
+  pending: number
+  batchSize: number
+  providers: Record<ModerationProvider, ProviderStatus>
 }
 
 // ---- features ----

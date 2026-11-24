@@ -9,6 +9,8 @@ import type {
   Flag,
   FlagStatus,
   Message,
+  ModerationProvider,
+  AiModerationStatus,
   TestResult,
   UserRole,
 } from './types'
@@ -25,9 +27,15 @@ export interface AdminUserPatch {
   displayName?: string
 }
 
-/** Settings writes. `openrouter_api_key` is write-only: '' clears it, omitted leaves it alone. */
-export type AdminSettingsPatch = Partial<Omit<AdminSettings, 'openrouter_key_set' | 'openrouter_key_hint'>> & {
+/**
+ * Settings writes. The API keys are write-only: '' clears one, omitted leaves it alone.
+ * The read-only `*_key_set` / `*_key_hint` fields are never sent.
+ */
+export type AdminSettingsPatch = Partial<
+  Omit<AdminSettings, 'openrouter_key_set' | 'openrouter_key_hint' | 'gemini_key_set' | 'gemini_key_hint'>
+> & {
   openrouter_api_key?: string
+  gemini_api_key?: string
 }
 
 function qs(params: Record<string, string | number | undefined | null>): string {
@@ -81,7 +89,10 @@ export const adminApi = {
 
   settings: () => req<AdminSettings>('GET', '/admin/settings'),
   saveSettings: (patch: AdminSettingsPatch) => req<AdminSettings>('PATCH', '/admin/settings', patch),
-  testSettings: () => req<TestResult>('POST', '/admin/settings/test'),
+  /** Sends one sample classification with the saved key/model of `provider` (default: the primary). */
+  testConnection: (provider?: ModerationProvider) =>
+    req<TestResult>('POST', '/admin/settings/test', provider ? { provider } : {}),
+  moderationStatus: () => req<AiModerationStatus>('GET', '/admin/moderation/status'),
 
   audit: (page: number) => req<{ entries: AuditEntry[]; total: number }>('GET', `/admin/audit${qs({ page })}`),
   broadcast: (text: string) => req<unknown>('POST', '/admin/broadcast', { text }),

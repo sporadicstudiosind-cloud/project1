@@ -18,7 +18,7 @@ const mod = () => import('../moderation.js');
 // Throttle for the view_conversation audit: one entry per admin per conversation per hour.
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map();
-const SECRET_SETTINGS = new Set(['openrouter_api_key']);
+const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key']);
 
 // ---------- helpers ----------
 
@@ -197,6 +197,15 @@ const settingsSchema = z.strictObject({
   ban_threshold: z.number().int().min(0).max(100).optional(),
   announcement: z.string().trim().max(500).optional(),
   registration_open: z.boolean().optional(),
+  moderation_provider: z.enum(['openrouter', 'gemini']).optional(),
+  moderation_fallback: z.boolean().optional(),
+  gemini_api_key: z.string().trim().max(200).optional(), // write-only
+  gemini_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  openrouter_daily_limit: z.number().int().min(0).max(1000000).optional(),
+  gemini_daily_limit: z.number().int().min(0).max(1000000).optional(),
+  openrouter_zero_retention: z.boolean().optional(),
+  moderation_batch_size: z.number().int().min(1).max(25).optional(),
+  moderation_batch_wait_seconds: z.number().int().min(0).max(300).optional(),
 });
 
 // ---------- stats ----------
@@ -505,10 +514,18 @@ router.patch('/settings', validate(settingsSchema), (req, res) => {
 });
 
 // POST /settings/test -> { ok, model, error?, latencyMs }
-router.post('/settings/test', async (_req, res) => {
+router.post('/settings/test', async (req, res) => {
   const m = await mod().catch(() => null);
   if (typeof m?.testConnection !== 'function') throw new HttpError(503, 'Moderation is not available');
-  res.json(await m.testConnection());
+  const provider = ['openrouter', 'gemini'].includes(req.body?.provider) ? req.body.provider : undefined;
+  res.json(await m.testConnection(provider));
+});
+
+// GET /moderation/status -> provider quotas/cooldowns + backlog of messages waiting to be scanned
+router.get('/moderation/status', async (_req, res) => {
+  const m = await mod().catch(() => null);
+  if (typeof m?.moderationStatus !== 'function') throw new HttpError(503, 'Moderation is not available');
+  res.json(m.moderationStatus());
 });
 
 // ---------- announcements ----------
