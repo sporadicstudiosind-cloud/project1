@@ -12,6 +12,7 @@ import messageRoutes from './routes/messages';
 import uploadRoutes, { serveUpload } from './routes/uploads';
 import featureRoutes from './routes/features';
 import adminRoutes from './routes/admin';
+import { EMBEDDED } from './embedded-assets';
 
 export { ChatHub } from './hub';
 
@@ -60,6 +61,26 @@ app.get('/ws', async (c) => {
   req.headers.set('x-user-id', String(user.id));
   req.headers.set('x-user-admin', user.role === 'admin' ? '1' : '0');
   return hub(c.env).fetch(req);
+});
+
+// Static client. Normally served by the Workers Static Assets binding (never reaches this code). When deployed
+// without it (see scripts/embed-client.mjs), serve the embedded build with SPA fallback to index.html.
+const decoded = new Map<string, Uint8Array>();
+app.get('*', (c) => {
+  if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
+  const path = new URL(c.req.url).pathname;
+  const key = EMBEDDED[path] ? path : '/index.html';
+  const file = EMBEDDED[key];
+  if (!file) return c.text('Not found', 404);
+  if (!decoded.has(key)) decoded.set(key, Uint8Array.from(atob(file.b64), (ch) => ch.charCodeAt(0)));
+  const immutable = key.startsWith('/assets/');
+  return new Response(decoded.get(key), {
+    headers: {
+      'content-type': file.type,
+      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'x-content-type-options': 'nosniff',
+    },
+  });
 });
 
 export default {

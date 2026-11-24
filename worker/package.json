@@ -7,7 +7,8 @@
     "deploy": "npm run build -w client && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply sillychat --local",
     "db:migrate:remote": "wrangler d1 migrations apply sillychat --remote",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "deploy:embedded": "npm run build -w client --prefix .. && node scripts/embed-client.mjs && wrangler deploy -c .wrangler-embedded.jsonc; git checkout -- src/embedded-assets.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261124.1",

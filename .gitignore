@@ -6,3 +6,4 @@ playwright-report
 .env
 .wrangler
 worker/.wrangler
+worker/.wrangler-embedded.jsonc

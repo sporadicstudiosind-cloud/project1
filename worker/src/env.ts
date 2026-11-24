@@ -3,7 +3,7 @@ import type { ChatHub } from './hub';
 export interface Env {
   DB: D1Database;
   HUB: DurableObjectNamespace<ChatHub>;
-  ASSETS: Fetcher;
+  ASSETS?: Fetcher;              // Workers Static Assets (absent in embedded deploys)
   AI?: Ai;                       // Workers AI binding (free daily allocation)
   UPLOADS?: R2Bucket;            // optional R2 binding (STORAGE_DRIVER=r2)
   // vars / secrets
