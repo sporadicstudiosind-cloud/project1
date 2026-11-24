@@ -1,6 +1,6 @@
 import { db, tx, now } from './db.js';
 import { getSetting, audit } from './settings.js';
-import { serializeMessage, toMe, toPublicUser } from './serialize.js';
+import { serializeMessage, toMe, toPublicUser, emitMessageToMembers } from './serialize.js';
 import { emitToConversation, emitToUser } from './socket.js';
 import {
   ModerationError, CATEGORIES, classifyBatch, parseBatchOutput, anyProviderConfigured, providerStatus,
@@ -130,9 +130,10 @@ export function flagMessage({
   return flag;
 }
 
+// Per-member serialization so viewer-specific fields (starred, poll `mine`, own hidden text) stay correct.
 function emitMessageUpdated(messageId) {
-  const m = serializeMessage(messageId, null);
-  if (m) emitToConversation(moderationIo, m.conversationId, 'message:updated', m);
+  const row = db.prepare('SELECT conversation_id FROM messages WHERE id = ?').get(messageId);
+  if (row) emitMessageToMembers(moderationIo, row.conversation_id, 'message:updated', messageId);
 }
 
 function logError(messageId, err) {

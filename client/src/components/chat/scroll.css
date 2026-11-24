@@ -57,7 +57,7 @@
 }
 
 .jump-latest.has-new {
-  background: var(--accent);
+  background: var(--accent-solid);
   border-color: transparent;
   color: var(--accent-contrast);
 }
@@ -100,7 +100,7 @@
   content: '';
   flex: 1;
   height: 1px;
-  background: var(--accent);
+  background: var(--accent-solid);
   opacity: 0.5;
 }
 

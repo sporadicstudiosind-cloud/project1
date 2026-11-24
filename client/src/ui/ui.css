@@ -190,6 +190,9 @@
   padding: 12px 12px;
   font-size: var(--fs-lg, 16px);
 }
+.ui-menu.is-sheet.is-placed {
+  animation: ui-sheet-in 180ms ease-out;
+}
 .ui-menu-scrim {
   position: fixed;
   inset: 0;
@@ -333,6 +336,16 @@
     transform: none;
   }
 }
+@keyframes ui-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
 @keyframes ui-fade-in {
   from {
     opacity: 0;
@@ -355,6 +368,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-toast,
   .ui-menu.is-placed,
+  .ui-menu.is-sheet.is-placed,
   .ui-menu-scrim,
   .ui-tooltip.is-placed {
     animation: none;

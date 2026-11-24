@@ -235,23 +235,56 @@ function bumpAttempt(st: AiState, id: number, touched: number): number {
 }
 
 /** Message:updated for each id, serialized for non-admin viewers. One bulk read, one emit per message. Returns emits. */
+/**
+ * message:updated for each id, with each member's own view (starred, poll `mine`, hidden-body blanking, flagId for admins).
+ * Same per-viewer derivation as serializeMessageForViewers (serialize.ts), but over the whole batch: one bulk
+ * serialization, one members query, one votes query, then one emit per message via a perUser map.
+ * Returns the number of emits.
+ */
 export async function emitMessages(env: Env, ids: number[]): Promise<number> {
   if (!ids.length) return 0;
   const rows = await all<any>(env.DB, `SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
   if (!rows.length) return 0;
-  const msgs: any[] = await serializeMessages(env, rows, null, await onlineSet(env));
-  const convIds = [...new Set(msgs.map((m) => m.conversationId))];
-  const members = await all<{ conversation_id: number; user_id: number }>(env.DB,
-    `SELECT conversation_id, user_id FROM conversation_members WHERE conversation_id IN (SELECT value FROM json_each(?))`, JSON.stringify(convIds));
-  const byConv = new Map<number, number[]>();
+  const convIds = [...new Set(rows.map((r) => r.conversation_id as number))];
+  const [members, votes, on] = await Promise.all([
+    all<{ conversation_id: number; user_id: number; role: string }>(env.DB,
+      `SELECT cm.conversation_id, cm.user_id, u.role FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+        WHERE cm.conversation_id IN (SELECT value FROM json_each(?))`, JSON.stringify(convIds)),
+    all<{ message_id: number; option_id: number; user_id: number }>(env.DB,
+      `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id
+        WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(rows.map((r) => r.id))),
+    onlineSet(env),
+  ]);
+  const full: any[] = await serializeMessages(env, rows, { id: -1, role: 'admin' }, on);
+  const viewersBy = new Map<number, { id: number; role: string }[]>();
   for (const m of members) {
-    if (!byConv.has(m.conversation_id)) byConv.set(m.conversation_id, []);
-    byConv.get(m.conversation_id)!.push(m.user_id);
+    if (!viewersBy.has(m.conversation_id)) viewersBy.set(m.conversation_id, []);
+    viewersBy.get(m.conversation_id)!.push({ id: m.user_id, role: m.role });
   }
   let calls = 0;
-  for (const m of msgs) {
-    const to = byConv.get(m.conversationId) ?? [];
-    await emitToUsers(env, to, 'message:updated', m);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const viewers = viewersBy.get(row.conversation_id) ?? [];
+    if (!viewers.length) continue;
+    const f = full[i];
+    const mv = votes.filter((x) => x.message_id === row.id);
+    const perUser: Record<number, unknown> = {};
+    for (const v of viewers) {
+      const admin = v.role === 'admin';
+      const blank = f.moderation.hidden && !f.deleted && !admin && v.id !== f.userId;
+      const { flagId, ...modPublic } = f.moderation as any;
+      perUser[v.id] = {
+        ...f,
+        body: blank ? '' : f.body,
+        attachment: blank ? null : f.attachment,
+        moderation: admin ? f.moderation : modPublic,
+        poll: blank || !f.poll ? null : {
+          ...f.poll,
+          options: f.poll.options.map((o: any) => ({ ...o, mine: mv.some((x) => x.option_id === o.id && x.user_id === v.id) })),
+        },
+      };
+    }
+    await emitToUsers(env, viewers.map((v) => v.id), 'message:updated', null, perUser);
     calls++;
   }
   return calls;

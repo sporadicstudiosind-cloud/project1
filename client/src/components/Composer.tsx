@@ -4,6 +4,7 @@ import { actions } from '../actions'
 import { api } from '../api'
 import { describeSendError, retryAfterSeconds } from '../composerErrors'
 import { useAppState } from '../hooks'
+import { store } from '../store'
 import type { Attachment, Message } from '../types'
 import { Icon, IconButton } from './Icon'
 import { SuspendedBanner, useSuspendedUntil } from './moderation/suspension'
@@ -55,6 +56,10 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [dropHost, setDropHost] = useState<HTMLElement | null>(null)
+  // Edit mode: the composer holds the text of your last message; Enter saves it, Escape cancels.
+  const [editing, setEditing] = useState<{ messageId: number } | null>(null)
+  // The draft that was in the composer before editing started, restored on save or cancel.
+  const draftStashRef = useRef('')
   const suspendedUntil = useSuspendedUntil()
   const conv = useAppState().conversations[conversationId]
   const taRef = useRef<HTMLTextAreaElement>(null)
@@ -76,8 +81,11 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const mention = useMentionAutocomplete(conversationId, taRef, setText, caretRef)
   const shortcodes = useEmojiShortcodes(taRef, setText, caretRef)
 
-  // Every text change is the draft; sending clears the text, which clears the draft.
-  useEffect(() => saveDraft(conversationId, text), [conversationId, text])
+  // Every text change is the draft; sending clears the text, which clears the draft. While editing, the
+  // text belongs to the message being edited, so the draft is left alone.
+  useEffect(() => {
+    if (editing === null) saveDraft(conversationId, text)
+  }, [conversationId, text, editing])
 
   // Applies a caret target set by a picker, after React has committed the new value.
   useLayoutEffect(() => {
@@ -217,7 +225,29 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const blocked = suspendedUntil !== null || slowLeft > 0 || anyUploading || anyFailed || overLimit
   const canSend = (body.length > 0 || staged.length > 0) && !blocked
 
+  const cancelEdit = () => {
+    setEditing(null)
+    setText(draftStashRef.current)
+    taRef.current?.focus()
+  }
+
+  const submitEdit = (messageId: number) => {
+    if (body.length === 0 || overLimit || suspendedUntil !== null) return
+    const value = body
+    setEditing(null)
+    setText(draftStashRef.current)
+    taRef.current?.focus()
+    actions.editMessage(conversationId, messageId, value).catch((err: unknown) => {
+      setNotice(describeSendError(err))
+      setText((cur) => (cur ? cur : value))
+    })
+  }
+
   const send = () => {
+    if (editing) {
+      submitEdit(editing.messageId)
+      return
+    }
     if (!canSend) return
     const sentStaged = staged
     // One message per file; the text rides with the first. Replies attach to the first message.
@@ -261,12 +291,12 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       wrapSelection(FORMAT_KEYS[e.key.toLowerCase()])
       return
     }
-    // Up in an empty composer edits your last message (MessageItem listens for this).
-    if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !mod && textRef.current === '' && stagedRef.current.length === 0) {
+    if (e.key === 'Escape' && editing) {
       e.preventDefault()
-      window.dispatchEvent(new CustomEvent('sillychat:edit-last', { detail: { conversationId } }))
+      cancelEdit()
       return
     }
+    // ArrowUp in an empty composer is handled by SHELL (it dispatches sillychat:edit-last); see the listener below.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       send()
@@ -282,12 +312,13 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
     stageFiles(files)
   }
 
-  // Quote from a message: "> text" lines at the caret. Only the open conversation takes it.
+  // Quote from a message. The sender (MessageMenu) has already "> "-prefixed the text; it goes in at the caret.
+  // Only the open conversation takes it.
   useEffect(() => {
     const onQuote = (e: Event) => {
       const detail = (e as CustomEvent<{ conversationId: number; text: string }>).detail
       if (!detail || detail.conversationId !== conversationId || !detail.text) return
-      const quoted = detail.text.split('\n').map((line) => `> ${line}`).join('\n') + '\n'
+      const quoted = detail.text.endsWith('\n') ? detail.text : `${detail.text}\n`
       const cur = textRef.current
       const before = cur.slice(0, taRef.current?.selectionStart ?? cur.length)
       insertAtCaret((before && !before.endsWith('\n') ? '\n' : '') + quoted)
@@ -296,6 +327,26 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
     return () => window.removeEventListener('sillychat:quote', onQuote)
     // insertAtCaret reads only refs and the stable setText, so it does not need to be a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId])
+
+  // "Edit my last message": SHELL fires this on ArrowUp in an empty composer, with the textarea as the target.
+  // The composer takes the text of your newest message into edit mode.
+  useEffect(() => {
+    const onEditLast = (e: Event) => {
+      const target = (e as CustomEvent<{ target?: unknown }>).detail?.target
+      if (!target || target !== taRef.current) return
+      if (textRef.current !== '' || stagedRef.current.length > 0 || suspendedRef.current) return
+      const { messages, me } = store.getState()
+      const mine = messages[conversationId]?.items.findLast((m) => m.id > 0 && m.userId === me?.id && !m.deleted && m.body)
+      if (!mine) return
+      draftStashRef.current = textRef.current
+      setEditing({ messageId: mine.id })
+      setText(mine.body)
+      caretRef.current = [mine.body.length, mine.body.length]
+      taRef.current?.focus()
+    }
+    window.addEventListener('sillychat:edit-last', onEditLast)
+    return () => window.removeEventListener('sillychat:edit-last', onEditLast)
   }, [conversationId])
 
   // Drag and drop over the whole chat section. Listeners sit on the section so the drop target is the chat, not
@@ -348,7 +399,18 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   return (
     <div className="composer-wrap">
       {suspendedUntil !== null && <SuspendedBanner until={suspendedUntil} />}
-      {replyTo && (
+      {editing && (
+        <div className="reply-bar edit-bar" data-testid="edit-bar">
+          <div className="reply-bar-text">
+            <span className="rq-author">Editing your message</span>
+            <span className="reply-bar-body">Enter to save · Esc to cancel</span>
+          </div>
+          <IconButton label="Cancel edit" onClick={cancelEdit}>
+            <Icon name="close" size={16} />
+          </IconButton>
+        </div>
+      )}
+      {replyTo && !editing && (
         <div className="reply-bar">
           <div className="reply-bar-text">
             <span className="rq-author">Replying to {replyTo.author.displayName}</span>

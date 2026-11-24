@@ -1,3 +1,4 @@
+import { usePwaInstall } from '../../pwa'
 import { MOD_KEY } from './useGlobalShortcuts'
 import './shell.css'
 
@@ -20,6 +21,7 @@ export function WelcomePanel({
   onSwitcher,
   onShortcuts,
 }: WelcomePanelProps) {
+  const { canInstall, promptInstall } = usePwaInstall()
   return (
     <div className="empty-main">
       <div className="empty-card welcome" data-testid="welcome-panel">
@@ -37,6 +39,11 @@ export function WelcomePanel({
           <button type="button" className="btn" data-testid="welcome-new-group" onClick={onNewGroup}>
             New group
           </button>
+          {canInstall && (
+            <button type="button" className="btn ghost" data-testid="welcome-install" onClick={() => void promptInstall()}>
+              Install app
+            </button>
+          )}
         </div>
         <ul className="welcome-tips">
           <li>

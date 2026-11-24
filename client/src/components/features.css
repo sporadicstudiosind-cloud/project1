@@ -45,7 +45,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-contrast);
   font-weight: 700;
   font-size: 13px;
@@ -74,8 +74,8 @@
   white-space: nowrap;
 }
 .mention.mention-me {
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--accent-solid);
+  color: var(--on-solid);
 }
 .message.mentioned {
   background: color-mix(in srgb, var(--accent) 9%, transparent);
@@ -88,7 +88,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-contrast);
   font-size: 11px;
   font-weight: 700;
@@ -120,7 +120,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--danger);
+  background: var(--danger-solid);
   animation: voice-pulse 1s ease-in-out infinite;
   flex-shrink: 0;
 }
@@ -137,8 +137,8 @@
   flex: 1;
 }
 .voice-stop {
-  background: var(--danger) !important;
-  color: #fff !important;
+  background: var(--danger-solid);
+  color: var(--on-solid);
   border-radius: 50% !important;
 }
 .voice-error {
@@ -162,7 +162,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-contrast);
   flex-shrink: 0;
 }

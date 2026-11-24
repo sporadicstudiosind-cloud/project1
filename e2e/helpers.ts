@@ -51,6 +51,9 @@ export async function logout(page: Page): Promise<void> {
   const logoutBtn = page.getByTestId('logout-button');
   if (!(await logoutBtn.isVisible())) {
     await page.getByTestId('settings-button').click();
+    // v3 settings are tabbed: Log out lives on the Account tab.
+    const accountTab = page.getByTestId('settings-tab-account');
+    if (await accountTab.isVisible().catch(() => false)) await accountTab.click();
   }
   await logoutBtn.click();
   await expect(page.getByTestId('auth-username')).toBeVisible();

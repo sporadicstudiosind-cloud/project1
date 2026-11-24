@@ -271,7 +271,7 @@
 .drop-overlay-card {
   padding: 12px 20px;
   border-radius: var(--radius-pill);
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--accent-contrast);
   font-weight: var(--fw-semibold);
 }
@@ -332,10 +332,6 @@
   font-weight: var(--fw-semibold);
 }
 
-.composer-emoji-anchor {
-  position: relative;
-}
-
 @media (max-width: 600px) {
   .composer-hint-text {
     display: none;
@@ -348,4 +344,27 @@
   .shortcode-option {
     transition: none;
   }
+}
+
+/* ---------- Optimistic send status (SendStatus) ---------- */
+.composer-wrap {
+  position: relative;
+}
+
+.send-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.send-status.failed {
+  color: var(--danger-text);
+}
+
+.send-status-text {
+  min-width: 0;
 }

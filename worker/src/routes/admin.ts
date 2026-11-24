@@ -128,6 +128,9 @@ const usersQuery = z.object({
 const flagsQuery = z.object({
   status: z.enum(['open', 'upheld', 'dismissed', 'all']).default('open'),
   page: pageField,
+  source: z.preprocess(emptyToUndef, z.enum(['ai', 'report', 'admin']).optional()),
+  severity: z.preprocess(emptyToUndef, z.enum(['low', 'medium', 'high']).optional()),
+  category: z.preprocess(emptyToUndef, z.string().trim().max(60).optional()),
 });
 const conversationsQuery = z.object({
   q: z.string().trim().max(100).optional(),
@@ -835,12 +838,18 @@ r.post('/messages/:id/hide', async (c) => {
 
 // ---------- moderation flags ----------
 
-// GET /flags?status=&page=
+// GET /flags?status=&page=&source=&severity=&category=
+// Filters are applied in SQL so `total` counts the filtered set. `category` matches inside the JSON categories array.
 r.get('/flags', async (c) => {
   const db = c.env.DB;
-  const { status, page } = query(c, flagsQuery);
-  const whereSql = status === 'all' ? '' : 'WHERE f.status = ?';
-  const params: unknown[] = status === 'all' ? [] : [status];
+  const { status, page, source, severity, category } = query(c, flagsQuery);
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (status !== 'all') { where.push('f.status = ?'); params.push(status); }
+  if (source) { where.push('f.source = ?'); params.push(source); }
+  if (severity) { where.push('f.severity = ?'); params.push(severity); }
+  if (category) { where.push('EXISTS (SELECT 1 FROM json_each(f.categories) AS j WHERE j.value = ?)'); params.push(category); }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const [tot, rows] = await Promise.all([
     first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM moderation_flags f ${whereSql}`, ...params),
     all<any>(db, `${flagSelect} ${whereSql} ORDER BY f.id DESC LIMIT ? OFFSET ?`, ...params, PAGE_SIZE, offsetOf(page)),

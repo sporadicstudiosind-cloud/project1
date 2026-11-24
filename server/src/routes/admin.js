@@ -219,6 +219,9 @@ const usersQuery = z.object({
 });
 const flagsQuery = z.object({
   status: z.enum(['open', 'upheld', 'dismissed', 'all']).default('open'),
+  source: z.enum(['ai', 'report', 'admin']).optional(),
+  severity: z.enum(['low', 'medium', 'high']).optional(),
+  category: z.string().trim().min(1).max(64).optional(),
   page: pageField,
 });
 const conversationsQuery = z.object({
@@ -227,6 +230,7 @@ const conversationsQuery = z.object({
 });
 const messagesQuery = z.object({
   before: z.coerce.number().int().positive().optional(),
+  after: z.coerce.number().int().positive().optional(),
   around: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -840,10 +844,11 @@ router.get('/conversations', (req, res) => {
 // GET /conversations/:id/messages?before=&after=&around=&limit=
 // Admins read any conversation, including hidden bodies. Each admin/conversation view is audited at most once an hour.
 // around=<msgId>: a window centred on that message (limit/2 newer, the rest older including the anchor).
+// after=<msgId>: the next newer page (ascending), with hasNewer. before=<msgId>: the next older page.
 router.get('/conversations/:id/messages', (req, res) => {
   const convId = parseId(req.params.id);
   if (!db.prepare('SELECT id FROM conversations WHERE id = ?').get(convId)) throw new HttpError(404, 'Conversation not found');
-  const { before, around, limit } = parseQuery(messagesQuery, req.query);
+  const { before, after, around, limit } = parseQuery(messagesQuery, req.query);
 
   const key = `${req.user.id}:${convId}`;
   const ts = now();
@@ -872,6 +877,12 @@ router.get('/conversations/:id/messages', (req, res) => {
     hasMore = older.length > olderLimit;
     hasNewer = newer.length > newerLimit;
     rows = [...older.slice(0, olderLimit).reverse(), ...newer.slice(0, newerLimit)];
+  } else if (after) {
+    const newer = db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id > ? ORDER BY id ASC LIMIT ?')
+      .all(convId, after, limit + 1);
+    hasNewer = newer.length > limit;
+    rows = newer.slice(0, limit);
+    hasMore = !!db.prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND id <= ? LIMIT 1').get(convId, after);
   } else {
     const fetched = before
       ? db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(convId, before, limit + 1)
@@ -921,9 +932,18 @@ router.post('/messages/:id/hide', validate(hideSchema), (req, res) => {
 
 // GET /flags?status=&page=
 router.get('/flags', (req, res) => {
-  const { status, page } = parseQuery(flagsQuery, req.query);
-  const whereSql = status === 'all' ? '' : 'WHERE f.status = ?';
-  const params = status === 'all' ? [] : [status];
+  const { status, source, severity, category, page } = parseQuery(flagsQuery, req.query);
+  const where = [];
+  const params = [];
+  if (status !== 'all') { where.push('f.status = ?'); params.push(status); }
+  if (source) { where.push('f.source = ?'); params.push(source); }
+  if (severity) { where.push('f.severity = ?'); params.push(severity); }
+  // categories is a JSON array of strings; match an element exactly.
+  if (category) {
+    where.push('EXISTS (SELECT 1 FROM json_each(f.categories) j WHERE j.value = ?)');
+    params.push(category);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const total = count(`SELECT COUNT(*) AS n FROM moderation_flags f ${whereSql}`, ...params);
   const flags = db.prepare(`${flagSelect} ${whereSql} ORDER BY f.id DESC LIMIT ? OFFSET ?`)
     .all(...params, PAGE_SIZE, offsetOf(page)).map((r) => serializeFlag(r.id));
@@ -1046,7 +1066,7 @@ router.post('/broadcast', validate(broadcastSchema), (req, res) => {
 // ---------- audit ----------
 
 // GET /audit?action=&adminId=&from=&to=&page=&format=csv
-// from is inclusive, to is exclusive (epoch ms or any Date.parse-able string). format=csv exports all matches.
+// from and to are both inclusive on created_at (epoch ms, or any Date.parse-able string). format=csv exports all matches.
 router.get('/audit', (req, res) => {
   const q = parseQuery(auditQuery, req.query);
   const from = parseTime(q.from, 'from');
@@ -1056,7 +1076,7 @@ router.get('/audit', (req, res) => {
   if (q.action) { where.push('a.action = ?'); params.push(q.action); }
   if (q.adminId) { where.push('a.admin_id = ?'); params.push(q.adminId); }
   if (from !== undefined) { where.push('a.created_at >= ?'); params.push(from); }
-  if (to !== undefined) { where.push('a.created_at < ?'); params.push(to); }
+  if (to !== undefined) { where.push('a.created_at <= ?'); params.push(to); }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const label = makeLabeler();
 

@@ -459,6 +459,38 @@ describe('activity and moderation stats', () => {
   });
 });
 
+describe('flag list filters', () => {
+  it('filters by source, severity and category server-side so total is correct', async () => {
+    const uid = bob.user.id;
+    const marker = uniq('flt');
+    const f1 = insertFlag({ userId: uid, severity: 'high', source: 'report', status: 'open', reporterId: carol.user.id, body: marker });
+    db.prepare("UPDATE moderation_flags SET categories = ? WHERE id = ?").run(JSON.stringify(['spam', 'hate']), f1);
+    const f2 = insertFlag({ userId: uid, severity: 'low', source: 'ai', status: 'open', body: marker });
+    db.prepare("UPDATE moderation_flags SET categories = ? WHERE id = ?").run(JSON.stringify(['spamming']), f2);
+
+    const bySource = await admin.agent.get('/api/admin/flags').query({ status: 'open', source: 'report' });
+    expect(bySource.body.flags.every((f) => f.source === 'report')).toBe(true);
+    expect(bySource.body.total).toBe(db.prepare("SELECT COUNT(*) AS n FROM moderation_flags WHERE status = 'open' AND source = 'report'").get().n);
+
+    const bySev = await admin.agent.get('/api/admin/flags').query({ status: 'all', severity: 'high' });
+    expect(bySev.body.flags.every((f) => f.severity === 'high')).toBe(true);
+    expect(bySev.body.total).toBe(db.prepare("SELECT COUNT(*) AS n FROM moderation_flags WHERE severity = 'high'").get().n);
+
+    // Exact element match: 'spam' matches f1 but not 'spamming'.
+    const byCat = await admin.agent.get('/api/admin/flags').query({ status: 'all', category: 'spam' });
+    expect(byCat.body.flags.map((f) => f.id)).toContain(f1);
+    expect(byCat.body.flags.map((f) => f.id)).not.toContain(f2);
+    expect(byCat.body.total).toBe(db.prepare(`SELECT COUNT(*) AS n FROM moderation_flags f
+      WHERE EXISTS (SELECT 1 FROM json_each(f.categories) j WHERE j.value = 'spam')`).get().n);
+
+    const combined = await admin.agent.get('/api/admin/flags').query({ status: 'all', source: 'ai', severity: 'low' });
+    expect(combined.body.flags.map((f) => f.id)).toContain(f2);
+    expect(combined.body.flags.every((f) => f.source === 'ai' && f.severity === 'low')).toBe(true);
+    expect((await admin.agent.get('/api/admin/flags').query({ source: 'bogus' })).status).toBe(400);
+    expect((await admin.agent.get('/api/admin/flags').query({ severity: 'extreme' })).status).toBe(400);
+  });
+});
+
 describe('flag reopen and bulk review', () => {
   let conv;
   let msgs;
@@ -618,7 +650,9 @@ describe('audit log filters, labels and CSV', () => {
     expect(recent.some((e) => e.action === 'user.note')).toBe(true);
     expect(recent.every((e) => e.createdAt >= from)).toBe(true);
     const older = await auditEntries({ to: String(from) });
-    expect(older.every((e) => e.createdAt < from)).toBe(true);
+    expect(older.every((e) => e.createdAt <= from)).toBe(true);
+    const window = await auditEntries({ from: String(from), to: String(Date.now() + 60e3) });
+    expect(window.some((e) => e.action === 'user.note')).toBe(true);
   });
 
   it('entries carry the admin and a resolved target label', async () => {
@@ -712,6 +746,16 @@ describe('admin transcript: around and before', () => {
     const newest = await admin.agent.get(`/api/admin/conversations/${conv.id}/messages`).query({ around: ids[59], limit: 20 });
     expect(newest.body.messages.at(-1).id).toBe(ids[59]);
     expect(newest.body).toMatchObject({ hasMore: true, hasNewer: false });
+  });
+
+  it('after=<id> pages forwards in ascending order with hasNewer', async () => {
+    const page = await admin.agent.get(`/api/admin/conversations/${conv.id}/messages`).query({ after: ids[30], limit: 5 });
+    expect(page.status).toBe(200);
+    expect(page.body.messages.map((m) => m.id)).toEqual(ids.slice(31, 36));
+    expect(page.body).toMatchObject({ hasNewer: true, hasMore: true });
+    const last = await admin.agent.get(`/api/admin/conversations/${conv.id}/messages`).query({ after: ids[57], limit: 5 });
+    expect(last.body.messages.map((m) => m.id)).toEqual(ids.slice(58));
+    expect(last.body.hasNewer).toBe(false);
   });
 
   it('around a message from another conversation is 404; before still pages backwards', async () => {

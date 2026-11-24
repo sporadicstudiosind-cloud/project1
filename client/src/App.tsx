@@ -15,6 +15,7 @@ import { NewGroupDialog } from './components/NewGroupDialog'
 import { SearchModal } from './components/SearchModal'
 import { Sidebar } from './components/Sidebar'
 import { SettingsLauncher, openSettings } from './components/settings/SettingsLauncher'
+import { ProfileLayer } from './components/panel/ProfileCard'
 // ---- v3:SHELL ----
 import { MaintenanceScreen } from './components/shell/MaintenanceScreen'
 import { QuickSwitcher } from './components/shell/QuickSwitcher'
@@ -218,6 +219,8 @@ function SignedIn({
       {dialog?.kind === 'group' && (
         <GroupSettings conversationId={dialog.conversationId} me={me} onClose={onClose} />
       )}
+      {/* With a chat open, ChatMenu mounts its own ProfileLayer; mount ours only on the welcome panel. */}
+      {!active && <ProfileLayer />}
       {switcherOpen && <QuickSwitcher me={me} onClose={() => setSwitcherOpen(false)} />}
       {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
     </>

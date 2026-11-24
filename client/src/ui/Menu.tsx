@@ -26,6 +26,8 @@ export interface MenuItem {
   shortcut?: string
   /** Renders a divider instead of an item. */
   separator?: boolean
+  /** Rendered as data-testid on the item. */
+  testid?: string
 }
 
 /** An element to open below, or a viewport point (for context menus). */
@@ -198,6 +200,7 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
             role="menuitem"
             className={`ui-menu-item${item.danger ? ' is-danger' : ''}`}
             data-label={item.label ?? ''}
+            data-testid={item.testid}
             disabled={item.disabled}
             onClick={() => {
               item.onSelect?.()
