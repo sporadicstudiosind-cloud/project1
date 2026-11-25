@@ -33,7 +33,7 @@ export function toPublicUser(u: any, online: Set<number> = new Set()) {
 export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: string[] = effectivePermissions(u.role)) => ({
   ...toPublicUser(u, online)!, status: u.status, createdAt: u.created_at,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
-  strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0,
+  strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0,
   permissions,
 });
 

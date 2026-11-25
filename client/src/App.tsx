@@ -11,6 +11,7 @@ import { AnnouncementBanner } from './components/moderation/AnnouncementBanner'
 import { ChatView } from './components/ChatView'
 import { GroupSettings } from './components/GroupSettings'
 import { NewDmDialog } from './components/NewDmDialog'
+import { DiscoverDialog } from './components/DiscoverDialog'
 import { NewGroupDialog } from './components/NewGroupDialog'
 import { SearchModal } from './components/SearchModal'
 import { Sidebar } from './components/Sidebar'
@@ -213,6 +214,7 @@ function SignedIn({
       </div>
 
       {dialog?.kind === 'newDm' && <NewDmDialog onClose={onClose} />}
+      {dialog?.kind === 'discover' && <DiscoverDialog onClose={onClose} />}
       {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={onClose} />}
       {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={onClose} />}
       {dialog?.kind === 'search' && <SearchModal me={me} onClose={onClose} />}

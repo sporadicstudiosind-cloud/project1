@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../db.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
+import { isStaff } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
 
@@ -26,6 +27,7 @@ const patchMeSchema = z.object({
     .optional(),
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),
   readReceipts: z.boolean().optional(),
+  discoverable: z.boolean().optional(),
   customStatus: z.object({
     text: z.string().trim().max(80).default(''),
     emoji: z.string().trim().max(16).default(''),
@@ -40,6 +42,7 @@ const PATCH_COLUMNS = {
   avatarUrl: 'avatar_url',
   status: 'status',
   readReceipts: 'read_receipts',
+  discoverable: 'discoverable',
 };
 
 // GET /api/users/search?q=  (registered before /:id so "search" is not treated as an id)
@@ -51,12 +54,26 @@ router.get('/search', validate(searchQuery, 'query'), (req, res) => {
   const prefix = `${esc}%`;
   const rows = db.prepare(`
     SELECT * FROM users
-    WHERE id != ? AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
+    WHERE id != ? AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ?)) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY
       CASE WHEN username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
       username COLLATE NOCASE
-    LIMIT 20`).all(req.user.id, contains, contains, prefix, prefix);
+    LIMIT 20`).all(req.user.id, isStaff(req.user.role) ? 1 : 0, req.user.id, contains, contains, prefix, prefix);
   res.json({ users: rows.map((r) => toPublicUser(r)) });
+});
+
+// GET /api/users/discover?q=&offset=  -> public (discoverable), non-banned members, online first
+const discoverQuery = z.object({ q: z.string().trim().max(64).default(''), offset: z.coerce.number().int().min(0).max(100000).default(0) });
+router.get('/discover', validate(discoverQuery, 'query'), (req, res) => {
+  const { q, offset } = req.query;
+  const like = `%${escapeLike(q)}%`;
+  const rows = db.prepare(`SELECT * FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL
+    AND (? = '' OR username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
+    ORDER BY CASE WHEN status = 'invisible' THEN NULL ELSE last_seen END DESC, id DESC LIMIT 31 OFFSET ?`)
+    .all(req.user.id, q, like, like, offset);
+  const users = rows.slice(0, 30).map((r) => ({ ...toPublicUser(r), createdAt: r.created_at }))
+    .sort((a, b) => Number(b.online) - Number(a.online));
+  res.json({ users, hasMore: rows.length > 30 });
 });
 
 // GET /api/users/:id  -> profile + conversations shared with the caller (max 100, newest first)
@@ -68,6 +85,8 @@ router.get('/:id', (req, res) => {
     JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
     JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
     ORDER BY c.updated_at DESC LIMIT 100`).all(req.user.id, row.id);
+  // Hidden profiles are visible only to people who share a conversation with them, to staff and to themselves.
+  if (row.discoverable === 0 && row.id !== req.user.id && !mutual.length && !isStaff(req.user.role)) throw new HttpError(404, 'User not found');
   res.json({
     user: { ...toPublicUser(row), createdAt: row.created_at },
     mutualConversations: mutual.map((c) => ({ id: c.id, type: c.type, name: c.name })),

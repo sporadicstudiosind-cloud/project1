@@ -83,6 +83,7 @@ addCol('users', userCols, 'role', "role TEXT NOT NULL DEFAULT 'user'");         
 addCol('users', userCols, 'banned_at', 'banned_at INTEGER');                     // permanent ban
 addCol('users', userCols, 'ban_reason', 'ban_reason TEXT');
 addCol('users', userCols, 'suspended_until', 'suspended_until INTEGER');         // temporary: cannot send messages
+addCol('users', userCols, 'discoverable', 'discoverable INTEGER NOT NULL DEFAULT 1'); // public profile: shown in Discover + search
 addCol('users', userCols, 'strikes', 'strikes INTEGER NOT NULL DEFAULT 0');      // cached count of non-dismissed flags
 const msgCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
 addCol('messages', msgCols, 'moderation_status', 'moderation_status TEXT');       // null|'pending'|'clean'|'flagged'|'error'|'skipped'

@@ -142,6 +142,9 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           <IconButton label="Search messages" testid="search-button" onClick={() => onDialog({ kind: 'search' })}>
             <Icon name="search" />
           </IconButton>
+          <IconButton label="Discover people" testid="discover-button" onClick={() => onDialog({ kind: 'discover' })}>
+            <Icon name="sparkles" />
+          </IconButton>
           <IconButton label="New direct message" testid="new-dm-button" onClick={() => onDialog({ kind: 'newDm' })}>
             <Icon name="chat" />
           </IconButton>

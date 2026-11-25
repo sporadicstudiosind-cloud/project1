@@ -81,6 +81,7 @@ export interface ProfilePatch {
   avatarUrl?: string | null
   status?: UserStatus
   readReceipts?: boolean
+  discoverable?: boolean
 }
 
 export const api = {
@@ -108,6 +109,9 @@ export const api = {
   listConversations: () => req<{ conversations: Conversation[] }>('GET', '/conversations'),
   getConversation: (id: number) =>
     req<{ conversation: Conversation }>('GET', `/conversations/${id}`),
+  discoverUsers: (q: string, offset = 0) =>
+    req<{ users: (PublicUser & { createdAt?: number })[]; hasMore: boolean }>(
+      'GET', `/users/discover?q=${encodeURIComponent(q)}&offset=${offset}`),
   createDm: (userId: number) =>
     req<{ conversation: Conversation }>('POST', '/conversations', { type: 'dm', userId }),
   createGroup: (name: string, memberIds: number[]) =>

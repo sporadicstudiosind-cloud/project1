@@ -1,11 +1,16 @@
 import type { Me } from '../../types'
 import { BlockedUsers } from '../BlockedUsers'
 import { ReadReceiptsSetting } from '../ReadReceiptsSetting'
+import { DiscoverableSetting } from '../DiscoverableSetting'
 
 export function PrivacySection({ me }: { me: Me }) {
   return (
     <div className="settings-section-body">
       <h3 className="settings-h">Privacy</h3>
+
+      <div className="settings-block">
+        <DiscoverableSetting me={me} />
+      </div>
 
       <div className="settings-block">
         <ReadReceiptsSetting me={me} />

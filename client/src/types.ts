@@ -19,6 +19,8 @@ export interface PublicUser {
 export interface Me extends PublicUser {
   createdAt: number
   readReceipts: boolean
+  /** Public profile: listed in Discover and people search (default true). */
+  discoverable?: boolean
   suspendedUntil: number | null
   strikes: number
 }
@@ -89,6 +91,7 @@ export type Dialog =
   | { kind: 'search' }
   | { kind: 'group'; conversationId: number }
   | { kind: 'admin' }
+  | { kind: 'discover' }
 
 // ---- admin & moderation ----
 // ---- v4:CLIENT-ADMIN ----

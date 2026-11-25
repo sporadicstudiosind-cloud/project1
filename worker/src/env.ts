@@ -28,7 +28,7 @@ export interface UserRow {
   id: number; username: string; display_name: string; password_hash: string; bio: string;
   avatar_color: string; avatar_url: string | null; status: string; last_seen: number | null; created_at: number;
   token_version: number; role: string; banned_at: number | null; ban_reason: string | null;
-  suspended_until: number | null; strikes: number; read_receipts: number;
+  suspended_until: number | null; strikes: number; read_receipts: number; discoverable?: number;
 }
 
 // perms: the signed-in staff user's effective permissions (set by requireStaff on /api/admin routes).

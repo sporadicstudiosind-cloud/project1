@@ -1,0 +1,14 @@
+
+/* ---- Discover people ---- */
+.discover-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); max-height: min(60vh, 520px); overflow-y: auto; }
+.discover-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 14px 12px; border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; background: var(--surface-2, transparent); }
+.discover-avatar { position: relative; }
+.discover-online { position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; border-radius: 50%; background: #16a34a; border: 2px solid var(--surface, #fff); }
+.discover-info { min-width: 0; width: 100%; }
+.discover-name { font-weight: 600; display: flex; gap: 6px; align-items: center; justify-content: center; overflow-wrap: anywhere; }
+.discover-bio { margin: 4px 0 0; font-size: 13px; color: var(--text-2, inherit); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.discover-empty { text-align: center; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .discover-card { animation: discover-in .22s ease both; }
+}
+@keyframes discover-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
