@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { EMOJI_CATEGORY_IDS, EMOJI_CATEGORY_LABELS, EMOJI_DATA, type EmojiCategoryId } from './emojiData'
+import { EmojiGlyph, useCustomEmoji } from '../../customEmoji'
 import './composer.css'
+import '../../emoji.css'
 
 /** A picker cell. `name` is the shortcode without colons (e.g. "thumbs_up"). */
 export interface EmojiEntry {
@@ -88,7 +90,8 @@ function pushRecentEmoji(char: string): void {
   }
 }
 
-type Tab = 'recent' | EmojiCategoryId
+// ---- emoji ---- 'custom' is the server's uploaded emoji; it is the first tab whenever any exist.
+type Tab = 'custom' | 'recent' | EmojiCategoryId
 
 const TAB_ICONS: Record<EmojiCategoryId, string> = {
   smileys: '😀',
@@ -116,7 +119,8 @@ export interface EmojiPickerProps {
 export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
   const [query, setQuery] = useState('')
   const [recents, setRecents] = useState<string[]>(readRecentEmoji)
-  const [tab, setTab] = useState<Tab>(() => (recents.length > 0 ? 'recent' : 'smileys'))
+  const customs = useCustomEmoji()
+  const [tab, setTab] = useState<Tab>(() => (customs.length > 0 ? 'custom' : recents.length > 0 ? 'recent' : 'smileys'))
   const [focusIdx, setFocusIdx] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -125,13 +129,18 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
   const [placement, setPlacement] = useState<CSSProperties | null>(null)
 
   const list = useMemo<EmojiEntry[]>(() => {
-    if (query.trim()) return searchEmoji(query)
+    const customEntries: EmojiEntry[] = customs.map((c) => ({ char: `:${c.shortcode}:`, name: c.shortcode, keywords: '', category: 'smileys' as const }))
+    if (query.trim()) {
+      const q = query.trim().toLowerCase()
+      return [...customEntries.filter((c) => c.name.includes(q)), ...searchEmoji(query)]
+    }
+    if (tab === 'custom') return customEntries
     if (tab === 'recent') {
       const { byChar } = load()
       return recents.map((char) => byChar.get(char) ?? { char, name: '', keywords: '', category: 'smileys' as const })
     }
     return load().byCategory[tab]
-  }, [query, tab, recents])
+  }, [query, tab, recents, customs])
 
   const idx = Math.min(focusIdx, Math.max(list.length - 1, 0))
 
@@ -215,8 +224,12 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
     }
   }
 
-  const tabs: Tab[] = [...(recents.length > 0 ? (['recent'] as Tab[]) : []), ...EMOJI_CATEGORY_IDS]
-  const label = (t: Tab) => (t === 'recent' ? 'Recent' : EMOJI_CATEGORY_LABELS[t])
+  const tabs: Tab[] = [
+    ...(customs.length > 0 ? (['custom'] as Tab[]) : []),
+    ...(recents.length > 0 ? (['recent'] as Tab[]) : []),
+    ...EMOJI_CATEGORY_IDS,
+  ]
+  const label = (t: Tab) => (t === 'recent' ? 'Recent' : t === 'custom' ? 'Custom' : EMOJI_CATEGORY_LABELS[t])
 
   return (
     <div
@@ -263,7 +276,7 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
                 setFocusIdx(0)
               }}
             >
-              {t === 'recent' ? '🕘' : TAB_ICONS[t]}
+              {t === 'recent' ? '🕘' : t === 'custom' ? '★' : TAB_ICONS[t]}
             </button>
           ))}
         </div>
@@ -288,7 +301,7 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
             onFocus={() => setFocusIdx(i)}
             onClick={() => pick(e.char)}
           >
-            {e.char}
+            <EmojiGlyph emoji={e.char} />
           </button>
         ))}
       </div>

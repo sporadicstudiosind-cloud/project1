@@ -328,3 +328,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-solid);
 .folder-indicator { display: none !important; }
 .settings-modal .modal-title, .modal-title { font-size: 20px; font-weight: 750; }
 .result-item:hover, .result-item:focus-visible { background: var(--surface-hover); border-radius: 14px; }
+
+/* GIF picker follows the theme (it was stark white in dark mode). */
+.gif-picker { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; color: var(--text-1); }
+.gif-search { background: var(--field-bg); color: var(--text-1); border-radius: 999px; }
+.gif-tile { background: var(--surface-inset); border-radius: 12px; }
+.gif-footer, .gif-status { color: var(--text-3); }

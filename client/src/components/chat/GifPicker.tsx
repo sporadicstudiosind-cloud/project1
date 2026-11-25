@@ -126,6 +126,17 @@ export function GifPicker({ onPick, onClose }: Props) {
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                // Preview failed (blocked network, missing size): try the full GIF once, then hide the tile.
+                const img = e.currentTarget
+                if (img.dataset.fallback !== '1' && gif.full.url !== gif.preview.url) {
+                  img.dataset.fallback = '1'
+                  img.src = gif.full.url
+                } else {
+                  const tile = img.closest('.gif-tile') as HTMLElement | null
+                  if (tile) tile.style.display = 'none'
+                }
+              }}
             />
           </button>
         ))}

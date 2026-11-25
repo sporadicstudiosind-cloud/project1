@@ -12,6 +12,7 @@ import { getDraft, saveDraft } from '../drafts'
 import { useMentionAutocomplete } from './MentionPopup'
 import { EmojiPicker, useEmojiShortcodes } from './chat/EmojiPicker'
 import { PollButton } from './PollDialog'
+import { ScheduleButton, ScheduledChip } from './chat/Schedule'
 import { VoiceRecorder } from './VoiceRecorder'
 import { GifPicker } from './chat/GifPicker'
 import { gifAttachment, useGifsEnabled, type Gif } from '../gifApi'
@@ -476,6 +477,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       {emojiOpen && (
         <EmojiPicker anchor={rowRef.current} onPick={(emoji) => insertAtCaret(emoji)} onClose={() => setEmojiOpen(false)} />
       )}
+      <ScheduledChip conversationId={conversationId} />
       <div className="composer" ref={rowRef}>
         <input
           ref={fileRef}
@@ -511,6 +513,16 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           </IconButton>
         )}
         <PollButton conversationId={conversationId} />
+        <ScheduleButton
+          conversationId={conversationId}
+          body={text}
+          disabled={suspendedUntil !== null || editing !== null || staged.length > 0}
+          onScheduled={() => {
+            setText('')
+            setNotice(null)
+            stopTyping()
+          }}
+        />
         <VoiceRecorder conversationId={conversationId} disabled={suspendedUntil !== null} />
         <textarea
           ref={taRef}

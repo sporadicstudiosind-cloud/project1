@@ -18,6 +18,7 @@ import { Bump } from '../motion/Bump'
 import { useBump } from '../motion/useBump'
 import { PollCard } from './PollCard'
 import { EmojiPicker } from './chat/EmojiPicker'
+import { EmojiGlyph } from '../customEmoji'
 import { Lightbox } from './chat/Lightbox'
 import {
   confirmDelete,
@@ -365,7 +366,7 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
                     onClick={() => toggleReaction(r.emoji)}
                   >
                     <Bump value={reacted} aria-hidden="true">
-                      {r.emoji}
+                      <EmojiGlyph emoji={r.emoji} />
                     </Bump>
                     <Bump value={r.count} className="reaction-count" aria-hidden="true">
                       {r.count}

@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { CustomEmojiImg } from './customEmoji'
 
 // Inline tokens. Order matters: code spans win over emphasis, URLs are matched after emphasis
 // (so "*see https://x*" becomes italics around a link), and the @mention alternative is last so
 // URLs containing "@name" are still matched as links.
 const TOKEN =
-  /`([^`\n]+)`|~~(?!\s)([^~\n]+?)~~|\*\*(?!\s)([^*\n]+?)\*\*|\*(?!\s)([^*\n]+?)\*|(https?:\/\/[^\s<>"'`]+)|(?<![A-Za-z0-9_@])@([A-Za-z0-9_]{3,24})(?![A-Za-z0-9_])/g
+  /`([^`\n]+)`|~~(?!\s)([^~\n]+?)~~|\*\*(?!\s)([^*\n]+?)\*\*|\*(?!\s)([^*\n]+?)\*|(https?:\/\/[^\s<>"'`]+)|(?<![A-Za-z0-9_@])@([A-Za-z0-9_]{3,24})(?![A-Za-z0-9_])|(?<![A-Za-z0-9_]):([a-z0-9_]{2,32}):(?![A-Za-z0-9_])/g
 
 const FENCE_OPEN = /^\s*```([^`\s]*)\s*$/
 const FENCE_CLOSE = /^\s*```\s*$/
@@ -30,9 +31,12 @@ function renderInline(text: string, keyPrefix: string, myUsername?: string): Rea
     const start = match.index ?? 0
     if (start > last) out.push(text.slice(last, start))
     const key = `${keyPrefix}-${i++}`
-    const [full, code, strike, bold, italic, url, mention] = match
+    const [full, code, strike, bold, italic, url, mention, shortcode] = match
     let end = start + full.length
-    if (code !== undefined) {
+    if (shortcode !== undefined) {
+      // ---- emoji ---- known custom shortcodes become images (CustomEmojiImg); unknown ones stay as typed text.
+      out.push(<CustomEmojiImg key={key} shortcode={shortcode} />)
+    } else if (code !== undefined) {
       out.push(<code key={key}>{code}</code>)
     } else if (strike !== undefined) {
       out.push(<del key={key}>{renderInline(strike, key, myUsername)}</del>)
