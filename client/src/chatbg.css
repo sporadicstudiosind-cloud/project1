@@ -1,7 +1,7 @@
 /* Chat backgrounds: drawn from theme tokens, so every theme and dark mode get matching versions. */
-:root { --pat: color-mix(in srgb, var(--accent-solid) 9%, transparent); --pat2: color-mix(in srgb, var(--lemon) 22%, transparent); }
+:root, [data-palette], .messages-stage, .chatbg-swatch { --pat: color-mix(in srgb, var(--accent-solid) 9%, transparent); --pat2: color-mix(in srgb, var(--lemon) 22%, transparent); }
 :root:where([data-chat-bg]) .messages-stage,
-.chatbg-swatch { background-color: light-dark(#fcfaff, #1a1426); }
+.chatbg-swatch { background-color: var(--chat-bg); }
 [data-chat-bg='dots'] .messages-stage, .chatbg-swatch[data-bg='dots'] {
   background-image: radial-gradient(var(--pat) 1.6px, transparent 1.8px); background-size: 18px 18px;
 }

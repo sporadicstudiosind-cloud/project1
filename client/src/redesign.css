@@ -50,7 +50,7 @@ body { font-family: var(--font); font-feature-settings: 'ss01'; -webkit-font-smo
   background: var(--bg);
   border-right: 1px solid var(--border);
 }
-.chat { background: light-dark(#fcfaff, #1a1426); }
+.chat { background: var(--chat-bg); }
 .chat-header {
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   backdrop-filter: blur(10px);

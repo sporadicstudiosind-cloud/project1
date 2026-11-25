@@ -184,7 +184,8 @@ r.patch('/:id', async (c) => {
     if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');
     if (theme !== null) {
       if (!THEME_IDS.includes(theme)) throw new HttpError(400, 'Unknown theme');
-      if (!(await chatThemeAvailability(c, conv, convId)).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
+      // Owner/admin override: staff may set any theme, unlocked or not.
+      if (!siteAdmin && !(await chatThemeAvailability(c, conv, convId)).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
     }
     const actorName = c.get('user').display_name ?? 'Someone';
     themeText = theme === null ? `${actorName} reset the chat theme` : `${actorName} changed the chat theme to ${THEMES.find((t) => t.id === theme)!.name}`;
@@ -233,7 +234,7 @@ r.get('/:id/themes', async (c) => {
   const convId = parseId(c.req.param('id'));
   const { conv } = await requireMember(c, convId);
   const ok = await chatThemeAvailability(c, conv, convId);
-  return c.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null });
+  return c.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(c.get('user').role) });
 });
 
 // --- add members (group, owner/admin) ---

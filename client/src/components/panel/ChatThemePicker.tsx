@@ -10,12 +10,13 @@ interface Option { id: string; name: string; availableForAll: boolean }
 export function ChatThemePicker({ conv }: { conv: Conversation }) {
   const [options, setOptions] = useState<Option[]>([])
   const [busy, setBusy] = useState(false)
+  const [canOverride, setCanOverride] = useState(false)
   const current = conv.theme ?? null
 
   useEffect(() => {
     let live = true
     req<{ themes: Option[]; current: string | null }>('GET', `/conversations/${conv.id}/themes`)
-      .then((r) => { if (live) setOptions(r.themes) })
+      .then((r) => { if (live) { setOptions(r.themes); setCanOverride(!!(r as { canOverride?: boolean }).canOverride) } })
       .catch(() => { if (live) setOptions([]) })
     return () => { live = false }
   }, [conv.id, current])
@@ -58,8 +59,8 @@ export function ChatThemePicker({ conv }: { conv: Conversation }) {
               data-testid={`chat-theme-${o.id}`}
               aria-pressed={active}
               aria-label={o.name}
-              title={o.availableForAll ? o.name : 'Not everyone has this yet'}
-              disabled={busy || !o.availableForAll}
+              title={o.availableForAll ? o.name : canOverride ? `${o.name} (staff override: not everyone has it)` : 'Not everyone has this yet'}
+              disabled={busy || (!o.availableForAll && !canOverride)}
               onClick={() => void pick(o.id)}
             >
               <span className="ctp-sw" style={{ background: `linear-gradient(135deg, ${sw[0]} 0 45%, ${sw[2]} 45% 75%, ${sw[3]} 75%)` }} />

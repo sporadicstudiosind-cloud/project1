@@ -49,3 +49,21 @@
 .atg-chip.is-on { border-color: var(--accent-solid); background: var(--accent-tint); }
 .atg-chip:disabled { cursor: not-allowed; opacity: .6; }
 .atg-sw { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); }
+
+
+/* Derived colours are computed where a palette applies, so a themed chat is themed all the way through
+   (aliases, bubble colours, pattern tints, the message-area background) instead of mixing in the page's palette. */
+:root, [data-palette] {
+  --chat-bg: color-mix(in srgb, var(--bg) 55%, var(--surface));
+  --accent: var(--accent-text);
+  --surface-active: var(--accent-tint);
+  --bubble-mine: var(--accent-solid);
+  --bubble-mine-text: var(--on-solid);
+  --accent-contrast: var(--on-solid);
+  --danger: var(--danger-text);
+  --text: var(--text-1);
+  --text-muted: var(--text-2);
+  --text-faint: var(--text-3);
+}
+.chat[data-palette], .chat[data-palette] .messages-stage { background-color: var(--chat-bg); color: var(--text-1); }
+.chat[data-palette] .chat-header { background: color-mix(in srgb, var(--surface) 82%, transparent); }

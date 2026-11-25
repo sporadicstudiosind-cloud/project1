@@ -86,13 +86,14 @@ describe('per-chat themes', () => {
     } finally { setSetting('themes_unlock_all', false); }
   });
 
-  it('the suggestion box only allows free themes (staff only to edit)', async () => {
+  it('the suggestion box: only staff can theme it, and staff can override locks', async () => {
     const box = db.prepare('SELECT id FROM conversations WHERE is_global = 1').get();
     expect(box).toBeTruthy();
     const plain = await makeUser(app, { prefix: 'cm' });
     expect((await setTheme(plain, box.id, 'ocean')).status).toBe(403);
     give(owner.user.id, 'neon');
-    expect((await setTheme(owner, box.id, 'neon')).status).toBe(403);
+    // Owner/admin override: staff may set any theme, even ones not everyone has unlocked.
+    expect((await setTheme(owner, box.id, 'neon')).status).toBe(200);
     expect((await setTheme(owner, box.id, 'forest')).status).toBe(200);
     const opts = await options(owner, box.id);
     expect(opts.themes.filter((t) => t.availableForAll).map((t) => t.id)).toEqual(['bubblegum', 'ocean', 'forest']);

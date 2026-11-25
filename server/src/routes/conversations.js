@@ -180,7 +180,7 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
 
   if (theme !== undefined && !member) throw new HttpError(403, 'Not a member of this conversation');
   if (theme !== undefined && conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
-  const themeNotice = theme !== undefined ? chatThemeNotice(conv, convId, me, theme) : null;
+  const themeNotice = theme !== undefined ? chatThemeNotice(conv, convId, me, theme, isSiteAdmin(req.user)) : null;
   let themeMsgId = null;
   tx(() => {
     if (theme !== undefined) {
@@ -328,14 +328,15 @@ router.get('/:id/themes', (req, res) => {
   const convId = parseId(req.params.id);
   const { conv } = requireMember(convId, req.user.id);
   const ok = chatThemeAvailability(conv, convId);
-  res.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null });
+  res.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(req.user) });
 });
 
 /** Validates a new chat theme and returns the system message text announcing it. */
-function chatThemeNotice(conv, convId, me, theme) {
+function chatThemeNotice(conv, convId, me, theme, override = false) {
   if (theme !== null) {
     if (!THEME_IDS.includes(theme)) throw new HttpError(400, 'Unknown theme');
-    if (!chatThemeAvailability(conv, convId).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
+    // Owner/admin override: staff may set any theme, unlocked or not.
+    if (!override && !chatThemeAvailability(conv, convId).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
   }
   const name = db.prepare('SELECT display_name FROM users WHERE id = ?').get(me)?.display_name ?? 'Someone';
   return theme === null ? `${name} reset the chat theme` : `${name} changed the chat theme to ${THEMES.find((t) => t.id === theme).name}`;
