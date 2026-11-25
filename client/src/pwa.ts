@@ -43,8 +43,11 @@ function attachInstallListeners(): void {
 function showUpdateToast(): void {
   if (updateToastShown) return
   updateToastShown = true
-  toast.action('A new version is available', {
+  toast.action('Reload to get the latest SillyChat.', {
+    title: 'Update available',
     label: 'Reload',
+    duration: 0,
+    notify: 'update',
     onClick: () => window.location.reload(),
   })
 }

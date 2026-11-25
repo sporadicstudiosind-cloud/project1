@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { adminApi } from '../../adminApi'
 import { readDismissedAnnouncement, setAnnouncement, useAnnouncement, writeDismissedAnnouncement } from '../../modstate'
+import { recordNotif } from '../../notifcenter'
+import { toast } from '../../ui'
 
-/** Site-wide announcement shown above the app. Loaded from /api/meta, updated live by the `announcement` socket event. */
+/**
+ * Site-wide announcement, shown as a toast at the top (it stays until dismissed) and kept in the Notification Center.
+ * Loaded from /api/meta and updated live by the `announcement` socket event.
+ */
 export function AnnouncementBanner() {
   const text = useAnnouncement()
-  const [dismissed, setDismissed] = useState(readDismissedAnnouncement)
+  const shown = useRef<{ text: string; id: number } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -15,30 +20,29 @@ export function AnnouncementBanner() {
         if (!cancelled && typeof meta.announcement === 'string') setAnnouncement(meta.announcement)
       })
       .catch(() => {
-        // No banner if meta is unreachable; the socket event still delivers updates.
+        // Nothing to show if meta is unreachable; the socket event still delivers updates.
       })
     return () => {
       cancelled = true
     }
   }, [])
 
-  if (!text || text === dismissed) return null
+  useEffect(() => {
+    if (shown.current && shown.current.text !== text) {
+      toast.dismiss(shown.current.id)
+      shown.current = null
+    }
+    if (!text || text === readDismissedAnnouncement() || shown.current) return
+    const id = toast.action(text, {
+      title: 'Announcement',
+      label: 'Got it',
+      duration: 0,
+      testid: 'announcement-banner',
+      onClick: () => writeDismissedAnnouncement(text),
+    })
+    shown.current = { text, id }
+    recordNotif({ kind: 'announcement', title: 'Announcement', body: text, group: `announce-${text.slice(0, 40)}` })
+  }, [text])
 
-  return (
-    <div className="announcement-banner" role="status" data-testid="announcement-banner">
-      <span className="announcement-label">Announcement</span>
-      <span className="announcement-text">{text}</span>
-      <button
-        type="button"
-        className="icon-btn announcement-dismiss"
-        aria-label="Dismiss announcement"
-        onClick={() => {
-          writeDismissedAnnouncement(text)
-          setDismissed(text)
-        }}
-      >
-        ×
-      </button>
-    </div>
-  )
+  return null
 }
