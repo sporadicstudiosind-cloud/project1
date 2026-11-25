@@ -17,28 +17,28 @@
   color-scheme: light dark;
 
   /* ---- Surfaces and borders ---- */
-  --bg: light-dark(#eef0f6, #0e1016);            /* app background */
-  --surface: light-dark(#ffffff, #161922);       /* cards, sidebar, header, modal */
-  --surface-hover: light-dark(#f4f5fa, #1d2130); /* hover on rows and buttons */
-  --surface-inset: light-dark(#f4f5fa, #1d2130); /* panels nested inside a card */
-  --field-bg: light-dark(#ffffff, #0e1016);      /* text inputs */
-  --border: light-dark(#e1e4ee, #272c3b);        /* decorative dividers only */
-  --border-strong: light-dark(#7d8397, #646b80); /* control boundaries: 3.8:1 light, 3.3:1 dark on surface */
+  --bg: light-dark(#f7f3fb, #16111f);            /* lilac paper / deep grape */
+  --surface: light-dark(#ffffff, #1f1830);       /* cards, header, modal */
+  --surface-hover: light-dark(#f1eaf8, #2a2140); /* hover on rows and buttons */
+  --surface-inset: light-dark(#f4eefa, #261e38); /* panels nested inside a card */
+  --field-bg: light-dark(#ffffff, #16111f);      /* text inputs */
+  --border: light-dark(#e9e0f3, #31274a);        /* decorative dividers only */
+  --border-strong: light-dark(#8a7da3, #7a6d96); /* control boundaries (3:1+) */
 
   /* ---- Text ---- */
-  --text-1: light-dark(#1b1d27, #e7e9f2);        /* titles, body: 14.7:1 on bg (light) */
-  --text-2: light-dark(#4f5569, #a9aec0);        /* secondary: previews, captions: 6.5:1 on bg (light) */
-  --text-3: light-dark(#5f6578, #9499ac);        /* meta: timestamps, labels: 4.75:1 on accent tint (light), 4.68:1 (dark) */
-  --text-4: light-dark(#7d8397, #6b7184);        /* decorative and disabled only, never small body text */
+  --text-1: light-dark(#2a1f45, #f1ecfa);        /* grape ink: titles, body */
+  --text-2: light-dark(#5a4d74, #bdb2d3);        /* secondary */
+  --text-3: light-dark(#6a5d84, #a99dc2);        /* meta: timestamps, labels (4.5:1+) */
+  --text-4: light-dark(#8a7da3, #75698f);        /* decorative and disabled only */
 
   /* ---- Accent ---- */
-  --accent-solid: #5b4bf0;                       /* fills: primary button, unread badge, own bubble, send. White on it: 5.7:1 */
-  --accent-hover: #4c3ce0;                       /* fill hover in both themes. White on it: 6.9:1 */
-  --accent-text: light-dark(#5b4bf0, #a195ff);   /* accent as text or icon: 5.7:1 on surface (light), 6.9:1 (dark) */
-  --accent-tint: light-dark(#e8e6ff, #2a2a5c);   /* selected row, active chip, own reaction */
+  --accent-solid: #d61f5e;                       /* bubblegum: fills, own bubble, send. White on it: 4.9:1 */
+  --accent-hover: #bb1450;                       /* fill hover. White on it: 6.1:1 */
+  --accent-text: light-dark(#c01654, #ff7aa8);   /* accent as text or icon (4.5:1+) */
+  --accent-tint: light-dark(#fde4ee, #45213a);   /* selected row, active chip, own reaction */
   --accent-contrast: var(--on-solid);            /* legacy name for text on accent fills */
   --on-solid: #ffffff;                           /* any text on a solid fill; replaces literal #fff */
-  --focus-ring: light-dark(#5b4bf0, #a195ff);    /* focus outline; 3:1 or better on surface and tint */
+  --focus-ring: light-dark(#c01654, #ff7aa8);    /* focus outline */
 
   /* ---- Status ---- */
   --danger-solid: #c42b31;                       /* danger fills and count badges. White on it: 5.6:1 */
@@ -47,7 +47,7 @@
   --warning-text: light-dark(#975300, #f5b544);  /* warning text: 5.2:1 on bg (light) */
 
   /* Presence and receipts are non-text, target 3:1 against surface */
-  --online: #30a46c;                             /* 3.2:1 light, 5.6:1 dark */
+  --online: #178f6c;                             /* mint */
   --away: light-dark(#c77f0a, #f5a524);          /* 3.3:1 light (was #f5a524, 2.0:1) */
   --dnd: light-dark(#c42b31, #ff6b6f);
   --offline: #7d8397;                            /* 3.8:1 light, 4.7:1 dark */
@@ -55,7 +55,7 @@
   --receipt-read: light-dark(#1388c2, #34b7f1);  /* 3.9:1 light, 7.7:1 dark */
 
   /* ---- Chat bubbles, code, overlays ---- */
-  --bubble-other: light-dark(#ffffff, #212533);
+  --bubble-other: light-dark(#ffffff, #2a2140);
   --bubble-mine: var(--accent-solid);
   --bubble-mine-text: var(--on-solid);
   --code-bg: rgba(127, 127, 160, 0.18);          /* inline code; own bubbles override to a white tint */
@@ -83,11 +83,11 @@
   /* ---- Radius ---- */
   --radius-xs: 6px;        /* code, small tags */
   --radius-sm: 8px;        /* quotes, menu icon buttons */
-  --radius-md: 10px;       /* inputs, buttons, icon buttons, small rows */
-  --radius-lg: 12px;       /* list rows, menus, popovers */
-  --radius-xl: 14px;       /* cards, panels, tables */
-  --radius-2xl: 18px;      /* modals and sheets */
-  --radius-bubble: 16px;   /* message bubbles, composer */
+  --radius-md: 12px;       /* inputs, buttons, icon buttons, small rows */
+  --radius-lg: 14px;       /* list rows, menus, popovers */
+  --radius-xl: 18px;       /* cards, panels, tables */
+  --radius-2xl: 24px;      /* modals and sheets */
+  --radius-bubble: 22px;   /* message bubbles, composer */
   --radius-pill: 999px;    /* chips, counters, switches */
 
   /* ---- Type scale ---- */
@@ -127,11 +127,15 @@
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
 
   /* ---- Brand ---- */
-  --brand-end: #6d4fd8;                          /* second stop of the logo gradient; white on it is 5.6:1 */
-  --brand-glow: #c084fc;                         /* decorative background glow on the auth page only */
+  --brand-end: #8f2bd1;                          /* grape (logo second colour) */
+  --brand-glow: #ffd84d;                         /* lemon */
 
   /* ---- Typography families ---- */
-  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font: 'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Figtree Variable', ui-sans-serif, system-ui, sans-serif;
+  --lemon: #ffd84d;                              /* mentions and unread highlights only */
+  --lemon-ink: #3a2a00;
+  --grape: light-dark(#5b2a86, #c9a7ff);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* ---- Legacy aliases: existing names keep working ---- */

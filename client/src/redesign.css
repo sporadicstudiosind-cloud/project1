@@ -1,0 +1,330 @@
+/* ==========================================================================
+   SillyChat redesign: "bubblegum & grape".
+   Loaded last (main.tsx). Tokens live in index.css; this file reshapes
+   components. One bold idea: the message bubbles. Everything else is quiet.
+   ========================================================================== */
+
+/* ---------- Type ---------- */
+body { font-family: var(--font); font-feature-settings: 'ss01'; -webkit-font-smoothing: antialiased; }
+
+.brand, .auth-brand h1, .chat-title, .conv-title, .msg-author, .modal-title, .modal h2,
+.settings-h, .settings-h2, .admin-title, .empty-title, .ui-empty-title, h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+.btn, .folder-tab, .chip { font-family: var(--font-display); letter-spacing: 0; }
+
+/* No shouting labels anywhere: sentence case, normal tracking. */
+.feat-section-title, .feat-action-chip, .feat-status-chip, .shortcuts-group h3, .preview-label,
+.sp-section-title, .announcement-label, .hidden-tag, .admin-tag, .status-chip, .sev-chip,
+.admin-table th, .facts dt, .drawer-section h4, .stat-label, .eyebrow, .role-badge,
+.section-title, .receipt-section-title {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
+/* ---------- Brand mark: a tilted bubblegum square with a lemon dot ---------- */
+.brand-mark {
+  position: relative;
+  background: var(--accent-solid);
+  border-radius: 10px 10px 10px 3px;
+  transform: rotate(-6deg);
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+.brand-mark::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--lemon);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.brand { font-weight: 800; font-size: 19px; }
+
+/* ---------- Shell ---------- */
+.sidebar {
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+}
+.chat { background: light-dark(#fcfaff, #1a1426); }
+.chat-header {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.chat-title { font-size: 18px; font-weight: 750; }
+
+/* ---------- Sidebar rows & tabs ---------- */
+.conv-list .conv-item { border-radius: 16px; }
+.conv-list .conv-item:hover { background: var(--surface-hover); }
+.conv-list .conv-item.active {
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--border), 0 6px 18px -10px light-dark(rgba(91, 42, 134, 0.35), rgba(0, 0, 0, 0.6));
+}
+.conv-list .conv-item.active::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--accent-solid);
+}
+.conv-title { font-weight: 700; font-size: 15px; }
+
+.folder-tab {
+  border-color: transparent;
+  background: var(--surface-inset);
+  color: var(--text-2);
+}
+.folder-tab:hover { background: var(--surface-hover); }
+.folder-tab.active {
+  background: var(--text-1);
+  border-color: var(--text-1);
+  color: var(--bg);
+}
+.folder-tab.active .folder-count { background: color-mix(in srgb, var(--bg) 22%, transparent); color: var(--bg); }
+
+/* Unread counts read as a lemon sticker, not another alarm. */
+.unread-badge,
+.conv-list .unread-badge {
+  background: var(--lemon);
+  color: var(--lemon-ink);
+  font-weight: 800;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.conv-list .conv-item.is-muted .unread-badge { background: var(--surface-inset); color: var(--text-3); box-shadow: none; }
+
+/* ---------- The bold part: bubbles ---------- */
+.bubble {
+  border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) 6px;
+  background: var(--bubble-other);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  padding: 9px 14px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.message.cont .bubble { border-radius: 6px var(--radius-bubble) var(--radius-bubble) 6px; }
+.message.mine .bubble {
+  border-radius: var(--radius-bubble) var(--radius-bubble) 6px var(--radius-bubble);
+  background: var(--accent-solid);
+  border-color: transparent;
+  color: var(--on-solid);
+}
+.message.mine.cont .bubble { border-radius: var(--radius-bubble) 6px 6px var(--radius-bubble); }
+.message.mine .bubble a { color: inherit; text-decoration-thickness: 1.5px; }
+.msg-author { font-weight: 700; font-size: 13.5px; color: var(--text-1); }
+.msg-time { font-size: 11.5px; color: var(--text-3); }
+
+/* Your own role badge on every message is noise; it stays in profiles and member lists. */
+.message.mine .msg-head .role-badge { display: none; }
+
+/* Replies quoted inside a bubble */
+.reply-quote {
+  border-left: 3px solid var(--grape);
+  background: color-mix(in srgb, var(--grape) 8%, transparent);
+  border-radius: 4px 12px 12px 4px;
+}
+.message.mine .reply-quote { border-left-color: var(--accent-solid); }
+
+/* Mentions: a lemon highlighter swash. Yours is a full lemon sticker. */
+.mention {
+  background: linear-gradient(transparent 58%, color-mix(in srgb, var(--lemon) 70%, transparent) 58%);
+  color: inherit;
+  font-weight: 700;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.mention.mention-me {
+  background: var(--lemon);
+  color: var(--lemon-ink);
+  border-radius: 6px;
+  padding: 0 4px;
+}
+.message.mine .mention:not(.mention-me) { background: linear-gradient(transparent 58%, rgba(255, 255, 255, 0.35) 58%); }
+.message.mentioned {
+  background: color-mix(in srgb, var(--lemon) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--lemon);
+}
+
+/* Reactions */
+.reactions button, .reaction {
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.reactions button[aria-pressed='true'], .reaction.mine {
+  background: var(--accent-tint);
+  border-color: var(--accent-solid);
+}
+
+.day-divider span, .day-divider {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+/* ---------- Composer ---------- */
+.composer {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 26px;
+  padding: 6px;
+  box-shadow: 0 8px 24px -16px light-dark(rgba(91, 42, 134, 0.45), rgba(0, 0, 0, 0.7));
+}
+.composer:focus-within {
+  border-color: var(--accent-solid);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-solid) 16%, transparent);
+}
+.send-btn { border-radius: 50%; width: 40px; height: 40px; }
+
+/* ---------- Controls ---------- */
+.btn { border-radius: 999px; font-weight: 700; }
+.btn.primary { background: var(--accent-solid); color: var(--on-solid); border-color: transparent; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+.input, input[type='text'], input[type='search'], input[type='password'], textarea.input, select.input {
+  border-radius: var(--radius-md);
+}
+.input:focus, .input:focus-visible {
+  border-color: var(--accent-solid);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-solid) 14%, transparent);
+  outline: none;
+}
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-solid); }
+:focus-visible { outline-color: var(--focus-ring); }
+
+.icon-btn { border-radius: 12px; }
+.icon-btn:hover { background: var(--surface-hover); color: var(--text-1); }
+
+/* Role badges: small and friendly. */
+.role-badge {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+/* ---------- Modals & menus ---------- */
+.modal, .ui-dialog {
+  border-radius: var(--radius-2xl);
+  border: 1px solid var(--border);
+  box-shadow: 0 30px 80px -30px light-dark(rgba(42, 31, 69, 0.45), rgba(0, 0, 0, 0.8));
+}
+.modal-backdrop { background: light-dark(rgba(42, 31, 69, 0.38), rgba(5, 2, 10, 0.66)); backdrop-filter: blur(3px); }
+.menu, .ui-menu, .reaction-popover, .mention-popup, .shortcode-popup {
+  border-radius: 16px;
+  border: 1px solid var(--border);
+}
+
+/* ---------- Auth: the one orchestrated moment ---------- */
+.auth-page {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+}
+.auth-page::before,
+.auth-page::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border-radius: 40px 40px 40px 10px;
+}
+.auth-page::before {
+  width: 340px;
+  height: 200px;
+  left: max(-80px, calc(50% - 620px));
+  top: 12%;
+  background: var(--accent-solid);
+  opacity: 0.9;
+  transform: rotate(-9deg);
+}
+.auth-page::after {
+  width: 260px;
+  height: 150px;
+  right: max(-60px, calc(50% - 600px));
+  bottom: 10%;
+  background: var(--lemon);
+  border-radius: 40px 40px 10px 40px;
+  transform: rotate(7deg);
+}
+.auth-card {
+  position: relative;
+  z-index: 1;
+  max-width: 400px;
+  border-radius: 28px;
+  padding: 34px 32px 28px;
+  border: 1px solid var(--border);
+  box-shadow: 0 40px 90px -40px light-dark(rgba(42, 31, 69, 0.5), rgba(0, 0, 0, 0.85));
+}
+.auth-brand { gap: 10px; margin-bottom: 6px; }
+.auth-brand h1 { font-size: 38px; font-weight: 800; letter-spacing: -0.035em; line-height: 1; }
+.auth-sub { font-size: 15px; }
+.auth-form .btn.primary { padding-top: 11px; padding-bottom: 11px; font-size: 16px; }
+
+@media (max-width: 600px) {
+  .auth-page::before { width: 200px; height: 120px; left: -70px; top: 4%; }
+  .auth-page::after { width: 160px; height: 100px; right: -50px; bottom: 3%; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .auth-page::before { animation: rd-float-a 900ms cubic-bezier(.2, .9, .3, 1.15) both; }
+  html:not([data-reduce-motion='true']) .auth-page::after { animation: rd-float-b 900ms 120ms cubic-bezier(.2, .9, .3, 1.15) both; }
+  html:not([data-reduce-motion='true']) .auth-card { animation: rd-rise 600ms 200ms cubic-bezier(.2, .9, .3, 1) both; }
+  html:not([data-reduce-motion='true']) .brand-mark { transition: transform 300ms cubic-bezier(.3, 1.6, .5, 1); }
+  html:not([data-reduce-motion='true']) .brand:hover .brand-mark,
+  html:not([data-reduce-motion='true']) .auth-brand:hover .brand-mark { transform: rotate(6deg) scale(1.06); }
+}
+@keyframes rd-float-a { from { opacity: 0; transform: translate(-40px, 30px) rotate(-20deg) scale(.8); } }
+@keyframes rd-float-b { from { opacity: 0; transform: translate(40px, -30px) rotate(18deg) scale(.8); } }
+@keyframes rd-rise { from { opacity: 0; transform: translateY(16px); } }
+
+/* ---------- Pass 2 fixes ---------- */
+/* Quoted reply above your own bubble sits on the page, not on bubblegum: keep it ink. */
+.message.mine .reply-quote .rq-author,
+.reply-quote .rq-author { color: var(--text-1); font-weight: 700; }
+.message.mine .reply-quote .rq-text,
+.reply-quote .rq-text { color: var(--text-2); }
+
+/* Keep the full brand name visible in the sidebar head. */
+.sidebar-head .brand { font-size: 17px; gap: 8px; }
+.sidebar-head .brand > span:last-child { overflow: visible; text-overflow: clip; }
+.head-actions .icon-btn { width: 30px; height: 30px; }
+
+/* Auth: the shapes become two speech bubbles from the group chat. */
+.auth-page::before,
+.auth-page::after {
+  display: flex;
+  align-items: center;
+  padding: 0 34px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 34px;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  height: auto !important;
+  min-height: 0;
+  width: auto !important;
+  padding-top: 26px;
+  padding-bottom: 26px;
+}
+.auth-page::before { content: 'who\2019s in for tacos?'; color: #fff; max-width: 300px; }
+.auth-page::after { content: 'omw!!'; color: var(--lemon-ink); }
+@media (max-width: 900px) {
+  .auth-page::before, .auth-page::after { font-size: 22px; padding: 16px 22px; }
+  .auth-page::before { max-width: 200px; }
+}
+@media (max-width: 600px) {
+  .auth-page::before { top: 2%; left: -30px; }
+  .auth-page::after { bottom: 2%; right: -20px; }
+}
+/* The dark pill already marks the active folder; the sliding underline would say it twice. */
+.folder-indicator { display: none !important; }
+.settings-modal .modal-title, .modal-title { font-size: 20px; font-weight: 750; }
+.result-item:hover, .result-item:focus-visible { background: var(--surface-hover); border-radius: 14px; }

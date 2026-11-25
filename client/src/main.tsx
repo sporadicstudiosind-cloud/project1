@@ -1,5 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/figtree'
+import '@fontsource-variable/bricolage-grotesque'
 import './index.css'
 import { initTheme } from './theme'
 import { registerPwa } from './pwa'
@@ -7,6 +9,7 @@ import { consumePushDeepLink, initPushBridge } from './push'
 import App from './App.tsx'
 import './motion.css'
 import './motion2.css'
+import './redesign.css'
 
 initTheme()
 registerPwa()

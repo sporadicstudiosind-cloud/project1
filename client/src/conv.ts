@@ -6,8 +6,16 @@ export type PresenceState = 'online' | 'away' | 'dnd' | 'offline'
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return '?'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+  // Split by user-perceived characters so emoji and accents are never cut in half (no "W\uFFFD").
+  const chars = (s: string) => {
+    const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter
+    return Seg ? Array.from(new Seg(undefined, { granularity: 'grapheme' }).segment(s), (x) => x.segment) : Array.from(s)
+  }
+  const isWordy = (c: string) => /[\p{L}\p{N}]/u.test(c)
+  const words = parts.filter((w) => isWordy(chars(w)[0] ?? ''))
+  const use = words.length ? words : parts
+  if (use.length === 1) return chars(use[0]).slice(0, 2).join('').toUpperCase()
+  return (chars(use[0])[0] + chars(use[use.length - 1])[0]).toUpperCase()
 }
 
 export function colorFor(seed: string): string {
