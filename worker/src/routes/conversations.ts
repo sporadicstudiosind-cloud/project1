@@ -61,6 +61,7 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   topic: z.string().trim().max(280).optional(),
   slowModeSeconds: z.number().int().min(0).max(3600).optional(),
+  avatarUrl: z.string().regex(/^\/uploads\/[A-Za-z0-9._-]{1,128}$/, 'must be an uploaded image').nullable().optional(), // group photo
 });
 const mediaQuery = z.object({
   kind: z.enum(['images', 'files', 'links']).default('images'),
@@ -163,8 +164,8 @@ r.patch('/:id', async (c) => {
   const conv = await first<any>(c.env.DB, 'SELECT * FROM conversations WHERE id = ?', convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
   const member = await first<any>(c.env.DB, 'SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, me);
-  const { name, topic, slowModeSeconds } = input;
-  const editsText = name !== undefined || topic !== undefined;
+  const { name, topic, slowModeSeconds, avatarUrl } = input;
+  const editsText = name !== undefined || topic !== undefined || avatarUrl !== undefined;
   // Only a site admin may change slow mode without being a member of the conversation.
   if (!member && (editsText || !siteAdmin)) throw new HttpError(403, 'Not a member of this conversation');
   // The suggestion box has no owner: site staff (owner/admin) moderate it instead.
@@ -179,6 +180,7 @@ r.patch('/:id', async (c) => {
   const stmts: D1PreparedStatement[] = [];
   if (name !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET name = ? WHERE id = ?', name, convId));
   if (topic !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET topic = ? WHERE id = ?', topic, convId));
+  if (avatarUrl !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET avatar_url = ? WHERE id = ?', avatarUrl, convId));
   if (slowModeSeconds !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?', slowModeSeconds, convId));
   stmts.push(stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', now(), convId));
   await batch(c.env.DB, stmts);

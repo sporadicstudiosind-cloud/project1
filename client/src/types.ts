@@ -77,6 +77,8 @@ export interface Conversation {
   id: number
   type: ConversationType
   name: string | null
+  /** Group photo (an /uploads/ URL); null = initials. */
+  avatarUrl?: string | null
   topic: string
   createdBy: number
   createdAt: number

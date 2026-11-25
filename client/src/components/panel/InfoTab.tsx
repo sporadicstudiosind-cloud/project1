@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions } from '../../actions'
-import { api } from '../../api'
+import { api, errorMessage } from '../../api'
 import { convAvatar, memberName, otherMember, presenceLabel, presenceState } from '../../conv'
 import { useAppState, useUserSearch } from '../../hooks'
 import type { Conversation, Member, MutualConversation, NotifyLevel, UserProfile } from '../../types'
-import { confirmDialog, Menu } from '../../ui'
+import { confirmDialog, Menu, toast } from '../../ui'
 import { Avatar, PresenceDot } from '../Avatar'
 import { UserResults } from '../UserResults'
 import { IconButton } from '../Icon'
@@ -240,6 +240,49 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
 
 // ---------- group ----------
 
+/** Upload or remove a group's photo (group owner/admin; site staff for the suggestion box). */
+function GroupPhotoControls({ conv }: { conv: Conversation }) {
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const set = async (avatarUrl: string | null) => {
+    setBusy(true)
+    try {
+      const { conversation } = await api.updateConversation(conv.id, { avatarUrl })
+      actions.upsertConversation(conversation)
+      toast.success(avatarUrl ? 'Group photo updated' : 'Group photo removed')
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pick = async (file: File | undefined) => {
+    if (!file) return
+    if (!/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) { toast.error('Choose a PNG, JPG, WebP or GIF image'); return }
+    if (file.size > 2 * 1024 * 1024) { toast.error('Images can be up to 2 MB'); return }
+    setBusy(true)
+    try {
+      const up = await api.upload(file)
+      await set(up.url)
+    } catch (e) {
+      toast.error(errorMessage(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="group-photo-actions">
+      <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+        data-testid="group-photo-input" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+      <button type="button" className="btn small" data-testid="group-photo-change" disabled={busy} onClick={() => inputRef.current?.click()}>
+        {busy ? 'Saving…' : conv.avatarUrl ? 'Change photo' : 'Add photo'}
+      </button>
+      {conv.avatarUrl && (
+        <button type="button" className="btn small" data-testid="group-photo-remove" disabled={busy} onClick={() => void set(null)}>Remove</button>
+      )}
+    </div>
+  )
+}
+
 function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
   const canManage = canManageOf(conv)
   const avatar = convAvatar(conv, meId)
@@ -262,6 +305,7 @@ function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
     <div className="info-tab">
       <section className="sp-hero">
         <Avatar name={avatar.name} color={avatar.color} url={avatar.url} size={72} />
+        {canManage && <GroupPhotoControls conv={conv} />}
         <div className="sp-hero-name" data-testid="panel-group-name">{conv.name ?? 'Group'}</div>
         {!conv.isGlobal && <div className="muted-text">{conv.members.length} members</div>}
         {conv.topic && <p className="sp-bio">{conv.topic}</p>}

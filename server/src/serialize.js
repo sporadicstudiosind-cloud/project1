@@ -146,7 +146,7 @@ export function serializeConversation(convId, viewerId) {
   // WhatsApp semantics: if I disabled read receipts I can't see others'; others who disabled theirs report 0.
   const showReads = viewer?.read_receipts !== 0;
   return {
-    id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
+    id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
     slowModeSeconds: c.slow_mode_seconds ?? 0, isGlobal: !!c.is_global,
     members: (c.is_global ? [] : members).map((m) => ({
       ...toPublicUser(m), role: m.role, userRole: m.user_role, nickname: m.nickname ?? null,

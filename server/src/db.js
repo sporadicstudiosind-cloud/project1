@@ -176,6 +176,7 @@ CREATE TABLE IF NOT EXISTS blocks (
   }
   const v3Conv = db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name);
   addCol('conversations', v3Conv, 'slow_mode_seconds', 'slow_mode_seconds INTEGER NOT NULL DEFAULT 0');
+  addCol('conversations', v3Conv, 'avatar_url', 'avatar_url TEXT'); // group photo (an /uploads/ path)
   const v3User = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   addCol('users', v3User, 'status_text', 'status_text TEXT');
   addCol('users', v3User, 'status_emoji', 'status_emoji TEXT');

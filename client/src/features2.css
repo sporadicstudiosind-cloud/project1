@@ -28,3 +28,6 @@
   color: var(--text-3);
 }
 .member-nick-real { color: var(--text-3); font-weight: 400; }
+.group-photo-actions { display: flex; gap: 8px; justify-content: center; margin: 4px 0 2px; }
+/* Suggestion box sits at the end of the scrolling list now. */
+.conv-list .suggestion-box-row, .sidebar .suggestion-box-row { margin: 8px 8px 12px; width: calc(100% - 16px); position: static; }

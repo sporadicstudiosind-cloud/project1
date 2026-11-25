@@ -126,7 +126,7 @@ export const api = {
       name,
       memberIds,
     }),
-  updateConversation: (id: number, patch: { name?: string; topic?: string }) =>
+  updateConversation: (id: number, patch: { name?: string; topic?: string; avatarUrl?: string | null }) =>
     req<{ conversation: Conversation }>('PATCH', `/conversations/${id}`, patch),
   addMembers: (id: number, userIds: number[]) =>
     req<{ conversation: Conversation }>('POST', `/conversations/${id}/members`, { userIds }),

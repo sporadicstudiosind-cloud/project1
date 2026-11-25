@@ -168,7 +168,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
     const ms = membersBy.get(id) ?? [];
     const me = ms.find((m) => m.id === viewerId);
     return {
-      id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
+      id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
       isGlobal: !!c.is_global,
       // The suggestion box has every user in it: its payload carries no member list.
       members: (c.is_global ? [] : ms).map((m) => ({

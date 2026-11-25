@@ -248,26 +248,26 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
             {archivedRows.map(row)}
           </ul>
         )}
+        {box && (
+          <button
+            type="button"
+            className={`suggestion-box-row${box.id === state.activeId ? ' active' : ''}`}
+            data-testid="suggestion-box"
+            aria-current={box.id === state.activeId ? 'true' : undefined}
+            aria-label={`Suggestion box${box.unreadCount > 0 ? `, ${box.unreadCount} unread` : ''}`}
+            onClick={() => void actions.openConversation(box.id)}
+          >
+            <span className="sb-icon" aria-hidden="true">💡</span>
+            <span className="sb-label">Suggestion box</span>
+            {box.unreadCount > 0 && (
+              <span className="unread-badge" data-testid="suggestion-box-unread" aria-hidden="true">
+                {box.unreadCount > 99 ? '99+' : box.unreadCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
-      {box && (
-        <button
-          type="button"
-          className={`suggestion-box-row${box.id === state.activeId ? ' active' : ''}`}
-          data-testid="suggestion-box"
-          aria-current={box.id === state.activeId ? 'true' : undefined}
-          aria-label={`Suggestion box${box.unreadCount > 0 ? `, ${box.unreadCount} unread` : ''}`}
-          onClick={() => void actions.openConversation(box.id)}
-        >
-          <span className="sb-icon" aria-hidden="true">💡</span>
-          <span className="sb-label">Suggestion box</span>
-          {box.unreadCount > 0 && (
-            <span className="unread-badge" data-testid="suggestion-box-unread" aria-hidden="true">
-              {box.unreadCount > 99 ? '99+' : box.unreadCount}
-            </span>
-          )}
-        </button>
-      )}
 
       <MeCard me={me} onOpenSettings={() => onDialog({ kind: 'settings' })} />
     </aside>

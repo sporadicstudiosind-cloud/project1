@@ -65,6 +65,7 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   topic: z.string().trim().max(280).optional(),
   slowModeSeconds: z.number().int().min(0).max(3600).optional(),
+  avatarUrl: z.string().regex(/^\/uploads\/[A-Za-z0-9._-]{1,128}$/, 'must be an uploaded image').nullable().optional(), // group photo
 });
 const addMembersSchema = z.object({ userIds: z.array(posId).min(1).max(200) });
 const readSchema = z.object({ messageId: z.coerce.number().int().min(0) });
@@ -156,7 +157,7 @@ router.get('/:id', (req, res) => {
 router.patch('/:id', validate(patchSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
-  const { name, topic, slowModeSeconds } = req.body;
+  const { name, topic, slowModeSeconds, avatarUrl } = req.body;
   const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
   const member = memberRow.get(convId, me);
@@ -169,7 +170,7 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can use slow mode');
     if (!isGroupMod && !isSiteAdmin(req.user)) throw new HttpError(403, 'Owner or admin only');
   }
-  if (name !== undefined || topic !== undefined) {
+  if (name !== undefined || topic !== undefined || avatarUrl !== undefined) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
     if (conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
     if (!isGroupMod) throw new HttpError(403, 'Owner or admin only');
@@ -178,6 +179,7 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   tx(() => {
     if (name !== undefined) db.prepare('UPDATE conversations SET name = ? WHERE id = ?').run(name, convId);
     if (topic !== undefined) db.prepare('UPDATE conversations SET topic = ? WHERE id = ?').run(topic, convId);
+    if (avatarUrl !== undefined) db.prepare('UPDATE conversations SET avatar_url = ? WHERE id = ?').run(avatarUrl, convId);
     if (slowModeSeconds !== undefined) db.prepare('UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?').run(slowModeSeconds, convId);
     touchConv.run(now(), convId);
   });

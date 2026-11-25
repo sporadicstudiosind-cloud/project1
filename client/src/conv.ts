@@ -54,7 +54,7 @@ export function convAvatar(conv: Conversation, meId: number): { name: string; co
     return { name: 'Direct message', color: colorFor('dm'), url: null }
   }
   const name = conv.name ?? 'Group'
-  return { name, color: colorFor(name), url: null }
+  return { name, color: colorFor(name), url: conv.avatarUrl ?? null }
 }
 
 export function presenceState(u: { online: boolean; status: UserStatus }): PresenceState {
