@@ -212,7 +212,7 @@ export async function sweep() {
             lastBacklogNote = Date.now();
             console.warn(`[moderation] ${err.message}; ${countPending()} message(s) waiting. Next try ${new Date(err.until).toISOString()}`);
           }
-          schedule(Math.min(Math.max(err.until - Date.now(), 5e3), 60 * 60e3));
+          schedule(Math.min(Math.max(err.until - Date.now(), 5e3), 10 * 60e3));
           return;
         }
         for (const r of batch) bumpAttempt(r.id);

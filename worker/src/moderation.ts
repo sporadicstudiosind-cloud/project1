@@ -347,7 +347,7 @@ export async function sweep(env: Env): Promise<number | null> {
         if (err instanceof ModerationError && err.status === 503) {
           // Every provider is rate-limited / out of quota / down: keep the rows pending and try when one frees up.
           console.warn(`[moderation] ${err.message}; backlog kept. Next try ${new Date(err.until ?? Date.now()).toISOString()}`);
-          return Math.min(Math.max((err.until ?? Date.now() + 60e3) - Date.now(), 5e3), 60 * 60e3);
+          return Math.min(Math.max((err.until ?? Date.now() + 60e3) - Date.now(), 5e3), 10 * 60e3); // re-check at least every 10 minutes while a backlog waits
         }
         for (const r of batchRows) {
           if (bumpAttempt(ai.st, r.id, r.touched) >= MAX_ATTEMPTS) { delete ai.st.attempts[String(r.id)]; await setStatus(env, 'error', [r.id]); emits++; }
