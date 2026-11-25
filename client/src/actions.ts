@@ -380,7 +380,19 @@ export const actions = {
       return
     }
     // ---- end v3:SCROLL ----
-    const msgs = await loadLatest(id).catch(() => [] as Message[])
+    // After a long offline gap the newest page may not touch what is loaded: merging would leave a hole in the thread.
+    const before = store.getState().messages[id]?.items.findLast((m) => m.id > 0)?.id
+    const msgs = await api
+      .listMessages(id, { limit: PAGE_SIZE })
+      .then((res) => {
+        if (before !== undefined && res.hasMore && res.messages.length > 0 && res.messages[0].id > before) {
+          store.dispatch({ type: 'messagesWindow', conversationId: id, messages: res.messages, hasMore: res.hasMore, hasNewer: false })
+        } else {
+          store.dispatch({ type: 'messagesLoaded', conversationId: id, messages: res.messages, hasMore: res.hasMore, prepend: false })
+        }
+        return res.messages
+      })
+      .catch(() => [] as Message[])
     const last = msgs.at(-1)
     if (last && store.getState().focused) markRead(id, last.id)
   },

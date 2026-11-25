@@ -90,7 +90,7 @@ router.get('/search/messages', validate(searchQuery, 'query'), (req, res) => {
   const rows = db.prepare(`SELECT m.* FROM messages_fts
       JOIN messages m ON m.id = messages_fts.rowid
       JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-      WHERE messages_fts MATCH ? AND m.deleted_at IS NULL
+      WHERE messages_fts MATCH ? AND m.deleted_at IS NULL AND m.hidden_at IS NULL
       ORDER BY m.id DESC LIMIT 50`).all(req.user.id, match);
   res.json({ results: rows.map((r) => serializeMessageRow(r)) });
 });

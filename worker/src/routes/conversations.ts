@@ -88,7 +88,7 @@ export async function searchMessagesHandler(c: Ctx) {
   const rows = await all<any>(c.env.DB, `SELECT m.* FROM messages_fts
       JOIN messages m ON m.id = messages_fts.rowid
       JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-      WHERE messages_fts MATCH ? AND m.deleted_at IS NULL
+      WHERE messages_fts MATCH ? AND m.deleted_at IS NULL AND m.hidden_at IS NULL
       ORDER BY m.id DESC LIMIT 50`, c.get('user').id, match);
   return c.json({ results: await serializeMessages(c.env, rows, null, await online(c)) });
 }
@@ -172,6 +172,7 @@ r.patch('/:id', async (c) => {
   if (!member && (editsText || !siteAdmin)) throw new HttpError(403, 'Not a member of this conversation');
   // The suggestion box has no owner: site staff (owner/admin) moderate it instead.
   const groupMod = !!member && conv.type === 'group' && (conv.is_global ? siteAdmin : ['owner', 'admin'].includes(member.role));
+  if (slowModeSeconds !== undefined && conv.type !== 'group') throw new HttpError(400, 'Only group conversations can use slow mode');
   if (editsText) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
     if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');

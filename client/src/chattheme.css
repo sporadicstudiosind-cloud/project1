@@ -67,3 +67,6 @@
 }
 .chat[data-palette], .chat[data-palette] .messages-stage { background-color: var(--chat-bg); color: var(--text-1); }
 .chat[data-palette] .chat-header { background: color-mix(in srgb, var(--surface) 82%, transparent); }
+
+/* The chat's info / settings panel wears the chat theme too. */
+.side-panel[data-palette] { background: var(--surface); color: var(--text-1); border-color: var(--border); }

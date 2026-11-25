@@ -7,7 +7,7 @@ import { first, all, batch, stmt, inList, run } from '../db';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security';
 import { toMe, perMemberConversations } from '../serialize';
 import { getSetting, hasOwner, permissionsFor } from '../settings';
-import { emitToUsers, disconnectUser } from '../hub';
+import { emitConversationRefresh, disconnectUser } from '../hub';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 
@@ -213,23 +213,8 @@ r.delete('/account', requireAuth, async (c) => {
   ]);
   await disconnectUser(c.env, uid);
 
-  // Tell the remaining members of each surviving conversation (per-viewer payloads, one serializer pass each).
-  if (memberOf.length) {
-    later(c, (async () => {
-      const left = await all<{ conversation_id: number; user_id: number }>(db,
-        `SELECT conversation_id, user_id FROM conversation_members WHERE conversation_id IN (SELECT value FROM json_each(?))`, JSON.stringify(memberOf));
-      const byConv = new Map<number, number[]>();
-      for (const row of left) {
-        if (!byConv.has(row.conversation_id)) byConv.set(row.conversation_id, []);
-        byConv.get(row.conversation_id)!.push(row.user_id);
-      }
-      const on = await online(c);
-      for (const [cid, ids] of byConv) {
-        const payloads = await perMemberConversations(c.env, cid, ids, on);
-        await emitToUsers(c.env, ids, 'conversation:updated', null, payloads);
-      }
-    })());
-  }
+  // Tell the remaining members of each surviving conversation to refetch it (bounded cost, after the response).
+  if (memberOf.length) later(c, emitConversationRefresh(c.env, memberOf));
 
   clearSession(c);
   return c.body(null, 204);

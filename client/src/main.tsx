@@ -14,6 +14,7 @@ import './themes.css'
 import './mobilefix.css'
 import './chatbg.css'
 import './chattheme.css'
+import './menus.css'
 import { initChatBg } from './chatbg'
 initChatBg()
 import { tellServiceWorker } from './notifications/settings'

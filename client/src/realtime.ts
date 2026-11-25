@@ -45,7 +45,8 @@ export function startRealtime(): () => void {
     const me = s.me
     if (!me) return
     const conv = s.conversations[m.conversationId]
-    const isActive = s.activeId === m.conversationId
+    // A jumped (non-contiguous) window is not looking at the newest messages: the arrival counts as unread there.
+    const isActive = s.activeId === m.conversationId && !s.messages[m.conversationId]?.hasNewer
     if (!conv) void actions.fetchConversation(m.conversationId)
     if (m.userId !== me.id) reportDelivered(m.conversationId, m.id)
 

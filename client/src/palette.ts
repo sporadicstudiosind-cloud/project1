@@ -83,6 +83,6 @@ export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
   try { seen = JSON.parse(raw) } catch { seen = [] }
   for (const id of earned.filter((x) => !seen.includes(x))) {
     const t = state.themes.find((x) => x.id === id)!
-    toast.action(`New theme unlocked: ${t.name}`, { label: 'Use it', onClick: () => onUse(id), duration: 9000 })
+    toast.action(`${t.name} is ready to use.`, { title: 'New theme unlocked', label: 'Use it', onClick: () => onUse(id), duration: 9000, notify: 'theme' })
   }
 }

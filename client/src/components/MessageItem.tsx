@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
+import { adminApi } from '../adminApi'
 import { formatTime } from '../format'
 import { nameIn } from '../conv'
 import { renderMarkdown } from '../markdown'
@@ -173,6 +174,17 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       case 'edit':
         startEdit()
         break
+      case 'hide':
+        void (async () => {
+          const hidden = !msg.moderation?.hidden
+          try {
+            await adminApi.setMessageHidden(msg.id, hidden)
+            toast.success(hidden ? 'Message hidden' : 'Message unhidden')
+          } catch (err) {
+            toast.error(errorMessage(err))
+          }
+        })()
+        break
       case 'delete':
         void (async () => {
           if (!(await confirmDelete())) return
@@ -193,6 +205,17 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       toast.error(errorMessage(err))
     }
   }
+
+  // Flip the reaction popover below the message when there is no room above it (first message, short window).
+  useLayoutEffect(() => {
+    const pop = popoverRef.current
+    if (!reactMode || !pop) return
+    pop.removeAttribute('data-flip')
+    const list = pop.closest('[data-testid="message-list"]')
+    const limit = Math.max(list?.getBoundingClientRect().top ?? 0, 0) + 4
+    if (pop.getBoundingClientRect().top < limit) pop.setAttribute('data-flip', 'below')
+    if (reactMode === 'quick') pop.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  }, [reactMode])
 
   // Close the reaction popover on Escape or a press outside it.
   useEffect(() => {
@@ -587,7 +610,18 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       {reactMode && (
         <div ref={popoverRef} className="reaction-popover" data-testid="reaction-popover">
           {reactMode === 'quick' ? (
-            <div className="reaction-picker" role="group" aria-label="Pick a reaction">
+            <div
+              className="reaction-picker"
+              role="group"
+              aria-label="Pick a reaction"
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                const btns = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button'))
+                const i = btns.indexOf(document.activeElement as HTMLElement)
+                e.preventDefault()
+                btns[(i + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]?.focus()
+              }}
+            >
               {QUICK_REACTIONS.map((emoji) => (
                 <button
                   key={emoji}

@@ -78,6 +78,7 @@ export function SidePanel({ conv, meId }: SidePanelProps) {
     <aside
       ref={asideRef}
       className="side-panel"
+      data-palette={conv.theme || undefined}
       role="complementary"
       aria-label={`Details for ${title}`}
       data-testid="side-panel"

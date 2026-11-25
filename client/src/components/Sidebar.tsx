@@ -1,3 +1,4 @@
+import { NotificationCenter } from './NotificationCenter'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { convTitle, nameIn, sortConversations, tabMatches, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
@@ -172,6 +173,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           <IconButton label="New group" testid="new-group-button" onClick={() => onDialog({ kind: 'newGroup' })}>
             <Icon name="users" />
           </IconButton>
+          <NotificationCenter />
           <IconButton label="Settings" testid="settings-button" onClick={() => onDialog({ kind: 'settings' })}>
             <Icon name="sliders" />
           </IconButton>

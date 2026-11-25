@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { actions } from '../actions'
 import { api, errorMessage } from '../api'
-import { NOTIFY_LABEL, notifyLevel } from '../conv'
-import { setConversationPrefs } from '../featureActions'
+import { NOTIFY_LABEL, notifyLevel, otherMember } from '../conv'
+import { useAppState } from '../hooks'
+import { blockUser, setConversationPrefs, unblockUser } from '../featureActions'
 import { store } from '../store'
 import type { Conversation, NotifyLevel } from '../types'
 import { confirmDialog, Menu, toast, type MenuItem } from '../ui'
+import { openPanel } from './panel/panelState'
 import { markConversationRead, setNotifyLevel } from './sidebar/sidebarActions'
 import { FIcon } from './featureIcons'
 import { IconButton } from './Icon'
@@ -37,28 +39,72 @@ function fail(err: unknown) {
   toast.error(errorMessage(err))
 }
 
+/** Opens the info panel and brings its Chat theme section into view. */
+export function openChatTheme(): void {
+  openPanel('info')
+  let tries = 0
+  const reveal = () => {
+    const el = document.querySelector<HTMLElement>('[data-testid="chat-theme-picker"]')
+    if (el) {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+    } else if (tries++ < 10) {
+      window.setTimeout(reveal, 60)
+    }
+  }
+  window.setTimeout(reveal, 60)
+}
+
+/** Confirms (when blocking) and toggles the block on the other person in a DM. */
+export async function toggleBlockUser(other: { id: number; displayName: string }, blocked: boolean): Promise<void> {
+  if (!blocked) {
+    const ok = await confirmDialog({
+      title: `Block ${other.displayName}?`,
+      body: 'They will not be able to message you.',
+      confirmLabel: 'Block',
+      danger: true,
+    })
+    if (!ok) return
+  }
+  try {
+    if (blocked) await unblockUser(other.id)
+    else await blockUser(other.id)
+  } catch (err) {
+    fail(err)
+  }
+}
+
 /**
- * Row menu: pin, mark as read, notifications, archive, leave. Opened by the row's "..." button,
- * the context-menu key or Shift+F10, or a right click. Notification choices replace the main items
- * in the same popover (Back returns), so the flow stays in one menu.
+ * Conversation menu: pin, mark as read, notifications, archive, chat theme, block (DMs), leave (groups).
+ * Used by the sidebar row ("..." button, right click, context-menu key) and the chat header. Items that
+ * do not apply are left out: the suggestion box has no pin, archive, block or leave. Notification
+ * choices replace the main items in the same sheet (Back returns), so the flow stays in one menu.
  */
 export function ConvMenu({
   conv,
   meId,
   anchor,
   onClose,
+  variant = 'row',
 }: {
   conv: Conversation
   meId: number
   anchor: MenuAnchor
   onClose: () => void
+  /** "header" adds the chat details shortcut; the theme shortcut only makes sense for the open chat. */
+  variant?: 'row' | 'header'
 }) {
   const [view, setView] = useState<'main' | 'notify'>('main')
+  const state = useAppState()
   // The UI kit's Menu calls onClose right after every onSelect. Switching view must not close the menu,
   // so the next close request from that same click is swallowed.
   const swallowClose = useRef(false)
   const level = notifyLevel(conv)
-  const isGroup = conv.type === 'group'
+  const isGroup = conv.type === 'group' && !conv.isGlobal
+  const other = conv.type === 'dm' ? otherMember(conv, meId) : undefined
+  const blocked = other ? state.blockedIds.includes(other.id) : false
+  const staff = state.me?.role === 'owner' || state.me?.role === 'admin'
+  const canTheme = variant === 'header' && (!conv.isGlobal || staff)
 
   const switchView = (next: 'main' | 'notify') => {
     swallowClose.current = true
@@ -75,11 +121,15 @@ export function ConvMenu({
   const mainItems: MenuItem[] = [
     {
       label: conv.pinned ? 'Unpin' : 'Pin to top',
-      icon: 'pin',
+      icon: <FIcon name="pin" size={16} />,
+      testid: 'conv-pin',
+      hidden: !!conv.isGlobal,
       onSelect: () => void setConversationPrefs(conv.id, { pinned: !conv.pinned }).catch(fail),
     },
     {
       label: 'Mark as read',
+      icon: 'check',
+      testid: 'conv-mark-read',
       disabled: conv.unreadCount === 0 || !conv.lastMessage,
       onSelect: () => void markConversationRead(conv).catch(fail),
     },
@@ -87,62 +137,74 @@ export function ConvMenu({
       label: 'Notifications',
       icon: level === 'all' ? 'bell' : 'bellOff',
       shortcut: NOTIFY_LABEL[level],
+      testid: 'notify-open',
       onSelect: () => switchView('notify'),
     },
     {
       label: conv.archived ? 'Unarchive' : 'Archive',
-      icon: 'archive',
+      icon: <FIcon name="archive" size={16} />,
+      testid: 'conv-archive',
+      hidden: !!conv.isGlobal,
       onSelect: () => void setConversationPrefs(conv.id, { archived: !conv.archived }).catch(fail),
     },
+    { separator: true },
+    { label: 'Chat theme', icon: 'sparkles', testid: 'conv-theme', hidden: !canTheme, onSelect: openChatTheme },
+    {
+      label: 'Chat details',
+      icon: 'info',
+      testid: 'conv-details',
+      hidden: variant !== 'header',
+      onSelect: () => openPanel('info'),
+    },
+    { separator: true },
+    {
+      label: blocked ? 'Unblock' : 'Block user',
+      icon: <FIcon name="block" size={16} />,
+      danger: true,
+      testid: 'block-user',
+      hidden: !other,
+      onSelect: () => other && void toggleBlockUser(other, blocked),
+    },
+    {
+      label: 'Leave group',
+      icon: 'logout',
+      danger: true,
+      testid: 'conv-leave',
+      hidden: !isGroup,
+      onSelect: () => void leaveGroup(conv, meId).catch(fail),
+    },
   ]
-  if (isGroup) {
-    mainItems.push(
-      { separator: true },
-      {
-        label: 'Leave group',
-        icon: 'logout',
-        danger: true,
-        onSelect: () => void leaveGroup(conv, meId).catch(fail),
-      },
-    )
-  }
 
   const notifyItems: MenuItem[] = [
     ...LEVELS.map(
       (lvl): MenuItem => ({
-        label: `${lvl === level ? '✓ ' : ''}${NOTIFY_LABEL[lvl]}`,
-        icon: lvl === 'none' ? 'bellOff' : 'bell',
+        label: NOTIFY_LABEL[lvl],
+        icon: lvl === 'none' ? 'bellOff' : lvl === 'mentions' ? 'at' : 'bell',
+        checked: lvl === level,
+        testid: `notify-${lvl}`,
         onSelect: () => {
           if (lvl !== level) void setNotifyLevel(conv, lvl).catch(fail)
         },
       }),
     ),
     { separator: true },
-    { label: 'Back', icon: 'chevron-down', onSelect: () => switchView('main') },
+    { label: 'Back', icon: 'back', onSelect: () => switchView('main') },
   ]
 
-  // The UI kit renders the menu in a portal with no test hooks on items, so tag them here.
-  const testids: Record<string, string> = {
-    'Pin to top': 'conv-pin',
-    Unpin: 'conv-pin',
-    Archive: 'conv-archive',
-    Unarchive: 'conv-archive',
-    Notifications: 'notify-open',
-    'Mark as read': 'conv-mark-read',
-    'Leave group': 'conv-leave',
-  }
+  // The Menu element is re-used between views; give it a stable test id and re-focus after the swap.
+  const firstRender = useRef(true)
   useLayoutEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false
+      if (view === 'main') return
+    }
     const root = document.querySelector<HTMLElement>(
       view === 'notify' ? '[role="menu"][aria-label="Notifications"]' : '[role="menu"][aria-label="Conversation options"]',
     )
     if (!root) return
     if (view === 'notify') root.dataset.testid = 'notify-menu'
-    root.querySelectorAll<HTMLElement>('[role="menuitem"]').forEach((el) => {
-      const id = testids[el.dataset.label ?? '']
-      if (id) el.dataset.testid = id
-    })
     // Items were replaced by the view switch: put focus back on the first item.
-    if (!root.contains(document.activeElement)) root.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus()
+    if (!root.contains(document.activeElement)) root.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus()
   })
 
   return (

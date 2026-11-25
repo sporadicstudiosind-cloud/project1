@@ -4,7 +4,7 @@ import { api, errorMessage } from '../../api'
 import { convAvatar, memberName, otherMember, presenceLabel, presenceState } from '../../conv'
 import { useAppState, useUserSearch } from '../../hooks'
 import type { Conversation, Member, MutualConversation, NotifyLevel, UserProfile } from '../../types'
-import { confirmDialog, Menu, toast } from '../../ui'
+import { confirmDialog, Menu, toast, type MenuItem } from '../../ui'
 import { Avatar, PresenceDot } from '../Avatar'
 import { UserResults } from '../UserResults'
 import { IconButton } from '../Icon'
@@ -465,18 +465,20 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
   }
 
   const menuItems = (m: Member, anchor: HTMLElement) => {
-    const list: { label: string; danger?: boolean; testid?: string; onSelect: () => void }[] = [
+    const list: MenuItem[] = [
       {
         label: 'View profile',
+        icon: 'users',
+        testid: 'member-profile',
         onSelect: () => {
           const r = anchor.getBoundingClientRect()
           dispatchProfile({ userId: m.id, x: r.left, y: r.bottom + 6 })
         },
       },
-      { label: 'Set nickname', testid: 'set-nickname', onSelect: () => void promptNickname(conv, m, meId) },
+      { label: m.nickname ? 'Change nickname' : 'Set nickname', icon: 'edit', testid: 'set-nickname', onSelect: () => void promptNickname(conv, m, meId) },
     ]
     if (canManage && m.id !== meId && m.role !== 'owner') {
-      list.push({ label: 'Remove from group', danger: true, onSelect: () => void removeMember(m) })
+      list.push({ separator: true }, { label: 'Remove from group', icon: 'logout', danger: true, testid: 'member-remove', onSelect: () => void removeMember(m) })
     }
     return list
   }
@@ -555,7 +557,11 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
               label={`Options for ${m.displayName}`}
               testid="panel-member-menu"
               aria-haspopup="menu"
-              onClick={(e) => setMenu({ anchor: e.currentTarget, member: m })}
+              aria-expanded={menu?.member.id === m.id}
+              onClick={(e) => {
+                const anchor = e.currentTarget
+                setMenu((cur) => (cur?.member.id === m.id ? null : { anchor, member: m }))
+              }}
             >
               <FIcon name="more" size={16} />
             </IconButton>

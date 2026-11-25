@@ -317,7 +317,8 @@ export function reducer(state: State, action: Action): State {
           ...c,
           lastMessage: m,
           updatedAt: Math.max(c.updatedAt, m.createdAt),
-          unreadCount: action.countUnread && !mine ? c.unreadCount + 1 : c.unreadCount,
+          // Already loaded (a refetch or the POST response got there first): the server's unread count includes it.
+          unreadCount: action.countUnread && !mine && !existing ? c.unreadCount + 1 : c.unreadCount,
         })
       }
       const bucket = state.messages[cid]

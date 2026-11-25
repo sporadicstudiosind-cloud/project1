@@ -34,7 +34,7 @@ export function bindStaffActions(): () => void {
     const me = store.getState().me
     if (!me || me.role !== 'owner' || !p?.admin) return
     if (p.admin.id === me.id) return
-    toast.info(staffActionSentence(p), { duration: 7000 })
+    toast.info(staffActionSentence(p), { duration: 7000, title: 'Staff action', notify: 'staff' })
   }
   socket.on('staff:action', onAction)
   return () => socket.off('staff:action', onAction)

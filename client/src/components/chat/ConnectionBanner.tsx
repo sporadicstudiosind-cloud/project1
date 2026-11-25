@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { toast } from '../../ui'
 import { socket } from '../../socket'
-import { usePresence } from '../../motion/usePresence'
 import './scroll.css'
 
 type Status = 'idle' | 'connected' | 'reconnecting' | 'offline'
@@ -65,24 +65,23 @@ function start(): void {
 }
 start()
 
-/** Slim status bar for the socket connection: "Reconnecting…", "You're offline", and a brief "Connected". */
+/** Connection status as a toast at the top: "Reconnecting…" / "You're offline" stay until fixed, then "Connected" briefly. */
 export function ConnectionBanner() {
   const current = useSyncExternalStore(subscribe, getStatus)
-  // The last visible status, so the banner can fade out with its text still in place.
-  const [shown, setShown] = useState<Exclude<Status, 'idle'>>(current === 'idle' ? 'connected' : current)
-  if (current !== 'idle' && current !== shown) setShown(current)
-  const { present, closing } = usePresence(current !== 'idle', 200)
-  if (!present) return null
-  return (
-    <div
-      className="connection-banner"
-      role="status"
-      data-state={shown}
-      data-closing={closing ? '' : undefined}
-      inert={closing}
-      data-testid="connection-banner"
-    >
-      {TEXT[shown]}
-    </div>
-  )
+  const id = useRef<number | null>(null)
+  useEffect(() => {
+    if (current === 'idle') {
+      if (id.current != null) toast.dismiss(id.current)
+      id.current = null
+      return
+    }
+    const kind = current === 'connected' ? 'success' : 'info'
+    if (id.current == null) {
+      id.current = current === 'connected' ? null : toast.info(TEXT[current], { duration: 0, title: 'Connection', testid: 'connection-banner' })
+    } else {
+      toast.update(id.current, { message: TEXT[current], kind, duration: current === 'connected' ? CONNECTED_MS : 0 })
+      if (current === 'connected') id.current = null
+    }
+  }, [current])
+  return null
 }

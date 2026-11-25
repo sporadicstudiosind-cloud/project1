@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Me } from '../types'
 import { Modal } from './Modal'
 import { AccountSection } from './settings/AccountSection'
@@ -26,6 +26,11 @@ export function SettingsModal({
 }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const tabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({})
+
+  // On phones the tab row scrolls sideways: keep the selected tab in view.
+  useEffect(() => {
+    tabRefs.current[tab]?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [tab])
 
   const focusTab = (index: number) => {
     const next = SETTINGS_TABS[(index + SETTINGS_TABS.length) % SETTINGS_TABS.length]

@@ -13,6 +13,7 @@ import { saveMentions, emitMentions } from '../mentions';
 import { notifyNewMessage } from '../push';
 import { queueModeration } from '../moderation';
 import { screenBlocklist, recordBlocklistFlags } from '../blocklist';
+import { isStaff } from '../permissions';
 
 // Port of server/src/routes/features.js. Mounted at the app root, so every path here is complete.
 // Auth is applied per route (requireAuth), never via router-wide middleware.
@@ -348,6 +349,9 @@ r.post('/api/messages/:messageId/star', requireAuth, async (c) => {
   const msg = await first<{ conversation_id: number }>(env.DB, 'SELECT conversation_id FROM messages WHERE id = ?', mid);
   if (!msg) throw new HttpError(404, 'Message not found');
   await requireMember(c, msg.conversation_id);
+  if (input.starred && (await first(env.DB, 'SELECT 1 AS hit FROM messages WHERE id = ? AND deleted_at IS NOT NULL', mid))) {
+    throw new HttpError(400, 'Cannot star a deleted message');
+  }
   if (input.starred) await run(env.DB, 'INSERT OR IGNORE INTO stars (user_id, message_id, created_at) VALUES (?, ?, ?)', me, mid, now());
   else await run(env.DB, 'DELETE FROM stars WHERE user_id = ? AND message_id = ?', me, mid);
   return c.body(null, 204);
@@ -366,8 +370,8 @@ r.get('/api/stars', requireAuth, async (c) => {
   const rows = await all<any>(c.env.DB, `SELECT m.* FROM stars s
       JOIN messages m ON m.id = s.message_id
       JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = s.user_id
-      WHERE s.user_id = ? AND m.deleted_at IS NULL AND (? IS NULL OR m.id < ?)
-      ORDER BY m.id DESC LIMIT ?`, me.id, cursor, cursor, limit + 1);
+      WHERE s.user_id = ? AND m.deleted_at IS NULL AND (m.hidden_at IS NULL OR m.user_id = ? OR ? = 1) AND (? IS NULL OR m.id < ?)
+      ORDER BY m.id DESC LIMIT ?`, me.id, me.id, isStaff(me.role) ? 1 : 0, cursor, cursor, limit + 1);
   const hasMore = rows.length > limit;
   return c.json({ messages: await serializeMessages(c.env, rows.slice(0, limit), me, await online(c)), hasMore });
 });

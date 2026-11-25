@@ -16,7 +16,7 @@ import { isModerationActive, queueModeration, classifyNow, flagMessage } from '.
 import { saveMentions, emitMentions } from '../mentions';
 import { screenBlocklist, recordBlocklistFlags, type BlocklistMatch } from '../blocklist';
 import { searchMessagesHandler } from './conversations';
-import { isStaff } from '../permissions';
+import { isSiteAdmin } from '../permissions';
 import { GIF_URL_RE } from '../gifs';
 import { notifyNewMessage } from '../push';
 
@@ -106,7 +106,7 @@ async function enforceSlowMode(c: Ctx, conv: any, member: any) {
   const slow = Number(conv.slow_mode_seconds ?? 0);
   if (!(slow > 0)) return;
   const user = c.get('user');
-  const exempt = isStaff(user.role) || (conv.type === 'group' && ['owner', 'admin'].includes(member.role));
+  const exempt = isSiteAdmin(user.role) || (conv.type === 'group' && ['owner', 'admin'].includes(member.role));
   if (exempt) return;
   const t = now();
   const last = await first<{ t: number | null }>(c.env.DB,

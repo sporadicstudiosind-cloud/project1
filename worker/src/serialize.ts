@@ -45,13 +45,28 @@ const group = <T, K>(rows: T[], key: (r: T) => K) => {
 
 /** Serialize message rows for a viewer (null = generic broadcast, treated as non-admin). Order is preserved. */
 // ---- emoji ---- quiz info for one viewer: the answer is only revealed once they have voted.
-function quizFor(p: any, opts: any[], answered: boolean) {
+export function quizFor(p: any, opts: any[], answered: boolean) {
   if (p.quiz_correct == null) return null;
   if (!answered) return { answered: false };
   return {
     answered: true, correctOptionIndex: p.quiz_correct, correctOptionId: opts[p.quiz_correct]?.id ?? null,
     ...(p.quiz_explanation ? { explanation: p.quiz_explanation } : {}),
   };
+}
+
+/**
+ * Marks a replyTo with whether its target is hidden (non-enumerable, so it never reaches JSON). Per-viewer copies built
+ * from one full-visibility serialization use viewerReplyTo to blank the quoted text of a hidden target again.
+ */
+function withReplyHidden<T extends object>(rt: T, hidden: boolean): T {
+  Object.defineProperty(rt, 'hiddenTarget', { value: hidden, enumerable: false });
+  return rt;
+}
+/** replyTo as one viewer may see it, derived from a copy serialized with full (staff) visibility. */
+export function viewerReplyTo(full: any, viewer: { id: number; role: string }) {
+  const rt = full.replyTo;
+  if (!rt || !rt.hiddenTarget || rt.deleted || isStaffViewer(viewer) || viewer.id === rt.author.id) return rt;
+  return { ...rt, body: '' };
 }
 
 export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | null, online: Set<number> = new Set()) {
@@ -110,7 +125,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     return {
       id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online),
       body: blank ? '' : m.body,
-      replyTo: r ? { id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra?.display_name ?? 'Deleted user' } } : null,
+      replyTo: r ? withReplyHidden({ id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra?.display_name ?? 'Deleted user' } }, r.hidden_at != null) : null,
       attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
       createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
       reactions: [...rx].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
@@ -245,6 +260,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     out[v.id] = {
       ...full,
       starred: starrers.has(v.id),
+      replyTo: viewerReplyTo(full, v),
       body: blank ? '' : full.body,
       attachment: blank ? null : full.attachment,
       moderation: admin ? full.moderation : modPublic,

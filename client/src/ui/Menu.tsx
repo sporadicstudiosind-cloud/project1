@@ -10,8 +10,7 @@ import {
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { Icon, isIconName, type IconName } from '../components/Icon'
-import { useIsTouch } from './hooks'
-import { useFocusReturn } from './focus'
+import { useMediaQuery } from './hooks'
 import { useEscape } from './overlays'
 import { Kbd } from './primitives'
 
@@ -26,6 +25,10 @@ export interface MenuItem {
   shortcut?: string
   /** Renders a divider instead of an item. */
   separator?: boolean
+  /** Leaves the item out entirely (handy for permission-gated entries). */
+  hidden?: boolean
+  /** Shows a check mark and sets aria-checked (the item becomes a menuitemradio). */
+  checked?: boolean
   /** Rendered as data-testid on the item. */
   testid?: string
 }
@@ -70,7 +73,25 @@ function renderIcon(icon: IconName | ReactNode) {
   return icon
 }
 
-const ITEM_SELECTOR = '[role="menuitem"]:not([disabled])'
+const ITEM_SELECTOR = '[role^="menuitem"]:not([disabled])'
+
+/** Phones and touch devices get a bottom sheet instead of a popover. */
+export const SHEET_QUERY = '(hover: none), (max-width: 640px)'
+
+/** Only one menu is open at a time: opening a new one closes the previous. */
+let closeCurrent: (() => void) | null = null
+
+/** Drops hidden items and tidies separators: none at the ends, never two in a row. */
+function tidy(items: MenuItem[]): MenuItem[] {
+  const out: MenuItem[] = []
+  for (const it of items) {
+    if (it.hidden) continue
+    if (it.separator && (out.length === 0 || out[out.length - 1].separator)) continue
+    out.push(it)
+  }
+  while (out.length && out[out.length - 1].separator) out.pop()
+  return out
+}
 
 /**
  * Action menu. Arrow keys, Home and End move between items; Enter or Space activates; typing letters
@@ -78,14 +99,41 @@ const ITEM_SELECTOR = '[role="menuitem"]:not([disabled])'
  * Closes on an outside click and on scroll or resize. On touch devices (hover: none) it renders as a
  * bottom sheet. Menus render in a portal, so they are not clipped by their container.
  */
-export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
-  const touch = useIsTouch()
+export function Menu({ items: rawItems, anchor, onClose, label = 'Menu' }: MenuProps) {
+  const touch = useMediaQuery(SHEET_QUERY)
+  const items = tidy(rawItems)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const typeahead = useRef({ text: '', at: 0 })
 
-  useFocusReturn(menuRef, true)
+  // Remember what had focus when the menu rendered (before anything moves focus into it) and give
+  // focus back to the trigger on close, unless the chosen action already moved it somewhere else.
+  const [trigger] = useState<Element | null>(() => document.activeElement)
+  const anchorRef = useRef(anchor)
+  anchorRef.current = anchor
+  useEffect(() => {
+    return () => {
+      const cur = document.activeElement
+      const lost = !cur || cur === document.body || menuRef.current?.contains(cur)
+      if (!lost) return
+      const a = anchorRef.current
+      const target = a instanceof HTMLElement && a.isConnected ? a : trigger
+      if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true })
+    }
+  }, [trigger])
   useEscape(onClose)
+
+  // Opening a menu closes any other that is open.
+  useEffect(() => {
+    const mine = () => closeRef.current()
+    if (closeCurrent && closeCurrent !== mine) closeCurrent()
+    closeCurrent = mine
+    return () => {
+      if (closeCurrent === mine) closeCurrent = null
+    }
+  }, [])
 
   // Position below the anchor (or at the point), flipping to stay in the viewport.
   useLayoutEffect(() => {
@@ -111,6 +159,8 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
       const target = e.target
       if (!(target instanceof Node)) return
       if (menuRef.current?.contains(target)) return
+      // The sheet's scrim closes on click, so the tap does not fall through to what is underneath.
+      if (target instanceof Element && target.classList.contains('ui-menu-scrim')) return
       if (anchor instanceof Element && anchor.contains(target)) return
       onClose()
     }
@@ -120,6 +170,7 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
 
   // Scrolling or resizing the page would leave a fixed menu floating, so close it.
   useEffect(() => {
+    if (touch) return // the sheet is pinned to the bottom and the scrim blocks scrolling
     const onMove = (e: Event) => {
       if (e.target instanceof Node && menuRef.current?.contains(e.target)) return
       onClose()
@@ -130,7 +181,7 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
       window.removeEventListener('resize', onMove)
       window.removeEventListener('scroll', onMove, true)
     }
-  }, [onClose])
+  }, [onClose, touch])
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const menu = menuRef.current
@@ -197,8 +248,9 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
           <button
             key={`${item.label ?? ''}-${i}`}
             type="button"
-            role="menuitem"
-            className={`ui-menu-item${item.danger ? ' is-danger' : ''}`}
+            role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={item.checked}
+            className={`ui-menu-item${item.danger ? ' is-danger' : ''}${item.checked ? ' is-checked' : ''}`}
             data-label={item.label ?? ''}
             data-testid={item.testid}
             disabled={item.disabled}
@@ -209,6 +261,7 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
           >
             {renderIcon(item.icon)}
             <span className="ui-menu-label">{item.label}</span>
+            {item.checked && <Icon name="check" size={16} />}
             {item.shortcut && (
               <span className="ui-menu-shortcut" aria-hidden="true">
                 <Kbd>{item.shortcut}</Kbd>
@@ -222,7 +275,7 @@ export function Menu({ items, anchor, onClose, label = 'Menu' }: MenuProps) {
 
   return createPortal(
     <>
-      {touch && <div className="ui-menu-scrim" data-ui-overlay />}
+      {touch && <div className="ui-menu-scrim" data-ui-overlay onClick={onClose} />}
       {content}
     </>,
     document.body,

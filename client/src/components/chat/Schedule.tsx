@@ -147,9 +147,14 @@ export function ScheduledChip({ conversationId }: { conversationId: number }) {
   const [editing, setEditing] = useState<{ id: number; body: string; when: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // A slow response for the conversation the viewer just left must not overwrite the one now open.
+  const currentConv = useRef(conversationId)
+  currentConv.current = conversationId
+
   const load = async () => {
     try {
       const res = await req<{ scheduled: ScheduledMessage[] }>('GET', `/scheduled?conversationId=${conversationId}`)
+      if (currentConv.current !== conversationId) return
       setItems(res.scheduled)
     } catch {
       /* Keep the last known list; a transient failure should not hide pending messages. */

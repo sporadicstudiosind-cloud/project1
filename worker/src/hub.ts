@@ -256,3 +256,23 @@ export async function onlineSet(env: Env): Promise<Set<number>> {
 export async function disconnectUser(env: Env, userId: number) {
   try { await hub(env).disconnect(userId); } catch { /* ignore */ }
 }
+
+/**
+ * Tells the members of many conversations to refetch them (`conversation:updated` with just the id: the client refetches
+ * by id anyway). One query for all members plus one hub call per conversation, so a user who sat in dozens of chats
+ * cannot blow the free-plan per-request budget the way a per-conversation serialization loop would. The suggestion box
+ * (everyone is a member, no member list) is skipped.
+ */
+export async function emitConversationRefresh(env: Env, convIds: number[], max = 40) {
+  const ids = [...new Set(convIds)].slice(0, max);
+  if (!ids.length) return;
+  const rows = await all<{ conversation_id: number; user_id: number }>(env.DB,
+    `SELECT cm.conversation_id, cm.user_id FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+      WHERE c.is_global = 0 AND cm.conversation_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
+  const byConv = new Map<number, number[]>();
+  for (const r of rows) {
+    if (!byConv.has(r.conversation_id)) byConv.set(r.conversation_id, []);
+    byConv.get(r.conversation_id)!.push(r.user_id);
+  }
+  for (const [id, users] of byConv) await emitToUsers(env, users, 'conversation:updated', { id });
+}

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AppEnv, Env, UserRow } from '../env';
 import { all, batch, first, now, run, stmt } from '../db';
 import { body, query, idParam, HttpError, later, need, requirePerm, requireAuth, requireStaff, online, type Ctx } from '../http';
-import { hub, disconnectUser, emitToConversation, emitToUser, emitToUsers, conversationMemberIds } from '../hub';
+import { hub, disconnectUser, emitConversationRefresh, emitToConversation, emitToUser, emitToUsers, conversationMemberIds } from '../hub';
 import { hashPassword, verifyPassword } from '../security';
 import {
   recomputeStrikes, serializeFlags, moderationStatus, testConnection, moderationStats, emitMessages, strikesStmt,
@@ -806,10 +806,7 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   await disconnectUser(env, uid);
   // Refresh each surviving conversation for its remaining members (one serialization per conversation, after the response).
   later(c, (async () => {
-    for (const { id: cid } of survivors) {
-      const ids = await conversationMemberIds(env, cid);
-      await emitToUsers(env, ids, 'conversation:updated', null, await perMemberConversations(env, cid, ids, on));
-    }
+    await emitConversationRefresh(env, survivors.map((x) => x.id));
   })());
   notifyOwner(c, s, actor, 'user.delete', { type: 'user', id: uid, label: `${target.display_name} (@${target.username})` });
   return c.body(null, 204);

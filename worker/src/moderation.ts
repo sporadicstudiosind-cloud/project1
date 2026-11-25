@@ -2,7 +2,7 @@ import { isTrivial } from './severe-filter';
 import type { Env, UserRow } from './env';
 import { all, batch, first, inList, now, run, stmt } from './db';
 import { audit, getAllSettings, type Settings } from './settings';
-import { serializeMessage, serializeMessages, toMe, toPublicUser } from './serialize';
+import { quizFor, serializeMessage, serializeMessages, toMe, toPublicUser, viewerReplyTo } from './serialize';
 import { disconnectUser, emitToStaff, emitToConversation, emitToUser, emitToUsers, hub, onlineSet } from './hub';
 import { isStaff } from './permissions';
 import { permissionsFor } from './settings';
@@ -258,6 +258,9 @@ export async function emitMessages(env: Env, ids: number[]): Promise<number> {
         WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(rows.map((r) => r.id))),
     onlineSet(env),
   ]);
+  const quizRows = new Map((await all<any>(env.DB,
+    'SELECT message_id, quiz_correct, quiz_explanation FROM polls WHERE message_id IN (SELECT value FROM json_each(?)) AND quiz_correct IS NOT NULL',
+    JSON.stringify(rows.map((r) => r.id)))).map((p) => [p.message_id as number, p]));
   const full: any[] = await serializeMessages(env, rows, { id: -1, role: 'admin' }, on);
   const viewersBy = new Map<number, { id: number; role: string }[]>();
   for (const m of members) {
@@ -278,11 +281,13 @@ export async function emitMessages(env: Env, ids: number[]): Promise<number> {
       const { flagId, ...modPublic } = f.moderation as any;
       perUser[v.id] = {
         ...f,
+        replyTo: viewerReplyTo(f, v),
         body: blank ? '' : f.body,
         attachment: blank ? null : f.attachment,
         moderation: admin ? f.moderation : modPublic,
         poll: blank || !f.poll ? null : {
           ...f.poll,
+          quiz: quizRows.has(row.id) ? quizFor(quizRows.get(row.id), f.poll.options, mv.some((x) => x.user_id === v.id)) : null,
           options: f.poll.options.map((o: any) => ({ ...o, mine: mv.some((x) => x.option_id === o.id && x.user_id === v.id) })),
         },
       };

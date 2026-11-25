@@ -70,8 +70,17 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       const t = e.target as Node
       if (!extrasRef.current?.contains(t) && !(t as HTMLElement).closest?.('.composer-more')) setExtrasOpen(false)
     }
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setExtrasOpen(false)
+      document.querySelector<HTMLElement>('[data-testid="composer-more"]')?.focus()
+    }
     document.addEventListener('pointerdown', down)
-    return () => document.removeEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('keydown', key)
+    }
   }, [extrasOpen])
   const gifsOn = useGifsEnabled()
   const [dragging, setDragging] = useState(false)
@@ -523,11 +532,12 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           data-testid="composer-more"
           aria-label={extrasOpen ? 'Hide more options' : 'More options'}
           aria-expanded={extrasOpen}
+          aria-haspopup="true"
           onClick={() => setExtrasOpen((o) => !o)}
         >
           <Icon name="plus" />
         </button>
-        <div className={`composer-extras${extrasOpen ? ' open' : ''}`} ref={extrasRef}>
+        <div className={`composer-extras${extrasOpen ? ' open' : ''}`} ref={extrasRef} role="group" aria-label="Attach and record">
         <span className="composer-extra" onClickCapture={() => setExtrasOpen(false)}>
         <IconButton label="Attach file" onClick={() => fileRef.current?.click()} disabled={suspendedUntil !== null}>
           <Icon name="paperclip" />

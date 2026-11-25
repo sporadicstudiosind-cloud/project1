@@ -1,7 +1,9 @@
 import { useEffect, useRef, type TouchEvent } from 'react'
 import { api, errorMessage } from '../../api'
 import { store } from '../../store'
-import { Menu, confirmDialog, toast } from '../../ui'
+import { Menu, confirmDialog, toast, type MenuItem as UiMenuItem } from '../../ui'
+import { can } from '../admin/access'
+import { FIcon } from '../featureIcons'
 import type { Conversation, Me, Message } from '../../types'
 
 /** Actions a message menu (right-click, "more" button, long-press) can trigger. */
@@ -16,20 +18,17 @@ export type MessageAction =
   | 'forward'
   | 'replies'
   | 'edit'
+  | 'hide'
   | 'delete'
   | 'report'
 
-export interface MenuItem {
-  label: string
-  onSelect: () => void
-  danger?: boolean
-  disabled?: boolean
-  separator?: boolean
-}
-
+export type MenuItem = UiMenuItem
 export type MenuAnchor = HTMLElement | { x: number; y: number }
 
-/** Items for one message. Pending (not yet saved) and deleted messages get no actions. */
+/**
+ * Items for one message, in groups: respond, keep/share, thread, own-message edits, staff, then the
+ * destructive item last. Pending (not yet saved) and deleted messages get no actions.
+ */
 export function messageMenuItems(
   msg: Message,
   conv: Conversation,
@@ -40,28 +39,35 @@ export function messageMenuItems(
   const mine = msg.userId === me.id
   const canPin = conv.type === 'dm' || conv.myRole === 'owner' || conv.myRole === 'admin'
   const hasBody = msg.body.trim().length > 0
-  const item = (label: string, action: MessageAction, extra: Partial<MenuItem> = {}): MenuItem => ({
+  const staffHide = !mine && can(me, 'hide_messages')
+  const item = (label: string, action: MessageAction, icon: MenuItem['icon'], extra: Partial<MenuItem> = {}): MenuItem => ({
     label,
+    icon,
+    testid: `msg-action-${action}`,
     onSelect: () => run(action),
     ...extra,
   })
-  const sep: MenuItem = { label: '', onSelect: () => {}, separator: true }
+  const sep: MenuItem = { separator: true }
+  const replies = msg.replyCount ?? 0
 
-  const items: MenuItem[] = [item('Reply', 'reply'), item('React', 'react')]
-  if (hasBody) items.push(item('Copy text', 'copy'), item('Quote', 'quote'))
-  items.push(item('Copy link', 'link'))
-  items.push(item(msg.starred ? 'Unstar' : 'Star', 'star'))
-  if (canPin) items.push(item(msg.pinned ? 'Unpin' : 'Pin', 'pin'))
-  items.push(item('Forward', 'forward'))
-  if ((msg.replyCount ?? 0) > 0) {
-    items.push(sep, item(`View ${msg.replyCount} ${msg.replyCount === 1 ? 'reply' : 'replies'}`, 'replies'))
-  }
-  if (mine) {
-    items.push(sep, item('Edit', 'edit'), item('Delete', 'delete', { danger: true }))
-  } else {
-    items.push(sep, item('Report', 'report', { danger: true }))
-  }
-  return items
+  return [
+    item('Reply', 'reply', 'reply'),
+    item('React', 'react', 'smile'),
+    sep,
+    item('Copy text', 'copy', 'copy', { hidden: !hasBody }),
+    item('Quote', 'quote', 'quote', { hidden: !hasBody }),
+    item('Copy link', 'link', 'link'),
+    item('Forward', 'forward', <FIcon name="forward" size={16} />),
+    sep,
+    item(msg.starred ? 'Unstar' : 'Star', 'star', msg.starred ? 'star-filled' : 'star'),
+    item(msg.pinned ? 'Unpin' : 'Pin', 'pin', <FIcon name="pin" size={16} />, { hidden: !canPin }),
+    item(`Jump to thread (${replies} ${replies === 1 ? 'reply' : 'replies'})`, 'replies', 'thread', { hidden: replies === 0 }),
+    sep,
+    item('Edit', 'edit', 'edit', { hidden: !mine }),
+    item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !staffHide }),
+    item('Delete', 'delete', 'trash', { danger: true, hidden: !mine }),
+    item('Report', 'report', 'flag', { danger: true, hidden: mine }),
+  ]
 }
 
 interface MessageMenuProps {
@@ -78,7 +84,7 @@ export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: Messag
     onClose()
     onAction(action)
   })
-  return <Menu items={items} anchor={anchor} onClose={onClose} />
+  return <Menu items={items} anchor={anchor} onClose={onClose} label="Message actions" />
 }
 
 /** Quote text for the composer: each line prefixed with "> ". */

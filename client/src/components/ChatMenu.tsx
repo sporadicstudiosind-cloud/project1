@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { errorMessage } from '../api'
-import { blockUser, unblockUser } from '../featureActions'
-import { otherMember } from '../conv'
-import { useAppState } from '../hooks'
+import { unblockUser } from '../featureActions'
 import type { Conversation } from '../types'
-import { confirmDialog, toast } from '../ui'
+import { ConvMenu } from './ConvMenu'
 import { ProfileLayer } from './panel/ProfileCard'
 import { SidePanel } from './panel/SidePanel'
 import { togglePanel, usePanelState } from './panel/panelState'
@@ -27,43 +25,8 @@ function InfoIcon() {
  * Also mounts the side panel and the profile popover layer, which render through portals.
  */
 export function ChatMenu({ conv, meId }: { conv: Conversation; meId: number }) {
-  const state = useAppState()
   const panel = usePanelState()
-  const other = otherMember(conv, meId)
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: globalThis.MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
-
-  const showDmMenu = conv.type === 'dm' && !!other
-  const blocked = other ? state.blockedIds.includes(other.id) : false
-
-  const toggleBlock = async () => {
-    setOpen(false)
-    if (!other) return
-    if (!blocked) {
-      const ok = await confirmDialog({
-        title: `Block ${other.displayName}?`,
-        body: 'They will not be able to message you.',
-        confirmLabel: 'Block',
-        danger: true,
-      })
-      if (!ok) return
-    }
-    try {
-      if (blocked) await unblockUser(other.id)
-      else await blockUser(other.id)
-    } catch (err) {
-      toast.error(errorMessage(err))
-    }
-  }
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
 
   return (
     <>
@@ -77,21 +40,19 @@ export function ChatMenu({ conv, meId }: { conv: Conversation; meId: number }) {
         <InfoIcon />
       </IconButton>
 
-      {showDmMenu && (
-        <div className="conv-menu-wrap" ref={rootRef}>
-          <IconButton label="Chat options" testid="chat-menu" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            <FIcon name="more" size={18} />
-          </IconButton>
-          {open && (
-            <div className="conv-menu-pop chat-menu-pop" role="menu">
-              <button type="button" role="menuitem" data-testid="block-user" onClick={() => void toggleBlock()}>
-                <FIcon name="block" size={14} />
-                {blocked ? 'Unblock' : 'Block user'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      <IconButton
+        label="Chat options"
+        testid="chat-menu"
+        aria-haspopup="menu"
+        aria-expanded={anchor !== null}
+        onClick={(e) => {
+          const el = e.currentTarget
+          setAnchor((a) => (a ? null : el))
+        }}
+      >
+        <FIcon name="more" size={18} />
+      </IconButton>
+      {anchor && <ConvMenu conv={conv} meId={meId} anchor={anchor} variant="header" onClose={() => setAnchor(null)} />}
 
       <SidePanel conv={conv} meId={meId} />
       <ProfileLayer />

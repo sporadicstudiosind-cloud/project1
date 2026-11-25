@@ -121,8 +121,8 @@ router.post('/api/conversations/:id/messages/:messageId/pin', requireAuth, valid
   });
 
   if (changed.length > 0) {
-    const i = io(req);
-    if (i) for (const id of changed) emitToConversation(i, convId, 'message:updated', serializeMessage(id, null));
+    // Per-viewer copies: a room broadcast (no viewer) would reset each member's star, poll vote and quiz state.
+    for (const id of changed) emitMessageToMembers(req, convId, 'message:updated', id);
     emitConversationToMembers(req, convId);
   }
   res.json({ message: serializeMessage(mid, req.user) });

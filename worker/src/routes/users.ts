@@ -33,9 +33,9 @@ const patchMeSchema = z.object({
   discoverable: z.boolean().optional(),
   theme: z.string().max(32).nullable().optional(), // palette id or null (Auto); must be unlocked
   customStatus: z.object({
-    text: z.string().trim().max(80),
-    emoji: z.string().trim().max(16).optional(),
-    expiresAt: z.number().int().nullable().optional(),
+    text: z.string().trim().max(80).default(''),
+    emoji: z.string().trim().max(16).default(''),
+    expiresAt: z.number().int().positive().nullable().default(null),
   }).nullable().optional(),
 });
 
@@ -151,6 +151,7 @@ r.patch('/me', async (c) => {
   // Custom status: null or an empty status clears all three columns; expired statuses are hidden by the serializer.
   if (input.customStatus !== undefined) {
     const cs = input.customStatus;
+    if (cs && cs.expiresAt != null && cs.expiresAt <= Date.now()) throw new HttpError(400, 'customStatus.expiresAt: must be in the future');
     const clear = cs == null || (!cs.text && !cs.emoji);
     sets.push('status_text = ?', 'status_emoji = ?', 'status_expires_at = ?');
     vals.push(clear ? null : cs!.text, clear ? null : (cs!.emoji ?? ''), clear ? null : (cs!.expiresAt ?? null));
