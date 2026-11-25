@@ -60,6 +60,10 @@ export function markConversationRead(conversationId: number) {
   }
 }
 export function clearNotifs() { items = []; save() }
+/** Remove every notification of one kind (e.g. 'update' once the new version is running). */
+export function removeNotifs(kind: NotifKind) {
+  if (items.some((n) => n.kind === kind)) { items = items.filter((n) => n.kind !== kind); save() }
+}
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l) }
 export const useNotifs = () => useSyncExternalStore(subscribe, () => items)

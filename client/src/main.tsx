@@ -17,6 +17,10 @@ import './chattheme.css'
 import './menus.css'
 import { initChatBg } from './chatbg'
 initChatBg()
+// Remember the last input type so touch/mouse users don't get keyboard focus rings on menus.
+for (const [ev, kind] of [['pointerdown', 'pointer'], ['keydown', 'keyboard']] as const) {
+  window.addEventListener(ev, () => { document.documentElement.dataset.input = kind }, { capture: true, passive: true })
+}
 import { tellServiceWorker } from './notifications/settings'
 tellServiceWorker()
 import { initPalette } from './palette'

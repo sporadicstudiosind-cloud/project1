@@ -42,6 +42,8 @@ export interface MenuProps {
   onClose: () => void
   /** Accessible name for the menu. */
   label?: string
+  /** Optional content above the items (e.g. a quick-reaction row). */
+  header?: ReactNode
 }
 
 interface Box {
@@ -99,7 +101,7 @@ function tidy(items: MenuItem[]): MenuItem[] {
  * Closes on an outside click and on scroll or resize. On touch devices (hover: none) it renders as a
  * bottom sheet. Menus render in a portal, so they are not clipped by their container.
  */
-export function Menu({ items: rawItems, anchor, onClose, label = 'Menu' }: MenuProps) {
+export function Menu({ items: rawItems, anchor, onClose, label = 'Menu', header }: MenuProps) {
   const touch = useMediaQuery(SHEET_QUERY)
   const items = tidy(rawItems)
   const closeRef = useRef(onClose)
@@ -241,6 +243,7 @@ export function Menu({ items: rawItems, anchor, onClose, label = 'Menu' }: MenuP
       style={touch ? undefined : { left: pos?.left ?? 0, top: pos?.top ?? 0 }}
       onKeyDown={onKeyDown}
     >
+      {header}
       {items.map((item, i) =>
         item.separator ? (
           <div key={`sep-${i}`} className="ui-menu-sep" role="separator" />

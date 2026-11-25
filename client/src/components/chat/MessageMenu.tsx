@@ -1,3 +1,4 @@
+import { actions } from '../../actions'
 import { useEffect, useRef, type TouchEvent } from 'react'
 import { api, errorMessage } from '../../api'
 import { store } from '../../store'
@@ -79,12 +80,33 @@ interface MessageMenuProps {
   onClose: () => void
 }
 
+const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🔥']
+
 export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: MessageMenuProps) {
   const items = messageMenuItems(msg, conv, me, (action) => {
     onClose()
     onAction(action)
   })
-  return <Menu items={items} anchor={anchor} onClose={onClose} label="Message actions" />
+  const quick = !msg.deleted && msg.kind !== 'system' ? (
+    <div className="ui-menu-quick" role="group" aria-label="Quick reactions">
+      {QUICK.map((e) => (
+        <button
+          key={e}
+          type="button"
+          className="ui-menu-quick-btn"
+          aria-label={`React ${e}`}
+          data-testid="quick-react"
+          onClick={() => {
+            onClose()
+            void actions.toggleReaction(msg.conversationId, msg.id, e).catch(() => {})
+          }}
+        >
+          {e}
+        </button>
+      ))}
+    </div>
+  ) : null
+  return <Menu items={items} anchor={anchor} onClose={onClose} label="Message actions" header={quick} />
 }
 
 /** Quote text for the composer: each line prefixed with "> ". */

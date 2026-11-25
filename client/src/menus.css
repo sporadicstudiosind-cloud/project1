@@ -97,3 +97,30 @@
 @media (max-width: 640px) {
   .composer-extras { max-width: calc(100vw - 16px); z-index: 40; }
 }
+
+/* ---- Touch fixes: no sticky hover after a tap, no focus ring when a menu opens by touch ---- */
+@media (hover: none) {
+  .ui-menu-item:hover:not(:disabled):not(:focus-visible) { background: transparent; }
+  .ui-menu-item.is-danger:hover:not(:disabled):not(:focus-visible) { background: transparent; }
+}
+html[data-input='pointer'] .ui-menu-item:focus-visible { outline: none; }
+html[data-input='pointer'] .ui-menu-item:focus-visible:not(:hover) { background: transparent; }
+.ui-menu-item:active:not(:disabled) { background: var(--accent-tint, var(--surface-hover)); }
+/* Value labels (e.g. "All messages") read as text, not code. */
+.ui-menu-shortcut kbd { font-family: var(--font); font-weight: 600; letter-spacing: 0; }
+/* Quick reactions at the top of the message menu */
+.ui-menu-quick { display: flex; justify-content: space-between; gap: 4px; padding: 4px 4px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.ui-menu-quick-btn { flex: 1; height: 40px; min-width: 36px; border: 0; border-radius: 12px; background: var(--surface-inset); font-size: 20px; cursor: pointer; }
+.ui-menu.is-sheet .ui-menu-quick-btn { height: 48px; font-size: 24px; }
+@media (hover: hover) { .ui-menu-quick-btn:hover { background: var(--accent-tint); } }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .ui-menu-quick-btn { transition: transform 200ms var(--spring, ease-out); }
+  html:not([data-reduce-motion='true']) .ui-menu-quick-btn:active { transform: scale(1.25); }
+}
+/* The menu focuses its first item on open; only show that as a highlight for keyboard users. */
+html:not([data-input='keyboard']) .ui-menu-item:focus:not(:focus-visible):not(:active),
+html[data-input='pointer'] .ui-menu-item:focus:not(:active) { background: transparent; }
+@media (hover: hover) {
+  html[data-input='pointer'] .ui-menu-item:hover:not(:disabled) { background: var(--accent-tint, var(--surface-hover)); }
+  html[data-input='pointer'] .ui-menu-item.is-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-text, #e5484d) 12%, transparent); }
+}

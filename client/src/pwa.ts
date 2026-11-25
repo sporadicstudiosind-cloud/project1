@@ -1,3 +1,4 @@
+import { removeNotifs } from './notifcenter'
 import { useSyncExternalStore } from 'react'
 import { toast } from './ui'
 
@@ -40,6 +41,22 @@ function attachInstallListeners(): void {
   })
 }
 
+/**
+ * The new version can finish installing just after a reload, while this page already runs it. Only offer a reload
+ * when the latest index.html points at a different app bundle than the one this page loaded.
+ */
+async function maybeShowUpdate(): Promise<void> {
+  try {
+    const current = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src')
+    const html = await (await fetch('/index.html', { cache: 'no-store' })).text()
+    const latest = /<script[^>]+type="module"[^>]+src="([^"]+)"/.exec(html)?.[1] ?? /<script[^>]+src="([^"]+)"[^>]+type="module"/.exec(html)?.[1]
+    if (current && latest && current === latest) return // already up to date
+  } catch {
+    // Can't tell: offer the reload, which is harmless.
+  }
+  showUpdateToast()
+}
+
 function showUpdateToast(): void {
   if (updateToastShown) return
   updateToastShown = true
@@ -62,6 +79,8 @@ function isSecureOrigin(): boolean {
  * worker only in production builds served over https or localhost.
  */
 export function registerPwa(): void {
+  // A fresh page load runs the newest version, so any "Update available" notice is done: drop it.
+  removeNotifs('update')
   attachInstallListeners()
   if (!import.meta.env.PROD) return
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
@@ -69,7 +88,7 @@ export function registerPwa(): void {
 
   const start = (): void => {
     navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
-      if (event.data && event.data.type === 'SW_UPDATED') showUpdateToast()
+      if (event.data && event.data.type === 'SW_UPDATED') void maybeShowUpdate()
     })
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
