@@ -53,6 +53,7 @@ export const SETTING_DEFAULTS = {
   safety_transcript_reason: false,      // admin transcript views need ?reason= (>= 3 characters)
   safety_notify_owner: true,            // destructive actions by others push staff:action to the owner
   allow_username_change: true,
+  severe_filter: true,                  // built-in pre-AI slur filter (manage_blocklist)
   default_theme: 'bubblegum',           // theme for accounts set to Auto
   themes_unlock_all: false,             // everyone gets every theme without unlocking          // users may change their own @handle (PATCH /api/users/me {username})
   klipy_api_key: '',                    // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.

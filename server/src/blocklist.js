@@ -1,6 +1,7 @@
 import { getSetting } from './settings.js';
 import { flagMessage } from './moderation.js';
 import { HttpError } from './middleware.js';
+import { findSevere, SEVERE_BLOCKED_MESSAGE } from './severe-filter.js';
 
 // Blocklist matcher shared by the chat routes and the admin "test" endpoint (BE-NODE-ADMIN imports matchBlocklist).
 // Entry: {id, pattern, isRegex, action: 'flag'|'block', severity: 'low'|'medium'|'high'}.
@@ -83,7 +84,11 @@ export function matchBlocklist(text, entries) {
  * the 'flag' hits (the caller stores the message, then calls recordBlocklistFlag).
  */
 export function screenForBlocklist(text) {
+  // Built-in severe-term filter first (free, no AI): block-tier slurs are refused, flag-tier terms are flagged.
+  const severe = getSetting('severe_filter') !== false ? findSevere(text) : null;
+  if (severe?.tier === 'block') throw new HttpError(400, SEVERE_BLOCKED_MESSAGE);
   const hits = matchBlocklist(text, getSetting('blocklist') ?? []);
+  if (severe) hits.push({ id: 'builtin', pattern: 'built-in filter', action: 'flag', severity: 'high' });
   if (hits.some((h) => h.action === 'block')) throw new HttpError(400, BLOCKED_MESSAGE);
   return hits.filter((h) => h.action === 'flag');
 }

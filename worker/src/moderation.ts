@@ -1,3 +1,4 @@
+import { isTrivial } from './severe-filter';
 import type { Env, UserRow } from './env';
 import { all, batch, first, inList, now, run, stmt } from './db';
 import { audit, getAllSettings, type Settings } from './settings';
@@ -215,7 +216,7 @@ export async function queueModeration(env: Env, messageId: number): Promise<void
     const s = await getAllSettings(env);
     const row =await first<{ body: string; deleted_at: number | null }>(env.DB, 'SELECT body, deleted_at FROM messages WHERE id = ?', messageId);
     if (!row) return;
-    if (!isActive(env, s) || row.deleted_at != null || !row.body.trim()) {
+    if (!isActive(env, s) || row.deleted_at != null || !row.body.trim() || isTrivial(row.body)) {
       await run(env.DB, "UPDATE messages SET moderation_status = 'skipped' WHERE id = ?", messageId);
       return;
     }

@@ -1,3 +1,4 @@
+import { findSevere } from './severe-filter';
 import type { Env } from './env';
 import { getAllSettings } from './settings';
 import { matchBlocklist } from './blocklist';
@@ -138,7 +139,7 @@ async function fetchPage(env: Env, cfg: GifConfig, kind: 'search' | 'trending', 
 export async function searchGifs(env: Env, cfg: GifConfig, p: { q: string; page: number; locale?: string; userId: number }): Promise<GifPage> {
   if (!cfg.key) throw new GifUnavailableError('no key');
   if (!p.q) return fetchPage(env, cfg, 'trending', p);
-  if (matchBlocklist(p.q, cfg.blocklist).length > 0) return { items: [], hasNext: false };
+  if (findSevere(p.q) || matchBlocklist(p.q, cfg.blocklist).length > 0) return { items: [], hasNext: false };
   return fetchPage(env, cfg, 'search', p);
 }
 

@@ -1,3 +1,4 @@
+import { isTrivial } from './severe-filter.js';
 import { db, tx, now } from './db.js';
 import { getSetting, audit } from './settings.js';
 import { serializeMessage, toMe, toPublicUser, emitMessageToMembers } from './serialize.js';
@@ -253,7 +254,7 @@ export function moderateMessage(messageId) {
   try {
     const row = db.prepare('SELECT id, body, deleted_at FROM messages WHERE id = ?').get(messageId);
     if (!row) return Promise.resolve();
-    if (!isModerationActive() || row.deleted_at != null || !row.body.trim()) {
+    if (!isModerationActive() || row.deleted_at != null || !row.body.trim() || isTrivial(row.body)) {
       db.prepare("UPDATE messages SET moderation_status = 'skipped' WHERE id = ?").run(messageId);
       return Promise.resolve();
     }

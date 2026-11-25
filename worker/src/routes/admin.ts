@@ -168,7 +168,7 @@ function keyPermission(k: string): string {
   if (AI_KEYS.has(k)) return 'manage_ai';
   if (k === 'announcement' || k === 'announcement_starts_at' || k === 'announcement_ends_at') return 'broadcast';
   if (k === 'registration_open' || k === 'registration_mode') return 'manage_invites';
-  if (k === 'blocklist') return 'manage_blocklist';
+  if (k === 'blocklist' || k === 'severe_filter') return 'manage_blocklist';
   return 'manage_settings';
 }
 
@@ -331,6 +331,7 @@ const settingsSchema = z.strictObject({
   safety_transcript_reason: z.boolean().optional(),        // owner only
   safety_notify_owner: z.boolean().optional(),             // owner only
   allow_username_change: z.boolean().optional(),
+  severe_filter: z.boolean().optional(),
   default_theme: z.enum(THEME_IDS as [string, ...string[]]).optional(),
   themes_unlock_all: z.boolean().optional(),
 });

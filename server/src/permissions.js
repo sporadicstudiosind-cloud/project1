@@ -98,6 +98,7 @@ const SETTING_PERMISSION = {
   klipy_api_key: 'manage_ai',
   gifs_enabled: 'manage_ai',
   blocklist: 'manage_blocklist',
+  severe_filter: 'manage_blocklist',
   registration_open: 'manage_invites',
   registration_mode: 'manage_invites',
   announcement: 'broadcast',

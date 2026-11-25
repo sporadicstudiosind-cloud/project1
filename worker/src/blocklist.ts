@@ -2,6 +2,7 @@ import type { Env } from './env';
 import { first } from './db';
 import { HttpError } from './http';
 import { flagMessage } from './moderation';
+import { findSevere, SEVERE_BLOCKED_MESSAGE } from './severe-filter';
 
 // Admin-managed blocklist (settings key `blocklist`). Same semantics as server/src/blocklist.js:
 //   - plain entries: case-insensitive whole-word / whole-phrase match (unicode-aware word boundaries);
@@ -93,7 +94,12 @@ export const BLOCKED_MESSAGE = 'Your message contains a blocked word or phrase';
 /** Throws 400 on a 'block' match. Returns the 'flag' matches, which are recorded after the write. */
 export async function screenBlocklist(env: Env, text: string): Promise<BlocklistMatch[]> {
   if (!text) return [];
+  // Built-in severe-term filter first (free, no AI): block-tier slurs are refused, flag-tier terms are flagged.
+  const off = (await first<{ value: string }>(env.DB, "SELECT value FROM settings WHERE key = 'severe_filter'"))?.value === 'false';
+  const severe = off ? null : findSevere(text);
+  if (severe?.tier === 'block') throw new HttpError(400, SEVERE_BLOCKED_MESSAGE);
   const hits = matchBlocklist(text, await loadBlocklist(env));
+  if (severe) hits.push({ id: 'builtin', pattern: 'built-in filter', action: 'flag', severity: 'high' });
   if (hits.some((h) => h.action === 'block')) throw new HttpError(400, BLOCKED_MESSAGE);
   return hits.filter((h) => h.action === 'flag');
 }

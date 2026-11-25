@@ -43,6 +43,7 @@ export const SETTING_DEFAULTS = {
   safety_transcript_reason: false,   // private transcripts need ?reason= (recorded in the audit)
   safety_notify_owner: true,         // owner gets staff:action for destructive actions by other staff
   allow_username_change: true,
+  severe_filter: true,              // built-in pre-AI slur filter (manage_blocklist)
   default_theme: 'bubblegum',        // theme for accounts set to Auto
   themes_unlock_all: false,          // everyone gets every theme without unlocking       // users may change their own username (PATCH /api/users/me)
 };

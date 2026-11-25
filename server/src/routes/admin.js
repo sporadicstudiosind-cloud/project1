@@ -433,6 +433,7 @@ const settingsSchema = z.strictObject({
   safety_transcript_reason: z.boolean().optional(),
   safety_notify_owner: z.boolean().optional(),
   allow_username_change: z.boolean().optional(),
+  severe_filter: z.boolean().optional(),
   default_theme: z.enum(THEME_IDS).optional(),
   themes_unlock_all: z.boolean().optional(),
 }).superRefine((b, ctx) => {

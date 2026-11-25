@@ -1,3 +1,4 @@
+import { findSevere } from './severe-filter.js';
 import crypto from 'node:crypto';
 import { getSetting } from './settings.js';
 import { matchBlocklist } from './blocklist.js';
@@ -136,7 +137,7 @@ async function fetchPage(kind, { q, page, locale, userId }) {
  */
 export async function searchGifs({ q = '', page = 1, locale, userId }) {
   if (!q) return fetchPage('trending', { page, locale, userId });
-  if (matchBlocklist(q, getSetting('blocklist') ?? []).length > 0) return { items: [], hasNext: false };
+  if (findSevere(q) || matchBlocklist(q, getSetting('blocklist') ?? []).length > 0) return { items: [], hasNext: false };
   return fetchPage('search', { q, page, locale, userId });
 }
 
