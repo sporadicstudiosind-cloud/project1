@@ -1,3 +1,4 @@
+import { wakeModeration } from '../moderation.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -1283,6 +1284,8 @@ router.patch('/settings', requireSettingPerms, validate(settingsSchema), (req, r
   if (keys.includes('announcement') && body.announcement !== previousAnnouncement) {
     ioOf(req)?.emit('announcement', { text: body.announcement });
   }
+  // A new AI key / provider change may unblock the moderation backlog: run it now instead of waiting for a reset.
+  if (keys.some((k) => permissionForSetting(k) === 'manage_ai')) wakeModeration();
   res.json(getPublicSettings());
 });
 

@@ -163,6 +163,8 @@ function schedule(ms) {
   timer = setTimeout(() => { timer = null; timerAt = 0; void sweep(); }, Math.max(0, ms));
   timer.unref?.();
 }
+/** Run the backlog sweep now (e.g. right after an admin adds an AI key or changes providers). */
+export function wakeModeration() { schedule(0); }
 function startSweeper() {
   if (periodic) return;
   periodic = setInterval(() => void sweep(), 60e3);

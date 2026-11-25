@@ -1298,6 +1298,10 @@ r.patch('/settings', async (c) => {
   if (keys.includes('announcement') && b.announcement !== previousAnnouncement && announcementWindowOpen(s)) {
     try { await hub(env).broadcast('announcement', { text: b.announcement }); } catch (err) { console.warn('[admin] announcement broadcast failed', (err as Error)?.message); }
   }
+  // A new AI key / provider change may unblock the moderation backlog: run it now instead of waiting for a reset.
+  if (keys.some((k) => AI_KEYS.has(k as string))) {
+    try { await hub(env).scheduleModeration(0); } catch (err) { console.warn('[admin] could not wake moderation', (err as Error)?.message); }
+  }
   return c.json(await getPublicSettings(env, s));
 });
 
