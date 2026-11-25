@@ -52,7 +52,9 @@ export const SETTING_DEFAULTS = {
   safety_owner_only_delete: true,       // only the owner may delete accounts
   safety_transcript_reason: false,      // admin transcript views need ?reason= (>= 3 characters)
   safety_notify_owner: true,            // destructive actions by others push staff:action to the owner
-  allow_username_change: true,          // users may change their own @handle (PATCH /api/users/me {username})
+  allow_username_change: true,
+  default_theme: 'bubblegum',           // theme for accounts set to Auto
+  themes_unlock_all: false,             // everyone gets every theme without unlocking          // users may change their own @handle (PATCH /api/users/me {username})
   klipy_api_key: '',                    // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                   // effective only when a KLIPY key is set
 };

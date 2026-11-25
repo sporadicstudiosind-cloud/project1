@@ -6,6 +6,7 @@ import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
 import { isStaff } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
+import { canUseTheme } from '../themes.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -28,6 +29,7 @@ const patchMeSchema = z.object({
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),
   readReceipts: z.boolean().optional(),
   discoverable: z.boolean().optional(),
+  theme: z.string().max(32).nullable().optional(), // palette id or null (Auto); must be unlocked
   customStatus: z.object({
     text: z.string().trim().max(80).default(''),
     emoji: z.string().trim().max(16).default(''),
@@ -43,6 +45,7 @@ const PATCH_COLUMNS = {
   status: 'status',
   readReceipts: 'read_receipts',
   discoverable: 'discoverable',
+  theme: 'theme',
 };
 
 // GET /api/users/search?q=  (registered before /:id so "search" is not treated as an id)
@@ -119,6 +122,7 @@ router.get('/:id', (req, res) => {
 
 // PATCH /api/users/me. username is subject to the allow_username_change setting and must be unique (case-insensitive).
 router.patch('/me', validate(patchMeSchema), (req, res) => {
+  if (req.body.theme !== undefined && !canUseTheme(req.user.id, req.body.theme)) throw new HttpError(403, 'That theme is still locked');
   const sets = [];
   const vals = [];
   if (req.body.username !== undefined && req.body.username !== req.user.username) {

@@ -21,6 +21,8 @@ export interface Me extends PublicUser {
   readReceipts: boolean
   /** Public profile: listed in Discover and people search (default true). */
   discoverable?: boolean
+  /** Chosen palette id; null = follow the site default (Auto). */
+  theme?: string | null
   suspendedUntil: number | null
   strikes: number
 }

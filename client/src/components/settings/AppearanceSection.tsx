@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { applyTheme, currentTheme } from '../../theme'
+import { ThemeGallery } from './ThemeGallery'
+import type { Me } from '../../types'
 import {
   effectiveReduceMotion,
   getDensity,
@@ -57,7 +59,7 @@ const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ]
 
-export function AppearanceSection() {
+export function AppearanceSection({ me }: { me?: Me }) {
   const [theme, setTheme] = useState<ThemeChoice>(storedThemeChoice)
   const [density, setDensityState] = useState<Density>(getDensity)
   const [fontSize, setFontSizeState] = useState<FontSize>(getFontSize)
@@ -97,8 +99,8 @@ export function AppearanceSection() {
       <h3 className="settings-h">Appearance</h3>
 
       <fieldset className="settings-fieldset">
-        <legend className="label">Theme</legend>
-        <div className="segmented" role="radiogroup" aria-label="Theme">
+        <legend className="label">Mode</legend>
+        <div className="segmented" role="radiogroup" aria-label="Light or dark mode">
           {THEME_OPTIONS.map((o) => (
             <label key={o.value} className={`segment${theme === o.value ? ' selected' : ''}`}>
               <input
@@ -118,6 +120,8 @@ export function AppearanceSection() {
           {theme === 'system' ? 'Following your device setting.' : ''}
         </span>
       </fieldset>
+
+      {me && <ThemeGallery me={me} />}
 
       <fieldset className="settings-fieldset">
         <legend className="label">Density</legend>

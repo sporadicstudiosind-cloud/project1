@@ -9,6 +9,8 @@ import { can, isOwner, missing } from './access'
 import { Notice, StatusChip, useLoader, useNotice } from './shared'
 import { KlipyKeyField } from './KlipyKeyField'
 import { CustomEmojiAdmin } from './CustomEmojiAdmin'
+import { ThemeAdmin } from './ThemeAdmin'
+import '../../themegallery.css'
 
 const MAX_ANNOUNCEMENT = 500
 const MAX_MAINTENANCE = 300
@@ -1135,6 +1137,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
           </fieldset>
           </section>
 
+          <ThemeAdmin />
           <CustomEmojiAdmin me={me} />
 
           <section id="settings-content" className="admin-panel settings-section" aria-labelledby="settings-content-title">

@@ -9,6 +9,8 @@ export interface ServerMeta {
   /** #rrggbb, or '' for the default accent. */
   accentColor: string
   welcomeMessage: string
+  /** Palette for accounts set to Auto (owner setting). */
+  defaultTheme: string
   maintenance: { on: boolean; message: string }
   registrationMode: RegistrationMode
 }
@@ -33,6 +35,7 @@ function normalize(raw: unknown): ServerMeta {
     appName: name,
     accentColor: accent,
     welcomeMessage: typeof r.welcomeMessage === 'string' ? r.welcomeMessage.slice(0, 500) : '',
+    defaultTheme: typeof r.defaultTheme === 'string' && /^[a-z]{2,20}$/.test(r.defaultTheme) ? r.defaultTheme : 'bubblegum',
     maintenance: { on: m.on === true, message: typeof m.message === 'string' ? m.message : '' },
     registrationMode,
   }

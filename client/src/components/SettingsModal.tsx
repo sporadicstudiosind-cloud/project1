@@ -104,7 +104,7 @@ export function SettingsModal({
             <NotificationsSection />
           </div>
           <div role="tabpanel" id="settings-appearance-panel" aria-labelledby="settings-appearance-tab" hidden={tab !== 'appearance'}>
-            <AppearanceSection />
+            <AppearanceSection me={me} />
           </div>
         </div>
       </div>

@@ -8,6 +8,7 @@ import { getSetting, permissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 import { isStaff } from '../permissions';
+import { canUseTheme } from '../themes';
 
 const r = new Hono<AppEnv>();
 r.use('*', requireAuth);
@@ -30,6 +31,7 @@ const patchMeSchema = z.object({
   status: z.enum(['online', 'away', 'dnd', 'invisible']).optional(),
   readReceipts: z.boolean().optional(),
   discoverable: z.boolean().optional(),
+  theme: z.string().max(32).nullable().optional(), // palette id or null (Auto); must be unlocked
   customStatus: z.object({
     text: z.string().trim().max(80),
     emoji: z.string().trim().max(16).optional(),
@@ -45,6 +47,7 @@ const PATCH_COLUMNS = {
   status: 'status',
   readReceipts: 'read_receipts',
   discoverable: 'discoverable',
+  theme: 'theme',
 } as const;
 
 // GET /api/users/search?q=  (declared before /:id so "search" is not treated as an id)
@@ -134,6 +137,7 @@ r.get('/:id', async (c) => {
 r.patch('/me', async (c) => {
   const input = await body(c, patchMeSchema);
   const me = c.get('user');
+  if (input.theme !== undefined && !(await canUseTheme(c.env, me.id, input.theme))) throw new HttpError(403, 'That theme is still locked');
   const sets: string[] = [];
   const vals: unknown[] = [];
   for (const [key, col] of Object.entries(PATCH_COLUMNS) as [keyof typeof PATCH_COLUMNS, string][]) {

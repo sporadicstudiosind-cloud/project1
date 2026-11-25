@@ -334,3 +334,25 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-solid);
 .gif-search { background: var(--field-bg); color: var(--text-1); border-radius: 999px; }
 .gif-tile { background: var(--surface-inset); border-radius: 12px; }
 .gif-footer, .gif-status { color: var(--text-3); }
+/* Staff get a 7th header icon: the logo mark alone carries the brand then. */
+.sidebar-head:has(.head-actions > :nth-child(7)) .brand > span:last-child { display: none; }
+
+/* ---------- Fluidity: springy feedback that answers what you did ---------- */
+:root { --spring: cubic-bezier(.3, 1.5, .5, 1); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .btn,
+  html:not([data-reduce-motion='true']) .icon-btn,
+  html:not([data-reduce-motion='true']) .folder-tab,
+  html:not([data-reduce-motion='true']) .send-btn:not(.is-holding) { transition: transform 260ms var(--spring), background-color 160ms, color 160ms, border-color 160ms, box-shadow 200ms; }
+  html:not([data-reduce-motion='true']) .btn:active:not(:disabled),
+  html:not([data-reduce-motion='true']) .icon-btn:active:not(:disabled),
+  html:not([data-reduce-motion='true']) .folder-tab:active { transform: scale(.93); }
+  html:not([data-reduce-motion='true']) .conv-list .conv-item.active::before { animation: rd-marker 340ms var(--spring) both; }
+  html:not([data-reduce-motion='true']) .conv-list .conv-item { transition: background-color 160ms, box-shadow 220ms, transform 260ms var(--spring); }
+  html:not([data-reduce-motion='true']) .conv-list .conv-item:active { transform: scale(.985); }
+  html:not([data-reduce-motion='true']) .modal, html:not([data-reduce-motion='true']) .ui-dialog { animation: rd-modal 300ms var(--spring) both; }
+  html:not([data-reduce-motion='true']) .composer { transition: border-color 200ms, box-shadow 260ms ease; }
+  html:not([data-reduce-motion='true']) .messages { scroll-behavior: smooth; }
+}
+@keyframes rd-marker { from { transform: scaleY(0); opacity: 0; } }
+@keyframes rd-modal { from { opacity: 0; transform: translateY(14px) scale(.96); } }

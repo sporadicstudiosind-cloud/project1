@@ -10,6 +10,9 @@ import App from './App.tsx'
 import './motion.css'
 import './motion2.css'
 import './redesign.css'
+import './themes.css'
+import { initPalette } from './palette'
+initPalette()
 
 initTheme()
 registerPwa()

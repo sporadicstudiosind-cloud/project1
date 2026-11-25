@@ -12,7 +12,8 @@ import { getDraft, saveDraft } from '../drafts'
 import { useMentionAutocomplete } from './MentionPopup'
 import { EmojiPicker, useEmojiShortcodes } from './chat/EmojiPicker'
 import { PollButton } from './PollDialog'
-import { ScheduleButton, ScheduledChip } from './chat/Schedule'
+import { ScheduledChip } from './chat/Schedule'
+import { HoldSendButton, ScheduleWheel } from './chat/ScheduleWheel'
 import { VoiceRecorder } from './VoiceRecorder'
 import { GifPicker } from './chat/GifPicker'
 import { gifAttachment, useGifsEnabled, type Gif } from '../gifApi'
@@ -58,6 +59,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [now, setNow] = useState(() => Date.now())
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [gifOpen, setGifOpen] = useState(false)
+  const [wheelOpen, setWheelOpen] = useState(false)
   const gifsOn = useGifsEnabled()
   const [dragging, setDragging] = useState(false)
   const [dropHost, setDropHost] = useState<HTMLElement | null>(null)
@@ -297,6 +299,12 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ctrl/Cmd+Shift+Enter: schedule instead of send (keyboard route to the hold gesture).
+    if (e.key === 'Enter' && e.shiftKey && (e.ctrlKey || e.metaKey) && text.trim() && editing === null && staged.length === 0) {
+      e.preventDefault()
+      setWheelOpen(true)
+      return
+    }
     if (mention.onKeyDown(e) || shortcodes.onKeyDown(e)) return
     const mod = e.ctrlKey || e.metaKey
     if (mod && !e.altKey && !e.shiftKey && FORMAT_KEYS[e.key.toLowerCase()]) {
@@ -513,16 +521,6 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           </IconButton>
         )}
         <PollButton conversationId={conversationId} />
-        <ScheduleButton
-          conversationId={conversationId}
-          body={text}
-          disabled={suspendedUntil !== null || editing !== null || staged.length > 0}
-          onScheduled={() => {
-            setText('')
-            setNotice(null)
-            stopTyping()
-          }}
-        />
         <VoiceRecorder conversationId={conversationId} disabled={suspendedUntil !== null} />
         <textarea
           ref={taRef}
@@ -538,17 +536,25 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <button
-          type="button"
-          className="send-btn"
-          data-testid="message-send"
-          aria-label="Send message"
+        <HoldSendButton
+          canSend={canSend}
+          canSchedule={!!text.trim() && suspendedUntil === null && editing === null && staged.length === 0}
           title={slowLeft > 0 ? `Slow mode: ${slowLeft}s` : 'Send'}
-          disabled={!canSend}
-          onClick={send}
-        >
-          <Icon name="send" />
-        </button>
+          onSend={send}
+          onHold={() => setWheelOpen(true)}
+        />
+        {wheelOpen && (
+          <ScheduleWheel
+            conversationId={conversationId}
+            body={text}
+            onClose={() => setWheelOpen(false)}
+            onScheduled={() => {
+              setText('')
+              setNotice(null)
+              stopTyping()
+            }}
+          />
+        )}
       </div>
       <div className="composer-hints">
         <div className="composer-format" role="group" aria-label="Formatting">

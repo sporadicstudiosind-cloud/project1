@@ -24,7 +24,7 @@ export function toPublicUser(u) {
 export const toMe = (u) => ({
   ...toPublicUser(u), status: u.status, createdAt: u.created_at,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
-  strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0,
+  strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions: effectivePermissions(u),
 });
 /** Owner or admin: sees hidden message bodies and the flag id on messages. */

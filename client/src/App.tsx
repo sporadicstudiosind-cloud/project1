@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import './App.css'
 import { actions } from './actions'
 import { UiHosts } from './ui'
+import { applyPalette, checkUnlocks, chooseTheme, effectivePalette } from './palette'
 import { InAppPings } from './components/InAppPings'
 import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
@@ -98,6 +99,18 @@ export default function App() {
   useEffect(() => {
     document.title = formatDocumentTitle(meta.appName, unread)
   }, [meta.appName, unread])
+
+  // Palette: the account's choice, else the owner's default. Unlock toasts check on sign-in and every 3 minutes.
+  const palette = effectivePalette(me, meta.defaultTheme)
+  useEffect(() => { applyPalette(palette) }, [palette])
+  const meId = me?.id
+  useEffect(() => {
+    if (!meId) return
+    const use = (id: string) => void chooseTheme(id, meta.defaultTheme).then((u) => actions.applyUser(u)).catch(() => {})
+    void checkUnlocks(use)
+    const t = window.setInterval(() => void checkUnlocks(use), 180000)
+    return () => window.clearInterval(t)
+  }, [meId, meta.defaultTheme])
 
   const retryMaintenance = async () => {
     setRetrying(true)

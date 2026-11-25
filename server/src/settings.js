@@ -42,7 +42,9 @@ export const SETTING_DEFAULTS = {
   safety_owner_only_delete: true,    // only the owner may delete accounts
   safety_transcript_reason: false,   // private transcripts need ?reason= (recorded in the audit)
   safety_notify_owner: true,         // owner gets staff:action for destructive actions by other staff
-  allow_username_change: true,       // users may change their own username (PATCH /api/users/me)
+  allow_username_change: true,
+  default_theme: 'bubblegum',        // theme for accounts set to Auto
+  themes_unlock_all: false,          // everyone gets every theme without unlocking       // users may change their own username (PATCH /api/users/me)
 };
 
 const REGISTRATION_MODES = ['open', 'invite', 'closed'];

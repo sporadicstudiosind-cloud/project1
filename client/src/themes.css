@@ -1,0 +1,179 @@
+/* Palettes. Bubblegum is the default in index.css; each palette overrides the colour tokens only.
+   White text on every --accent-solid stays at 4.5:1 or better. Loaded after redesign.css. */
+
+[data-palette='ocean'] {
+  --bg: light-dark(#eef6f9, #0b1620);
+  --surface: light-dark(#ffffff, #112231);
+  --surface-hover: light-dark(#e3f0f5, #18303f);
+  --surface-inset: light-dark(#e8f3f7, #142a39);
+  --field-bg: light-dark(#ffffff, #0b1620);
+  --border: light-dark(#d5e7ee, #1f3a4c);
+  --text-1: light-dark(#0f2a3a, #e4f2f8);
+  --text-2: light-dark(#3d5b6b, #a9c4d2);
+  --text-3: light-dark(#4d6a7a, #95b2c1);
+  --accent-solid: #0b6e99;
+  --accent-hover: #095a7d;
+  --accent-text: light-dark(#0a6690, #6cc8f0);
+  --accent-tint: light-dark(#d9eef7, #133a4f);
+  --focus-ring: light-dark(#0a6690, #6cc8f0);
+  --bubble-other: light-dark(#ffffff, #18303f);
+  --lemon: #7ee0d2; --lemon-ink: #053b35;
+  --grape: light-dark(#0a6690, #6cc8f0);
+}
+
+[data-palette='forest'] {
+  --bg: light-dark(#f1f5ef, #0f160f);
+  --surface: light-dark(#ffffff, #172117);
+  --surface-hover: light-dark(#e6eee3, #203020);
+  --surface-inset: light-dark(#eaf1e7, #1b291b);
+  --field-bg: light-dark(#ffffff, #0f160f);
+  --border: light-dark(#dbe6d6, #2a3d2a);
+  --text-1: light-dark(#1c2b1e, #e5efe3);
+  --text-2: light-dark(#475a49, #b0c3ae);
+  --text-3: light-dark(#55695a, #9cb19a);
+  --accent-solid: #2f7a4b;
+  --accent-hover: #24633c;
+  --accent-text: light-dark(#2a7044, #7fd19c);
+  --accent-tint: light-dark(#dcefe1, #1f3d29);
+  --focus-ring: light-dark(#2a7044, #7fd19c);
+  --bubble-other: light-dark(#ffffff, #203020);
+  --lemon: #e9d66b; --lemon-ink: #3a3000;
+  --grape: light-dark(#2a7044, #7fd19c);
+}
+
+[data-palette='sunset'] {
+  --bg: light-dark(#fff4ee, #1a0f0b);
+  --surface: light-dark(#ffffff, #26160f);
+  --surface-hover: light-dark(#fde6da, #352015);
+  --surface-inset: light-dark(#fdebe1, #2e1b12);
+  --field-bg: light-dark(#ffffff, #1a0f0b);
+  --border: light-dark(#f6d9c9, #43291c);
+  --text-1: light-dark(#3a1d10, #fbe9de);
+  --text-2: light-dark(#6d4330, #dcb9a6);
+  --text-3: light-dark(#7a4f3b, #c9a490);
+  --accent-solid: #c2410c;
+  --accent-hover: #a33508;
+  --accent-text: light-dark(#b23c0b, #ff9b6b);
+  --accent-tint: light-dark(#fde0d1, #4a2516);
+  --focus-ring: light-dark(#b23c0b, #ff9b6b);
+  --bubble-other: light-dark(#ffffff, #352015);
+  --lemon: #ffc94d; --lemon-ink: #3a2600;
+  --grape: light-dark(#9d2c62, #ff8fc0);
+}
+
+[data-palette='retro'] {
+  --bg: light-dark(#eef1ea, #12150f);
+  --surface: light-dark(#ffffff, #1b2018);
+  --surface-hover: light-dark(#e3e8dd, #252c20);
+  --surface-inset: light-dark(#e7ece1, #20261c);
+  --field-bg: light-dark(#ffffff, #12150f);
+  --border: light-dark(#d6ddcd, #323b2b);
+  --text-1: light-dark(#23281e, #eef1e6);
+  --text-2: light-dark(#4f5746, #bcc4b0);
+  --text-3: light-dark(#5d6653, #a9b29c);
+  --accent-solid: #127a74;
+  --accent-hover: #0d625d;
+  --accent-text: light-dark(#0f716b, #5fd1c8);
+  --accent-tint: light-dark(#d6eeeb, #173c39);
+  --focus-ring: light-dark(#0f716b, #5fd1c8);
+  --bubble-other: light-dark(#ffffff, #252c20);
+  --lemon: #f2b632; --lemon-ink: #3a2900;
+  --grape: light-dark(#b5541c, #f2a065);
+  --radius-bubble: 10px;
+}
+
+[data-palette='aurora'] {
+  --bg: light-dark(#f2f5ff, #0b1022);
+  --surface: light-dark(#ffffff, #121a33);
+  --surface-hover: light-dark(#e6ebff, #1b2547);
+  --surface-inset: light-dark(#ebefff, #17203e);
+  --field-bg: light-dark(#ffffff, #0b1022);
+  --border: light-dark(#dce2fb, #263257);
+  --text-1: light-dark(#1a1f3d, #e8ecff);
+  --text-2: light-dark(#474e74, #b4bbe0);
+  --text-3: light-dark(#565d84, #a1a9d1);
+  --accent-solid: #6d28d9;
+  --accent-hover: #5b1fbb;
+  --accent-text: light-dark(#6425cc, #b49cff);
+  --accent-tint: light-dark(#ece4ff, #2c2260);
+  --focus-ring: light-dark(#6425cc, #b49cff);
+  --bubble-other: light-dark(#ffffff, #1b2547);
+  --lemon: #5eead4; --lemon-ink: #053b35;
+  --grape: light-dark(#0e7490, #67e8f9);
+}
+
+[data-palette='mono'] {
+  --bg: light-dark(#f4f4f5, #0f0f10);
+  --surface: light-dark(#ffffff, #1a1a1c);
+  --surface-hover: light-dark(#e9e9ec, #26262a);
+  --surface-inset: light-dark(#ededf0, #212124);
+  --field-bg: light-dark(#ffffff, #0f0f10);
+  --border: light-dark(#e1e1e5, #2f2f34);
+  --text-1: light-dark(#18181b, #f4f4f5);
+  --text-2: light-dark(#4b4b52, #b9b9c0);
+  --text-3: light-dark(#5c5c63, #a5a5ad);
+  --accent-solid: light-dark(#18181b, #f4f4f5);
+  --accent-hover: light-dark(#000000, #ffffff);
+  --on-solid: light-dark(#ffffff, #18181b);
+  --accent-text: light-dark(#18181b, #f4f4f5);
+  --accent-tint: light-dark(#e4e4e7, #2c2c31);
+  --focus-ring: light-dark(#18181b, #f4f4f5);
+  --bubble-other: light-dark(#ffffff, #26262a);
+  --lemon: light-dark(#e4e4e7, #3f3f46); --lemon-ink: light-dark(#18181b, #fafafa);
+  --grape: light-dark(#18181b, #f4f4f5);
+  --radius-bubble: 4px;
+}
+
+[data-palette='royal'] {
+  --bg: light-dark(#f3f5fb, #0c1124);
+  --surface: light-dark(#ffffff, #141b36);
+  --surface-hover: light-dark(#e6eaf6, #1d2649);
+  --surface-inset: light-dark(#eaeef8, #18203f);
+  --field-bg: light-dark(#ffffff, #0c1124);
+  --border: light-dark(#dbe1f0, #28325a);
+  --text-1: light-dark(#141c3d, #eaedf9);
+  --text-2: light-dark(#434c70, #b6bcdc);
+  --text-3: light-dark(#525b80, #a3aacd);
+  --accent-solid: #1e3a8a;
+  --accent-hover: #172e70;
+  --accent-text: light-dark(#1e3a8a, #9db4ff);
+  --accent-tint: light-dark(#dfe6fa, #22305e);
+  --focus-ring: light-dark(#1e3a8a, #9db4ff);
+  --bubble-other: light-dark(#ffffff, #1d2649);
+  --lemon: #f5c542; --lemon-ink: #3a2c00;
+  --grape: light-dark(#8a6400, #f5c542);
+}
+
+/* Neon Night is dark-only on purpose. */
+[data-palette='neon'] {
+  color-scheme: dark;
+  --bg: #0a0a14;
+  --surface: #12121f;
+  --surface-hover: #1c1c30;
+  --surface-inset: #17172a;
+  --field-bg: #0a0a14;
+  --border: #26263f;
+  --border-strong: #5a5a85;
+  --text-1: #f0f0ff;
+  --text-2: #b9b9dd;
+  --text-3: #a3a3cc;
+  --accent-solid: #d61f7f;
+  --accent-hover: #b81a6c;
+  --accent-text: #ff6fc0;
+  --accent-tint: #3a1533;
+  --focus-ring: #22d3ee;
+  --bubble-other: #1c1c30;
+  --lemon: #22d3ee; --lemon-ink: #032a33;
+  --grape: #22d3ee;
+}
+[data-palette='neon'] .message.mine .bubble { box-shadow: 0 0 18px -4px rgba(214, 31, 127, 0.7); }
+[data-palette='neon'] .brand-mark { box-shadow: 0 0 16px -2px rgba(214, 31, 127, 0.8); }
+
+/* Smooth palette switches (user-initiated only; theme.ts sets data-theme-switching). */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-palette-switching] *,
+  html[data-palette-switching] *::before,
+  html[data-palette-switching] *::after {
+    transition: background-color 360ms ease, color 360ms ease, border-color 360ms ease, box-shadow 360ms ease !important;
+  }
+}

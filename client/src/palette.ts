@@ -1,0 +1,86 @@
+import { api, req } from './api'
+import { toast } from './ui'
+import type { Me } from './types'
+
+export interface ThemeInfo {
+  id: string
+  name: string
+  requirement: { stat: string; count: number; label: string } | null
+  progress: number | null
+  unlocked: boolean
+}
+export interface ThemeState {
+  themes: ThemeInfo[]
+  stats: Record<string, number>
+  unlockAll: boolean
+  defaultTheme: string
+}
+
+/** Swatches for the gallery cards: [background, surface, accent, highlight]. */
+export const SWATCH: Record<string, [string, string, string, string]> = {
+  bubblegum: ['#f7f3fb', '#ffffff', '#d61f5e', '#ffd84d'],
+  ocean: ['#eef6f9', '#ffffff', '#0b6e99', '#7ee0d2'],
+  forest: ['#f1f5ef', '#ffffff', '#2f7a4b', '#e9d66b'],
+  sunset: ['#fff4ee', '#ffffff', '#c2410c', '#ffc94d'],
+  retro: ['#eef1ea', '#ffffff', '#127a74', '#f2b632'],
+  aurora: ['#f2f5ff', '#ffffff', '#6d28d9', '#5eead4'],
+  mono: ['#f4f4f5', '#ffffff', '#18181b', '#e4e4e7'],
+  royal: ['#f3f5fb', '#ffffff', '#1e3a8a', '#f5c542'],
+  neon: ['#0a0a14', '#12121f', '#d61f7f', '#22d3ee'],
+}
+
+const CACHE = 'sillychat-palette'
+const SEEN = 'sillychat-unlocked'
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* storage blocked */ } },
+}
+
+/** Puts a palette on the page. `animate` cross-fades colours (only for a user's own choice). */
+export function applyPalette(id: string, animate = false): void {
+  const root = document.documentElement
+  if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    root.setAttribute('data-palette-switching', '')
+    window.setTimeout(() => root.removeAttribute('data-palette-switching'), 420)
+  }
+  if (!id || id === 'bubblegum') delete root.dataset.palette
+  else root.dataset.palette = id
+  store.set(CACHE, id || 'bubblegum')
+}
+
+/** Applies the last palette straight away on load, before the account arrives (no flash). */
+export function initPalette(): void {
+  const cached = store.get(CACHE)
+  if (cached) applyPalette(cached)
+}
+
+export const effectivePalette = (me: Pick<Me, 'theme'> | null, defaultTheme?: string) =>
+  me?.theme || defaultTheme || 'bubblegum'
+
+export const fetchThemes = () => req<ThemeState>('GET', '/themes')
+
+export async function chooseTheme(id: string | null, defaultTheme: string) {
+  const { user } = await api.updateMe({ theme: id })
+  applyPalette(id || defaultTheme, true)
+  return user
+}
+
+/**
+ * Checks for newly unlocked themes and shows one toast for each. The first check on a device only records
+ * what is already unlocked, so nobody gets a pile of toasts on their first visit.
+ */
+export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
+  let state: ThemeState
+  try { state = await fetchThemes() } catch { return }
+  if (state.unlockAll) return
+  const earned = state.themes.filter((t) => t.unlocked && t.requirement).map((t) => t.id)
+  const raw = store.get(SEEN)
+  store.set(SEEN, JSON.stringify(earned))
+  if (raw === null) return
+  let seen: string[] = []
+  try { seen = JSON.parse(raw) } catch { seen = [] }
+  for (const id of earned.filter((x) => !seen.includes(x))) {
+    const t = state.themes.find((x) => x.id === id)!
+    toast.action(`New theme unlocked: ${t.name}`, { label: 'Use it', onClick: () => onUse(id), duration: 9000 })
+  }
+}

@@ -18,6 +18,7 @@ import {
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
 } from '../permissions';
 import { usernameSchema } from '../validation';
+import { THEME_IDS } from '../themes';
 
 // Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
 // user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
@@ -330,6 +331,8 @@ const settingsSchema = z.strictObject({
   safety_transcript_reason: z.boolean().optional(),        // owner only
   safety_notify_owner: z.boolean().optional(),             // owner only
   allow_username_change: z.boolean().optional(),
+  default_theme: z.enum(THEME_IDS as [string, ...string[]]).optional(),
+  themes_unlock_all: z.boolean().optional(),
 });
 
 // ---------- stats ----------

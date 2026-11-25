@@ -22,6 +22,8 @@ import emojiRouter from './routes/emoji.js'; // ---- emoji ----
 import { vapidConfig } from './push.js';
 import { gifsEnabled } from './gifs.js';
 import scheduleRouter from './schedule.js'; // ---- schedule ----
+import { defaultTheme } from './themes.js';
+import themesRouter from './routes/themes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
@@ -64,6 +66,7 @@ export function createApp({ io } = {}) {
       registrationMode,
       registrationOpen: registrationMode !== 'closed',
       allowUsernameChange: getSetting('allow_username_change') !== false,
+      defaultTheme: defaultTheme(),
       // Only inside the announcement's schedule window (null bounds are open-ended).
       announcement: activeAnnouncement(),
       moderationEnabled: !!getSetting('moderation_enabled') && !!getSetting('openrouter_api_key'),
@@ -74,6 +77,7 @@ export function createApp({ io } = {}) {
   app.use('/api', maintenanceGate);
   app.use(scheduleRouter); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
   app.use('/api/auth', authRouter);
+  app.use('/api/themes', themesRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/conversations/:id/messages', messagesRouter);
   app.use('/api/conversations', conversationsRouter);

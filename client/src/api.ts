@@ -82,6 +82,7 @@ export interface ProfilePatch {
   status?: UserStatus
   readReceipts?: boolean
   discoverable?: boolean
+  theme?: string | null
 }
 
 export const api = {

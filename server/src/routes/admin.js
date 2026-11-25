@@ -14,6 +14,7 @@ import {
   mergeRolePermissions,
 } from '../permissions.js';
 import { usernameSchema } from './auth.js';
+import { THEME_IDS } from '../themes.js';
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
 // then the permission named on the route (SPEC-v4 "Permissions"). Hierarchy and guardrails are enforced here too.
@@ -432,6 +433,8 @@ const settingsSchema = z.strictObject({
   safety_transcript_reason: z.boolean().optional(),
   safety_notify_owner: z.boolean().optional(),
   allow_username_change: z.boolean().optional(),
+  default_theme: z.enum(THEME_IDS).optional(),
+  themes_unlock_all: z.boolean().optional(),
 }).superRefine((b, ctx) => {
   const { announcement_starts_at: s, announcement_ends_at: e } = b;
   if (typeof s === 'number' && typeof e === 'number' && e <= s) {
