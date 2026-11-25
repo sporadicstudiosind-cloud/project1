@@ -34,3 +34,6 @@
 .theme-admin-chip.is-on { border-color: var(--accent-solid); background: var(--accent-tint); }
 .theme-admin-sw { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; border: 1px solid var(--border); }
 .theme-admin-sw i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+
+.tg-badge { font-size: 12px; font-weight: 600; color: var(--text-1); padding: 0 2px; }
+.tg-badge.is-locked { filter: grayscale(1); opacity: .7; }

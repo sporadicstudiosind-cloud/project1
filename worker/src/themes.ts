@@ -4,16 +4,22 @@ import { getAllSettings } from './settings';
 
 // Theme catalog and unlock rules. Mirrors server/src/themes.js; palettes live in client/src/themes.css.
 type Req = { stat: 'messages' | 'reactions' | 'people' | 'groups' | 'days'; count: number; label: string };
-export const THEMES: { id: string; name: string; req: Req | null }[] = [
+export const THEMES: { id: string; name: string; req: Req | null; achievement?: { title: string; emoji: string } }[] = [
   { id: 'bubblegum', name: 'Bubblegum', req: null },
   { id: 'ocean', name: 'Ocean', req: null },
   { id: 'forest', name: 'Forest', req: null },
-  { id: 'sunset', name: 'Sunset', req: { stat: 'messages', count: 50, label: 'Send 50 messages' } },
-  { id: 'retro', name: 'Retro', req: { stat: 'reactions', count: 25, label: 'React to 25 messages' } },
-  { id: 'aurora', name: 'Aurora', req: { stat: 'people', count: 10, label: 'Chat with 10 different people' } },
-  { id: 'mono', name: 'Mono', req: { stat: 'groups', count: 3, label: 'Start 3 group chats' } },
-  { id: 'royal', name: 'Royal', req: { stat: 'days', count: 14, label: 'Be a member for 14 days' } },
-  { id: 'neon', name: 'Neon Night', req: { stat: 'messages', count: 500, label: 'Send 500 messages' } },
+  { id: 'sunset', name: 'Sunset', req: { stat: 'messages', count: 50, label: 'Send 50 messages' }, achievement: { title: 'Warming Up', emoji: '🌇' } },
+  { id: 'retro', name: 'Retro', req: { stat: 'reactions', count: 25, label: 'React to 25 messages' }, achievement: { title: 'Reaction Rookie', emoji: '👾' } },
+  { id: 'aurora', name: 'Aurora', req: { stat: 'people', count: 10, label: 'Chat with 10 different people' }, achievement: { title: 'Social Spark', emoji: '🌌' } },
+  { id: 'mono', name: 'Mono', req: { stat: 'groups', count: 3, label: 'Start 3 group chats' }, achievement: { title: 'Group Starter', emoji: '🎞️' } },
+  { id: 'royal', name: 'Royal', req: { stat: 'days', count: 14, label: 'Be a member for 14 days' }, achievement: { title: 'Loyal Subject', emoji: '👑' } },
+  { id: 'neon', name: 'Neon Night', req: { stat: 'messages', count: 500, label: 'Send 500 messages' }, achievement: { title: 'Night Owl', emoji: '🌃' } },
+  { id: 'matcha', name: 'Matcha', req: null },
+  { id: 'lagoon', name: 'Lagoon', req: { stat: 'messages', count: 100, label: 'Send 100 messages' }, achievement: { title: 'Chatterbox', emoji: '🐠' } },
+  { id: 'cherry', name: 'Cherry Soda', req: { stat: 'reactions', count: 100, label: 'React to 100 messages' }, achievement: { title: 'Reaction Machine', emoji: '🍒' } },
+  { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
+  { id: 'space', name: 'Space', req: { stat: 'messages', count: 1000, label: 'Send 1000 messages' }, achievement: { title: 'Cosmic Chatter', emoji: '🚀' } },
+  { id: 'ember', name: 'Ember', req: { stat: 'days', count: 30, label: 'Be a member for 30 days' }, achievement: { title: 'Keeper of the Flame', emoji: '🔥' } },
 ];
 export const THEME_IDS = THEMES.map((t) => t.id);
 
@@ -47,7 +53,7 @@ export async function themeState(env: Env, userId: number) {
   const themes = THEMES.map((t) => {
     const isGranted = !!t.req && granted.includes(t.id);
     return {
-      id: t.id, name: t.name, requirement: t.req,
+      id: t.id, name: t.name, requirement: t.req, achievement: t.achievement ?? null,
       progress: t.req ? (isGranted ? t.req.count : Math.min(stats[t.req.stat], t.req.count)) : null,
       unlocked: unlockAll || !t.req || isGranted || stats[t.req.stat] >= t.req.count,
       granted: isGranted,
@@ -84,4 +90,15 @@ export async function canUseTheme(env: Env, userId: number, id: string | null) {
   if (id === null) return true;
   if (!THEME_IDS.includes(id)) return false;
   return (await themeState(env, userId)).themes.find((t) => t.id === id)?.unlocked === true;
+}
+
+/** Emoji badges for achievements earned by stats or granted by staff (ignores the unlock-all switch). Two D1 queries. */
+export async function earnedBadges(env: Env, userId: number): Promise<string[]> {
+  const [stats, g] = await Promise.all([
+    themeStats(env, userId),
+    first<{ granted_themes: string | null }>(env.DB, 'SELECT granted_themes FROM users WHERE id = ?', userId),
+  ]);
+  const granted = parseGranted(g?.granted_themes);
+  return THEMES.filter((t) => t.req && t.achievement && (granted.includes(t.id) || stats[t.req.stat] >= t.req.count))
+    .map((t) => t.achievement!.emoji).slice(0, 12);
 }

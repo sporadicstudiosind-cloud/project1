@@ -58,9 +58,13 @@ export function ThemeGallery({ me }: { me: Me }) {
             {t.name}
             {active && <span className="tg-check" aria-label="In use">✓</span>}
           </span>
+          {t.achievement && t.unlocked && (
+            <span className="tg-badge" data-testid={`badge-${t.id}`}>{t.achievement.emoji} {t.achievement.title}</span>
+          )}
           {t.granted && <span className="tg-req" data-testid={`theme-gift-${t.id}`}>🎁 Gift from staff</span>}
           {!t.unlocked && t.requirement && (
             <span className="tg-lock">
+              {t.achievement && <span className="tg-badge is-locked" data-testid={`badge-${t.id}`}>{t.achievement.emoji} {t.achievement.title}</span>}
               <span className="tg-req">🔒 {t.requirement.label}</span>
               <span className="tg-bar" role="progressbar" aria-valuemin={0} aria-valuemax={t.requirement.count} aria-valuenow={t.progress ?? 0}>
                 <span style={{ width: `${pct}%` }} />

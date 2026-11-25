@@ -367,6 +367,7 @@ export interface MutualConversation {
 export interface UserProfileResponse {
   user: UserProfile
   mutualConversations: MutualConversation[]
+  badges?: string[]
 }
 // ---- end v3:PANELS ----
 

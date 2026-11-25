@@ -66,3 +66,24 @@ describe('manual theme grants', () => {
     expect(db.prepare('SELECT granted_themes FROM users WHERE id = ?').get(owner.user.id).granted_themes).toBe('["neon"]');
   });
 });
+
+describe('achievements and badges', () => {
+  it('lists new themes with achievements', async () => {
+    const ts = await themesOf(user);
+    for (const id of ['matcha', 'lagoon', 'cherry', 'candy', 'space', 'ember']) expect(ts.find((t) => t.id === id)).toBeTruthy();
+    expect(ts.find((t) => t.id === 'matcha').requirement).toBeNull();
+    expect(ts.find((t) => t.id === 'lagoon')).toMatchObject({ requirement: { stat: 'messages', count: 100 }, achievement: { title: 'Chatterbox', emoji: '🐠' } });
+    for (const t of ts.filter((x) => x.requirement)) expect(t.achievement.emoji).toBeTruthy();
+  });
+
+  it('shows earned badges on the public profile via grant and stats', async () => {
+    const pid = user.user.id;
+    const get = async () => (await owner.agent.get(`/api/users/${pid}`)).body.badges;
+    await grant(admin, pid, 'space');
+    expect(await get()).toContain('🚀');
+    await grant(admin, pid, 'space', false);
+    expect(await get()).not.toContain('🚀');
+    db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(Date.now() - 40 * 86400000, pid);
+    expect(await get()).toEqual(expect.arrayContaining(['🔥', '👑']));
+  });
+});

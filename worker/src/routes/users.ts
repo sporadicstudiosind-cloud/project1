@@ -8,7 +8,7 @@ import { getSetting, permissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 import { isStaff } from '../permissions';
-import { canUseTheme } from '../themes';
+import { canUseTheme, earnedBadges } from '../themes';
 
 const r = new Hono<AppEnv>();
 r.use('*', requireAuth);
@@ -131,6 +131,7 @@ r.get('/:id', async (c) => {
   return c.json({
     user: { ...toPublicUser(row, on), createdAt: row.created_at },
     mutualConversations: mutual.map((m) => ({ id: m.id, type: m.type, name: m.name ?? null })),
+    badges: await earnedBadges(c.env, row.id),
   });
 });
 

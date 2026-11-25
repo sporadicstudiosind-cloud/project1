@@ -7,6 +7,7 @@ import { SWATCH } from '../../palette'
 const NAMES: Record<string, string> = {
   bubblegum: 'Bubblegum', ocean: 'Ocean', forest: 'Forest', sunset: 'Sunset', retro: 'Retro',
   aurora: 'Aurora', mono: 'Mono', royal: 'Royal', neon: 'Neon Night',
+  matcha: 'Matcha', lagoon: 'Lagoon', cherry: 'Cherry Soda', candy: 'Candy Floss', space: 'Space', ember: 'Ember',
 }
 interface S { default_theme: string; themes_unlock_all: boolean }
 

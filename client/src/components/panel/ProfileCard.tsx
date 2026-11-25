@@ -32,7 +32,7 @@ function anchorPoint(anchor: Anchor): { x: number; y: number } {
 export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
   const state = useAppState()
   const me = state.me
-  const [data, setData] = useState<{ user: UserProfile; mutualConversations: MutualConversation[] } | null>(null)
+  const [data, setData] = useState<{ user: UserProfile; mutualConversations: MutualConversation[]; badges?: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
@@ -137,6 +137,11 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
               <div className="pc-custom" data-testid="profile-custom-status">
                 {custom.emoji && <span aria-hidden="true">{custom.emoji} </span>}
                 {custom.text}
+              </div>
+            )}
+            {!!data?.badges?.length && (
+              <div className="pc-badges" data-testid="profile-badges" aria-label="Achievement badges" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 18 }}>
+                {data.badges.map((b, i) => <span key={i}>{b}</span>)}
               </div>
             )}
             {user.bio && <p className="pc-bio">{user.bio}</p>}

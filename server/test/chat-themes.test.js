@@ -96,6 +96,6 @@ describe('per-chat themes', () => {
     expect((await setTheme(owner, box.id, 'neon')).status).toBe(200);
     expect((await setTheme(owner, box.id, 'forest')).status).toBe(200);
     const opts = await options(owner, box.id);
-    expect(opts.themes.filter((t) => t.availableForAll).map((t) => t.id)).toEqual(['bubblegum', 'ocean', 'forest']);
+    expect(opts.themes.filter((t) => t.availableForAll).map((t) => t.id)).toEqual(['bubblegum', 'ocean', 'forest', 'matcha']);
   });
 });

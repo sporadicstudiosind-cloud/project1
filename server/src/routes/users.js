@@ -6,7 +6,7 @@ import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
 import { isStaff } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
-import { canUseTheme } from '../themes.js';
+import { canUseTheme, earnedBadges } from '../themes.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -118,6 +118,7 @@ router.get('/:id', (req, res) => {
   res.json({
     user: { ...toPublicUser(row), createdAt: row.created_at },
     mutualConversations: mutual.map((c) => ({ id: c.id, type: c.type, name: c.name })),
+    badges: earnedBadges(row.id),
   });
 });
 

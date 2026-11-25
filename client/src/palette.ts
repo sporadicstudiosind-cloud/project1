@@ -10,6 +10,7 @@ export interface ThemeInfo {
   unlocked: boolean
   /** Unlocked manually by staff. */
   granted?: boolean
+  achievement?: { title: string; emoji: string } | null
 }
 export interface ThemeState {
   themes: ThemeInfo[]
@@ -29,6 +30,12 @@ export const SWATCH: Record<string, [string, string, string, string]> = {
   mono: ['#f4f4f5', '#ffffff', '#18181b', '#e4e4e7'],
   royal: ['#f3f5fb', '#ffffff', '#1e3a8a', '#f5c542'],
   neon: ['#0a0a14', '#12121f', '#d61f7f', '#22d3ee'],
+  matcha: ['#eef3e2', '#fbfdf6', '#4a6b1f', '#f3d98b'],
+  lagoon: ['#e4f6f5', '#ffffff', '#0b7285', '#ff8f73'],
+  cherry: ['#fff0f2', '#ffffff', '#b91c3c', '#ffd1dc'],
+  candy: ['#fdf0fb', '#ffffff', '#a21caf', '#7dd3fc'],
+  space: ['#070816', '#10122a', '#6d4aff', '#ffb86b'],
+  ember: ['#150c09', '#221410', '#c2410c', '#fbbf24'],
 }
 
 const CACHE = 'sillychat-palette'
@@ -83,6 +90,7 @@ export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
   try { seen = JSON.parse(raw) } catch { seen = [] }
   for (const id of earned.filter((x) => !seen.includes(x))) {
     const t = state.themes.find((x) => x.id === id)!
-    toast.action(`${t.name} is ready to use.`, { title: 'New theme unlocked', label: 'Use it', onClick: () => onUse(id), duration: 9000, notify: 'theme' })
+    const a = t.achievement
+    toast.action(`${t.name} theme unlocked`, { title: a ? `Achievement unlocked: ${a.emoji} ${a.title}` : 'New theme unlocked', label: 'Use it', onClick: () => onUse(id), duration: 9000, notify: 'theme' })
   }
 }

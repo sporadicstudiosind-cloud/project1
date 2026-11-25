@@ -169,6 +169,66 @@
 [data-palette='neon'] .message.mine .bubble { box-shadow: 0 0 18px -4px rgba(214, 31, 127, 0.7); }
 [data-palette='neon'] .brand-mark { box-shadow: 0 0 16px -2px rgba(214, 31, 127, 0.8); }
 
+[data-palette='matcha'] {
+  --bg: light-dark(#eef3e2, #141a10); --surface: light-dark(#fbfdf6, #1c2417); --surface-hover: light-dark(#e2ebd1, #26331f); --surface-inset: light-dark(#e7eed7, #212c1b); --field-bg: light-dark(#fbfdf6, #1c2417);
+  --border: light-dark(#d6e2bf, #33432a);
+  --text-1: light-dark(#222b14, #e9f1dc); --text-2: light-dark(#4c5a36, #b8c8a3); --text-3: light-dark(#5a6a42, #a3b58c);
+  --accent-solid: #4a6b1f; --accent-hover: #3b5718; --accent-text: light-dark(#46661d, #a6d16a); --accent-tint: light-dark(#e0ebc6, #2d4120);
+  --focus-ring: light-dark(#46661d, #a6d16a); --bubble-other: light-dark(#e2ebd1, #26331f);
+  --lemon: #f3d98b; --lemon-ink: #3a2f00; --grape: light-dark(#7a5c2e, #e3c48a);
+}
+
+[data-palette='lagoon'] {
+  --bg: light-dark(#e4f6f5, #08191d); --surface: light-dark(#ffffff, #0e2429); --surface-hover: light-dark(#d3eeee, #15343a); --surface-inset: light-dark(#daf1f0, #112c32); --field-bg: light-dark(#ffffff, #0e2429);
+  --border: light-dark(#bfe4e4, #1d444b);
+  --text-1: light-dark(#0a2a30, #e0f6f6); --text-2: light-dark(#35585e, #a6cdd0); --text-3: light-dark(#456a70, #8fb9bd);
+  --accent-solid: #0b7285; --accent-hover: #095b6a; --accent-text: light-dark(#0a6a7c, #5fd6e0); --accent-tint: light-dark(#cdeef0, #12414a);
+  --focus-ring: light-dark(#0a6a7c, #5fd6e0); --bubble-other: light-dark(#d3eeee, #15343a);
+  --lemon: #ff8f73; --lemon-ink: #4a1405; --grape: light-dark(#c2410c, #ffa58b);
+}
+
+[data-palette='cherry'] {
+  --bg: light-dark(#fff0f2, #200c11); --surface: light-dark(#ffffff, #2d1118); --surface-hover: light-dark(#ffe0e6, #3d1822); --surface-inset: light-dark(#ffe6ea, #34141c); --field-bg: light-dark(#ffffff, #2d1118);
+  --border: light-dark(#ffd0d9, #512030);
+  --text-1: light-dark(#3a0d18, #ffe8ec); --text-2: light-dark(#734150, #d9aab5); --text-3: light-dark(#82505e, #c595a1);
+  --accent-solid: #b91c3c; --accent-hover: #9a1731; --accent-text: light-dark(#b01a38, #ff8ba3); --accent-tint: light-dark(#ffdbe2, #4a1826);
+  --focus-ring: light-dark(#b01a38, #ff8ba3); --bubble-other: light-dark(#ffe0e6, #3d1822);
+  --lemon: #ffd1dc; --lemon-ink: #5a0a1f; --grape: light-dark(#a21caf, #f0a3f5);
+}
+
+[data-palette='candy'] {
+  --bg: light-dark(#fdf0fb, #1c0f20); --surface: light-dark(#ffffff, #281530); --surface-hover: light-dark(#fbdff7, #371d42); --surface-inset: light-dark(#fce6f9, #301939); --field-bg: light-dark(#ffffff, #281530);
+  --border: light-dark(#f5ccef, #4a2956);
+  --text-1: light-dark(#340a3a, #fbe9ff); --text-2: light-dark(#6d3e72, #d6b0dc); --text-3: light-dark(#7c4d81, #c39bca);
+  --accent-solid: #a21caf; --accent-hover: #86178f; --accent-text: light-dark(#9a1ba7, #f0a0fa); --accent-tint: light-dark(#f8d9f4, #44205a);
+  --focus-ring: light-dark(#9a1ba7, #f0a0fa); --bubble-other: light-dark(#fbdff7, #371d42);
+  --lemon: #7dd3fc; --lemon-ink: #06324a; --grape: light-dark(#0369a1, #7dd3fc);
+}
+
+/* space is dark-only on purpose. */
+[data-palette='space'] {
+  color-scheme: dark;
+  --bg: #070816; --surface: #10122a; --surface-hover: #1a1d40; --surface-inset: #151835; --field-bg: #070816;
+  --border: #262a55; --border-strong: #a0a6d8;
+  --text-1: #eef0ff; --text-2: #b4b9e6; --text-3: #a0a6d8;
+  --accent-solid: #6d4aff; --accent-hover: #5a37e6; --accent-text: #b3a1ff; --accent-tint: #241a5c;
+  --focus-ring: #ffb86b; --bubble-other: #1a1d40;
+  --lemon: #ffb86b; --lemon-ink: #3d2000; --grape: #ffb86b;
+}
+
+/* ember is dark-only on purpose. */
+[data-palette='ember'] {
+  color-scheme: dark;
+  --bg: #150c09; --surface: #221410; --surface-hover: #31201a; --surface-inset: #2a1a14; --field-bg: #150c09;
+  --border: #45291f; --border-strong: #c9a794;
+  --text-1: #fff0e6; --text-2: #e0bfae; --text-3: #c9a794;
+  --accent-solid: #c2410c; --accent-hover: #a3360a; --accent-text: #ff9e6b; --accent-tint: #4a1f0e;
+  --focus-ring: #ffb86b; --bubble-other: #31201a;
+  --lemon: #fbbf24; --lemon-ink: #3a2400; --grape: #fbbf24;
+}
+[data-palette='space'] .message.mine .bubble { box-shadow: 0 0 18px -4px rgba(109, 74, 255, 0.7); }
+[data-palette='ember'] .message.mine .bubble { box-shadow: 0 0 18px -6px rgba(251, 146, 60, 0.6); }
+
 /* Smooth palette switches (user-initiated only; theme.ts sets data-theme-switching). */
 @media (prefers-reduced-motion: no-preference) {
   html[data-palette-switching] *,
