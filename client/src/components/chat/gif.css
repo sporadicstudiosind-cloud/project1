@@ -95,3 +95,16 @@
   color: var(--text-muted, inherit);
   text-align: right;
 }
+
+/* ---- steadier picker: fixed size, own scroller, overlay loader, tiles keep their shape ---- */
+.gif-picker { height: min(460px, 60vh); position: absolute; }
+.gif-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.gif-grid { overflow: visible; flex: none; }
+.gif-tile { position: relative; background: var(--surface-inset); }
+.gif-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gif-tile.is-picked { outline: 3px solid var(--accent-solid); outline-offset: -3px; }
+.gif-loading { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 2; padding: 6px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-2); pointer-events: none; }
+.gif-loading span { display: block; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--border); border-top-color: var(--accent-solid); animation: gif-spin 700ms linear infinite; }
+@keyframes gif-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .gif-loading span { animation-duration: 2s; } }
+.attach-image img.attach-gif { width: 260px; max-width: 100%; height: auto; object-fit: cover; background: var(--surface-inset); }

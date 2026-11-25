@@ -37,7 +37,8 @@ export const gifApi = {
 /** The message attachment for a picked GIF. Nothing is downloaded or stored by us. */
 export function gifAttachment(gif: Gif) {
   const type = gif.full.url.endsWith('.webp') ? 'image/webp' : 'image/gif'
-  return { url: gif.full.url, name: 'GIF', type }
+  const w = gif.full.width, h = gif.full.height
+  return { url: gif.full.url, name: w && h ? `GIF ${w}x${h}` : 'GIF', type }
 }
 
 // /api/meta is read once per page load; `gifsEnabled` is true only when the feature is on and a key is set.

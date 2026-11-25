@@ -574,7 +574,13 @@ function AttachmentView({ attachment, onOpenImage }: { attachment: Attachment; o
   if (attachment.type.startsWith('image/')) {
     return (
       <button type="button" className="attach-image" data-testid="attach-image" aria-label={`Open image ${attachment.name}`} onClick={onOpenImage}>
-        <img src={attachment.url} alt={attachment.name} loading="lazy" decoding="async" />
+        {(() => {
+          // GIFs carry their size in the name ("GIF 480x270"), so the bubble keeps its shape while it loads.
+          const m = /^GIF (\d{1,4})x(\d{1,4})$/.exec(attachment.name)
+          return m
+            ? <img src={attachment.url} alt="GIF" loading="lazy" decoding="async" referrerPolicy="no-referrer" width={+m[1]} height={+m[2]} className="attach-gif" style={{ aspectRatio: `${m[1]} / ${m[2]}` }} />
+            : <img src={attachment.url} alt={attachment.name} loading="lazy" decoding="async" />
+        })()}
       </button>
     )
   }

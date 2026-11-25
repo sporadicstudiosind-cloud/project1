@@ -3,7 +3,11 @@ import { gifApi, type Gif } from '../../gifApi'
 import { Icon } from '../Icon'
 import './gif.css'
 
-const DEBOUNCE_MS = 300
+const DEBOUNCE_MS = 550        // wait for a pause in typing before asking KLIPY
+const PAGE_GAP_MS = 900         // at most one extra page per ~second
+const MAX_AUTO_PAGES = 5        // after this, the user taps Load more
+// Session cache: reopening the picker or retyping a query costs no request.
+const cache = new Map<string, { items: Gif[]; hasNext: boolean }>()
 const MAX_QUERY = 50
 
 interface Props {
@@ -22,16 +26,31 @@ export function GifPicker({ onPick, onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
   const sentinel = useRef<HTMLDivElement | null>(null)
+  const scroller = useRef<HTMLDivElement | null>(null)
+  const lastPageAt = useRef(0)
+  const picked = useRef(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   // Fetch one page. Each call gets a sequence number so a slower, older response never overwrites a newer one.
   const load = (q: string, nextPage: number) => {
     const mine = ++seq.current
+    const key = `${q.trim().toLowerCase()}|${nextPage}`
+    const hit = cache.get(key)
+    if (hit) {
+      setItems((cur) => (nextPage === 1 ? hit.items : [...cur, ...hit.items]))
+      setHasNext(hit.hasNext)
+      setPage(nextPage)
+      setLoading(false)
+      setError(null)
+      return
+    }
     setLoading(true)
     setError(null)
+    lastPageAt.current = Date.now()
     const request = q.trim() ? gifApi.search(q.trim(), nextPage) : gifApi.trending(nextPage)
     request
       .then((res) => {
+        cache.set(key, { items: res.items, hasNext: res.hasNext })
         if (mine !== seq.current) return
         setItems((cur) => (nextPage === 1 ? res.items : [...cur, ...res.items]))
         setHasNext(res.hasNext)
@@ -51,12 +70,15 @@ export function GifPicker({ onPick, onClose }: Props) {
   // Trending on open, then debounced search as the user types.
   useEffect(() => {
     inputRef.current?.focus()
-    load('', 1)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
-    const t = window.setTimeout(() => load(query, 1), query.trim() === '' ? 0 : DEBOUNCE_MS)
+    const q = query.trim()
+    if (q.length === 1) return // one letter isn't worth a request; keep what's on screen
+    const t = window.setTimeout(() => {
+      scroller.current?.scrollTo({ top: 0 })
+      load(query, 1)
+    }, q === '' ? 0 : DEBOUNCE_MS)
     return () => window.clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
@@ -64,10 +86,12 @@ export function GifPicker({ onPick, onClose }: Props) {
   // Infinite scroll: load the next page when the sentinel below the grid comes into view.
   useEffect(() => {
     const el = sentinel.current
-    if (!el || !hasNext || loading || typeof IntersectionObserver === 'undefined') return
+    if (!el || !hasNext || loading || page >= MAX_AUTO_PAGES || typeof IntersectionObserver === 'undefined') return
     const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) load(query, page + 1)
-    }, { rootMargin: '120px' })
+      if (!entries.some((e) => e.isIntersecting)) return
+      if (Date.now() - lastPageAt.current < PAGE_GAP_MS) return
+      load(query, page + 1)
+    }, { root: scroller.current, rootMargin: '200px' })
     io.observe(el)
     return () => io.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,10 +128,12 @@ export function GifPicker({ onPick, onClose }: Props) {
           {error}
         </p>
       )}
+      {loading && <div className="gif-loading" role="status" aria-label="Loading GIFs"><span /></div>}
+
+      <div className="gif-scroll" ref={scroller}>
       {!error && !loading && items.length === 0 && (
         <p className="gif-status" data-testid="gif-empty">No GIFs found.</p>
       )}
-
       <div className="gif-grid" data-testid="gif-grid">
         {items.map((gif) => (
           <button
@@ -116,7 +142,13 @@ export function GifPicker({ onPick, onClose }: Props) {
             className="gif-tile"
             data-testid="gif-result"
             aria-label={gif.title ? `Send GIF: ${gif.title}` : 'Send GIF'}
-            onClick={() => onPick(gif)}
+            style={{ aspectRatio: gif.preview.width && gif.preview.height ? `${gif.preview.width} / ${gif.preview.height}` : '1 / 1' }}
+            onClick={(e) => {
+              if (picked.current) return
+              picked.current = true
+              e.currentTarget.classList.add('is-picked')
+              onPick(gif)
+            }}
           >
             <img
               src={gif.preview.url}
@@ -143,12 +175,12 @@ export function GifPicker({ onPick, onClose }: Props) {
       </div>
 
       <div ref={sentinel} className="gif-sentinel" aria-hidden="true" />
-      {loading && <p className="gif-status" role="status">Loading…</p>}
-      {hasNext && !loading && (
+      {hasNext && !loading && page >= MAX_AUTO_PAGES && (
         <button type="button" className="gif-more" onClick={() => load(query, page + 1)}>
           Load more
         </button>
       )}
+      </div>
       <div className="gif-footer">Powered by KLIPY</div>
     </div>
   )
