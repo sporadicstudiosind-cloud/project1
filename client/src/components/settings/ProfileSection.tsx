@@ -142,7 +142,6 @@ export function ProfileSection({ me }: { me: Me }) {
       </form>
 
       {/* ---- v4:CLIENT-ADMIN ---- own @handle, when the owner allows it */}
-      <HandleForm me={me} />
       {/* ---- end v4:CLIENT-ADMIN ---- */}
 
       <h4 className="settings-h2">Custom status</h4>
@@ -154,7 +153,7 @@ export function ProfileSection({ me }: { me: Me }) {
 
 // ---- v4:CLIENT-ADMIN ----
 /** Changes the signed-in user's @handle (PATCH /api/users/me {username}). Off when the owner disabled handle changes. */
-function HandleForm({ me }: { me: Me }) {
+export function HandleForm({ me }: { me: Me }) {
   const [handle, setHandle] = useState(me.username)
   const [allowed, setAllowed] = useState(true)
   const [notice, setNotice] = useState<Notice | null>(null)

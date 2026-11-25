@@ -4,6 +4,7 @@ import { api, errorMessage } from '../../api'
 import type { Me } from '../../types'
 import { confirmDialog, toast } from '../../ui'
 import { Icon } from '../Icon'
+import { HandleForm } from './ProfileSection'
 
 export const MIN_PASSWORD = 8
 
@@ -188,11 +189,7 @@ export function AccountSection({ me, onClose }: { me: Me; onClose: () => void })
       <h3 className="settings-h">Account</h3>
 
       <div className="settings-block">
-        <span className="label">Username</span>
-        <div className="readonly-value" data-testid="settings-username">
-          @{me.username}
-        </div>
-        <span className="field-hint">Usernames cannot be changed.</span>
+        <HandleForm me={me} />
       </div>
 
       <div className="settings-block">
