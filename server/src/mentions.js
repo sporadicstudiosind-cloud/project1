@@ -7,7 +7,7 @@ const EVERYONE_WORDS = new Set(['everyone', 'all']);
 
 const membersOf = db.prepare(`SELECT u.id AS id, u.username AS username FROM conversation_members cm
   JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`);
-const convType = db.prepare('SELECT type FROM conversations WHERE id = ?');
+const convType = db.prepare('SELECT type, is_global FROM conversations WHERE id = ?');
 const messageAuthor = db.prepare('SELECT user_id FROM messages WHERE id = ?');
 const deleteMentions = db.prepare('DELETE FROM message_mentions WHERE message_id = ?');
 const insertMention = db.prepare('INSERT OR IGNORE INTO message_mentions (message_id, user_id) VALUES (?, ?)');
@@ -32,7 +32,8 @@ export function saveMentions(messageId, conversationId, body) {
     return tx(() => {
       const members = membersOf.all(cid);
       const byName = new Map(members.map((m) => [String(m.username).toLowerCase(), m.id]));
-      const isGroup = convType.get(cid)?.type === 'group';
+      const info = convType.get(cid);
+      const isGroup = info?.type === 'group' && !info?.is_global; // no @everyone in the suggestion box
       const author = messageAuthor.get(mid)?.user_id ?? null;
 
       const ids = new Set();

@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type RefObject } from 'react'
 import { useAppState } from '../hooks'
+import { memberName } from '../conv'
 import type { Conversation, Me } from '../types'
 import { Avatar } from './Avatar'
 import './features.css'
@@ -27,18 +28,18 @@ export function mentionCandidates(conv: Conversation | undefined, me: Me, query:
   if (!conv) return []
   const q = query.toLowerCase()
   const out: MentionCandidate[] = []
-  if (conv.type === 'group' && 'everyone'.startsWith(q)) {
+  if (conv.type === 'group' && !conv.isGlobal && 'everyone'.startsWith(q)) {
     out.push({ key: 'everyone', username: 'everyone', label: '@everyone', sub: 'Notify everyone in this group', avatar: null })
   }
   for (const m of conv.members) {
     if (m.id === me.id) continue
-    if (!m.username.toLowerCase().startsWith(q) && !m.displayName.toLowerCase().startsWith(q)) continue
+    if (!m.username.toLowerCase().startsWith(q) && !m.displayName.toLowerCase().startsWith(q) && !(m.nickname ?? '').toLowerCase().startsWith(q)) continue
     out.push({
       key: `u-${m.id}`,
       username: m.username,
-      label: m.displayName,
-      sub: `@${m.username}`,
-      avatar: { name: m.displayName, color: m.avatarColor, url: m.avatarUrl },
+      label: memberName(m),
+      sub: `@${m.username}${m.nickname ? ` · ${m.displayName}` : ''}`,
+      avatar: { name: memberName(m), color: m.avatarColor, url: m.avatarUrl },
     })
   }
   return out.slice(0, MAX_SUGGESTIONS)

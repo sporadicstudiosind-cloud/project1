@@ -30,7 +30,7 @@ export interface RuleMessage {
 export interface ShouldNotifyInput {
   message: RuleMessage
   conversation: RuleConversation | null | undefined
-  me: { id: number } | null
+  me: { id: number; status?: string } | null
   /** The message mentions me (from the 'mention' socket event or the message body). */
   isMention: boolean
   /** document.hidden: the tab is in the background or the window is minimised. */
@@ -119,6 +119,8 @@ export function matchesKeyword(text: string | undefined | null, keywords: readon
 export function shouldNotify(input: ShouldNotifyInput): NotifyDecision {
   const { message, conversation, me } = input
   if (!me || !conversation) return SILENT
+  // Do not disturb (presence status): no sound, no desktop notification, no in-app pop-up.
+  if (me.status === 'dnd') return SILENT
   if (message.userId === me.id) return SILENT
   if (message.deleted || message.kind === 'system') return SILENT
   if (input.activeConversationId === message.conversationId && !input.documentHidden) return SILENT

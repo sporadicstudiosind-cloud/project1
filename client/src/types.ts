@@ -35,6 +35,8 @@ export interface Member extends Omit<PublicUser, 'role'> {
   /** 0 when the member has read receipts off (server hides it). */
   lastReadMessageId: number
   lastDeliveredMessageId: number
+  /** Per-conversation nickname set by any member; null when unset. */
+  nickname?: string | null
 }
 
 export interface Attachment {
@@ -84,6 +86,8 @@ export interface Conversation {
   unreadCount: number
   muted: boolean
   myRole: MemberRole
+  /** The global "Suggestion box" everyone is in (no member list, cannot be left). */
+  isGlobal?: boolean
 }
 
 export type Dialog =

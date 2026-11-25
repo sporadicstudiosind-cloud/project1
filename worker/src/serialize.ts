@@ -143,8 +143,9 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
   const [convs, members, lasts, unread, pinnedRows, viewerRow] = await Promise.all([
     all<any>(db, `SELECT * FROM conversations WHERE id IN ${L}`, J),
     all<any>(db, `SELECT u.*, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
-        cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived
-      FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L} ORDER BY cm.joined_at`, J),
+        cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived, cm.nickname
+      FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L}
+        AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),
     all<any>(db, `SELECT m.* FROM messages m JOIN (SELECT conversation_id, MAX(id) AS id FROM messages WHERE conversation_id IN ${L} GROUP BY conversation_id) x ON x.id = m.id`, J),
     all<any>(db, `SELECT m.conversation_id, COUNT(*) AS n FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
       WHERE m.conversation_id IN ${L} AND m.id > cm.last_read_message_id AND m.user_id != ? AND m.deleted_at IS NULL GROUP BY m.conversation_id`, viewerId, J, viewerId),
@@ -168,8 +169,10 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
     const me = ms.find((m) => m.id === viewerId);
     return {
       id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
-      members: ms.map((m) => ({
-        ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role,
+      isGlobal: !!c.is_global,
+      // The suggestion box has every user in it: its payload carries no member list.
+      members: (c.is_global ? [] : ms).map((m) => ({
+        ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role, nickname: m.nickname ?? null,
         lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
         lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
       })),

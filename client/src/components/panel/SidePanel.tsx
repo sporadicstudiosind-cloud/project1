@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { convTitle, otherMember } from '../../conv'
+import { convTitle, memberName, otherMember } from '../../conv'
 import { usePresence } from '../../motion/usePresence'
 import type { Conversation } from '../../types'
 import { Icon, IconButton } from '../Icon'
@@ -58,7 +58,7 @@ export function SidePanel({ conv, meId }: SidePanelProps) {
   const tab: PanelTab = panel.tab === 'thread' && !panel.thread ? 'info' : panel.tab
   const threadOpen = panel.thread !== null && panel.thread.conversationId === conv.id
   const other = conv.type === 'dm' ? otherMember(conv, meId) : undefined
-  const title = tab === 'thread' ? 'Thread' : conv.type === 'dm' ? other?.displayName ?? 'Chat' : convTitle(conv, meId)
+  const title = tab === 'thread' ? 'Thread' : conv.type === 'dm' ? other ? memberName(other) : 'Chat' : convTitle(conv, meId)
 
   const tabs: { id: PanelTab; label: string }[] = [
     { id: 'info', label: 'Info' },

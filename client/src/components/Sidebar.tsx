@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { convTitle, sortConversations, tabMatches, type SidebarTab } from '../conv'
+import { convTitle, nameIn, sortConversations, tabMatches, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
 import { actions } from '../actions'
 import type { Conversation, Dialog, Me } from '../types'
@@ -14,6 +14,7 @@ import { Icon, IconButton } from './Icon'
 import { FIcon } from './featureIcons'
 import './features.css'
 import './sidebar/sidebar.css'
+import '../features2.css'
 // ---- v4:CLIENT-ADMIN imports ----
 import { isStaff } from './admin/access'
 // ---- end v4:CLIENT-ADMIN imports ----
@@ -38,7 +39,10 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
-  const all = useMemo(() => sortConversations(Object.values(state.conversations)), [state.conversations])
+  const everything = useMemo(() => Object.values(state.conversations), [state.conversations])
+  // The global suggestion box is pinned below the list, never part of the sorted list or the folder counts.
+  const box = everything.find((c) => c.isGlobal)
+  const all = useMemo(() => sortConversations(everything.filter((c) => !c.isGlobal)), [everything])
   const q = filter.trim().toLowerCase()
   const mentioned = (c: Conversation) => !!state.mentioned[c.id]
   const matchesQuery = (c: Conversation) => !q || convTitle(c, me.id).toLowerCase().includes(q)
@@ -59,9 +63,9 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const archivedCount = all.filter((c) => c.archived).length
 
   // Marks every live conversation with unread messages as read, up to its newest message.
-  const unreadTotal = live.reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
+  const unreadTotal = [...live, ...(box ? [box] : [])].reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
   const markAllRead = () => {
-    for (const c of live) {
+    for (const c of box ? [...live, box] : live) {
       if (c.unreadCount > 0 && c.lastMessage) actions.markRead(c.id, c.lastMessage.id)
     }
   }
@@ -118,8 +122,8 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   }
 
   const typingFor = (c: Conversation) =>
-    Object.values(state.typing[c.id] ?? {})
-      .map((t) => t.displayName)
+    Object.entries(state.typing[c.id] ?? {})
+      .map(([uid, t]) => nameIn(c, Number(uid), t.displayName))
       .filter(Boolean)
 
   const row = (c: Conversation) => (
@@ -245,6 +249,25 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           </ul>
         )}
       </div>
+
+      {box && (
+        <button
+          type="button"
+          className={`suggestion-box-row${box.id === state.activeId ? ' active' : ''}`}
+          data-testid="suggestion-box"
+          aria-current={box.id === state.activeId ? 'true' : undefined}
+          aria-label={`Suggestion box${box.unreadCount > 0 ? `, ${box.unreadCount} unread` : ''}`}
+          onClick={() => void actions.openConversation(box.id)}
+        >
+          <span className="sb-icon" aria-hidden="true">💡</span>
+          <span className="sb-label">Suggestion box</span>
+          {box.unreadCount > 0 && (
+            <span className="unread-badge" data-testid="suggestion-box-unread" aria-hidden="true">
+              {box.unreadCount > 99 ? '99+' : box.unreadCount}
+            </span>
+          )}
+        </button>
+      )}
 
       <MeCard me={me} onOpenSettings={() => onDialog({ kind: 'settings' })} />
     </aside>

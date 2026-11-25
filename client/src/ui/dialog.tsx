@@ -19,6 +19,9 @@ export interface PromptOptions {
   /** Use a textarea. Ctrl/Cmd+Enter submits. */
   multiline?: boolean
   placeholder?: string
+  /** data-testid for the text field. */
+  testid?: string
+  maxLength?: number
   confirmLabel?: string
   cancelLabel?: string
 }
@@ -102,7 +105,7 @@ function ConfirmView({ req }: { req: ConfirmRequest }) {
 }
 
 function PromptView({ req }: { req: PromptRequest }) {
-  const { title, label, initial = '', multiline = false, placeholder, confirmLabel = 'Save', cancelLabel = 'Cancel' } =
+  const { title, label, initial = '', multiline = false, placeholder, testid, maxLength, confirmLabel = 'Save', cancelLabel = 'Cancel' } =
     req.opts
   const [value, setValue] = useState(initial)
   const fieldId = useId()
@@ -133,6 +136,8 @@ function PromptView({ req }: { req: PromptRequest }) {
             className="input"
             data-autofocus="true"
             rows={4}
+            data-testid={testid}
+            maxLength={maxLength}
             value={value}
             placeholder={placeholder}
             onChange={(e) => setValue(e.target.value)}
@@ -144,6 +149,8 @@ function PromptView({ req }: { req: PromptRequest }) {
             className="input"
             type="text"
             data-autofocus="true"
+            data-testid={testid}
+            maxLength={maxLength}
             value={value}
             placeholder={placeholder}
             onChange={(e) => setValue(e.target.value)}

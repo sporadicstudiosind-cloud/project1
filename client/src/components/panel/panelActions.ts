@@ -3,7 +3,7 @@ import { api, errorMessage } from '../../api'
 import { blockUser, setConversationPrefs, unblockUser } from '../../featureActions'
 import { store } from '../../store'
 import type { Conversation, Message, NotifyLevel } from '../../types'
-import { toast } from '../../ui'
+import { promptDialog, toast } from '../../ui'
 import { dispatchJump } from './panelEvents'
 
 /** Notification level for a conversation. Falls back to `muted` for servers that do not send `notify`. */
@@ -116,4 +116,22 @@ export async function setStarred(message: Message, starred: boolean): Promise<vo
 export function patchLoadedMessage(conversationId: number, messageId: number, patch: Partial<Message>): void {
   const existing = store.getState().messages[conversationId]?.items.find((m) => m.id === messageId)
   if (existing) store.dispatch({ type: 'messageUpdated', message: { ...existing, ...patch } })
+}
+
+/** Asks for a nickname for `member` in this conversation (empty clears it) and saves it. */
+export async function promptNickname(conv: Conversation, member: { id: number; displayName: string; nickname?: string | null }, meId: number): Promise<void> {
+  const self = member.id === meId
+  const value = await promptDialog({
+    title: self ? 'Set your nickname' : `Set nickname for ${member.displayName}`,
+    label: 'Nickname (only in this conversation; leave empty to clear)',
+    initial: member.nickname ?? '',
+    placeholder: member.displayName,
+    testid: 'nickname-input',
+    maxLength: 32,
+    confirmLabel: 'Save',
+  })
+  if (value === null) return
+  const next = value.trim()
+  if (next === (member.nickname ?? '')) return
+  await runGroupChange(conv.id, () => api.setNickname(conv.id, member.id, next === '' ? null : next))
 }

@@ -52,7 +52,7 @@ function relatedUsers(userId) {
       FROM conversation_members me
       JOIN conversation_members other ON other.conversation_id = me.conversation_id
       JOIN users u ON u.id = other.user_id
-      WHERE me.user_id = ? AND other.user_id != ?`)
+      WHERE me.user_id = ? AND other.user_id != ? AND me.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`)
     .all(userId, userId);
 }
 

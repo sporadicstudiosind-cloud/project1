@@ -181,6 +181,14 @@ CREATE TABLE IF NOT EXISTS blocks (
   addCol('users', v3User, 'status_emoji', 'status_emoji TEXT');
   addCol('users', v3User, 'status_expires_at', 'status_expires_at INTEGER');
 }
+// Nicknames (per conversation) and the global suggestion box.
+{
+  const nickMem = db.prepare('PRAGMA table_info(conversation_members)').all().map((c) => c.name);
+  addCol('conversation_members', nickMem, 'nickname', 'nickname TEXT');
+  const nickConv = db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name);
+  addCol('conversations', nickConv, 'is_global', 'is_global INTEGER NOT NULL DEFAULT 0');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_global ON conversations(is_global) WHERE is_global = 1');
+}
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_messages_client ON messages(user_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_messages_reply ON messages(reply_to_id);
@@ -253,6 +261,27 @@ CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 `);
 
 export const now = () => Date.now();
+
+export const SUGGESTION_BOX_NAME = 'Suggestion box';
+/** Creates the global "Suggestion box" conversation if missing and makes every user a member (idempotent). Returns its id. */
+export function ensureGlobalConversation() {
+  let row = db.prepare('SELECT id FROM conversations WHERE is_global = 1').get();
+  const t = Date.now();
+  if (!row) {
+    const r = db.prepare(`INSERT INTO conversations (type, name, topic, created_by, created_at, updated_at, slow_mode_seconds, is_global)
+      VALUES ('group', ?, 'Ideas, feedback and feature requests for everyone', NULL, ?, ?, 10, 1)`).run(SUGGESTION_BOX_NAME, t, t);
+    row = { id: Number(r.lastInsertRowid) };
+  }
+  db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
+    SELECT ?, id, 'member', ?, 'mentions' FROM users`).run(row.id, t);
+  return row.id;
+}
+/** Adds one user to the suggestion box (no-op when it does not exist yet or they are already in). */
+export function joinGlobalConversation(userId) {
+  db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
+    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE is_global = 1`).run(userId, Date.now());
+}
+ensureGlobalConversation();
 
 let depth = 0;
 export function tx(fn) {

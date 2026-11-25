@@ -41,7 +41,7 @@ export function broadcastUserUpdated(io, userId) {
   const payload = toPublicUser(row);
   const ids = new Set([userId]);
   for (const r of db.prepare(`SELECT DISTINCT b.user_id AS id FROM conversation_members a
-    JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ?`).all(userId)) ids.add(r.id);
+    JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`).all(userId)) ids.add(r.id);
   for (const id of ids) emitToUser(io, id, 'user:updated', payload);
 }
 const userById = db.prepare('SELECT * FROM users WHERE id = ?');
@@ -134,8 +134,8 @@ export function serializeMessage(id, viewer = null) {
 export function serializeConversation(convId, viewerId) {
   const c = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!c) return null;
-  const members = db.prepare(`SELECT u.*, u.role AS user_role, cm.role, cm.last_read_message_id, cm.last_delivered_message_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
-    WHERE cm.conversation_id = ? ORDER BY cm.joined_at`).all(convId);
+  const members = db.prepare(`SELECT u.*, u.role AS user_role, cm.role, cm.nickname, cm.last_read_message_id, cm.last_delivered_message_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+    WHERE cm.conversation_id = ? AND (? = 0 OR cm.user_id = ?) ORDER BY cm.joined_at`).all(convId, c.is_global ? 1 : 0, viewerId);
   const me = members.find((m) => m.id === viewerId);
   const last = db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1').get(convId);
   const unread = me ? db.prepare('SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL')
@@ -147,9 +147,9 @@ export function serializeConversation(convId, viewerId) {
   const showReads = viewer?.read_receipts !== 0;
   return {
     id: c.id, type: c.type, name: c.name, topic: c.topic, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
-    slowModeSeconds: c.slow_mode_seconds ?? 0,
-    members: members.map((m) => ({
-      ...toPublicUser(m), role: m.role, userRole: m.user_role,
+    slowModeSeconds: c.slow_mode_seconds ?? 0, isGlobal: !!c.is_global,
+    members: (c.is_global ? [] : members).map((m) => ({
+      ...toPublicUser(m), role: m.role, userRole: m.user_role, nickname: m.nickname ?? null,
       lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
       lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
     })),

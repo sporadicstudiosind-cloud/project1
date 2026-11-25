@@ -639,7 +639,7 @@ r.patch('/users/:id', async (c) => {
   if (changedKeys.length) {
     later(c, (async () => {
       const shared = await all<{ id: number }>(db, `SELECT DISTINCT b.user_id AS id
-        FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ?`, uid);
+        FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`, uid);
       await emitToUsers(env, [...new Set([uid, ...shared.map((x) => x.id)])], 'user:updated', toPublicUser(updated, on));
     })());
   }
@@ -765,7 +765,7 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
           AND y.role = 'owner' AND y.user_id != ?)`, uid, uid, uid, uid),
     // 2. Drop groups/DMs that have no other member (before the user row, and so their memberships, are gone).
     stmt(db, `DELETE FROM conversations WHERE id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?)
-      AND NOT EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = conversations.id AND y.user_id != ?)`, uid, uid),
+      AND is_global = 0 AND NOT EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = conversations.id AND y.user_id != ?)`, uid, uid),
     // 3. Cascades remove memberships, messages, reactions for this user.
     stmt(db, 'DELETE FROM users WHERE id = ?', uid),
     auditStmt(env, actor.id, 'user.delete', 'user', uid, { username: target.username, reason }),

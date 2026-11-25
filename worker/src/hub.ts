@@ -101,7 +101,7 @@ export class ChatHub extends DurableObject<Env> {
   private async relatedUsers(userId: number) {
     return all<{ id: number; status: string }>(this.env.DB, `SELECT DISTINCT u.id, u.status FROM conversation_members me
       JOIN conversation_members o ON o.conversation_id = me.conversation_id JOIN users u ON u.id = o.user_id
-      WHERE me.user_id = ? AND o.user_id != ?`, userId, userId);
+      WHERE me.user_id = ? AND o.user_id != ? AND me.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`, userId, userId);
   }
   private async announcePresence(userId: number, online: boolean, lastSeen?: number) {
     const me = await first<{ status: string }>(this.env.DB, 'SELECT status FROM users WHERE id = ?', userId);

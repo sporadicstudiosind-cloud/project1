@@ -130,6 +130,8 @@ export const api = {
     req<{ conversation: Conversation }>('PATCH', `/conversations/${id}`, patch),
   addMembers: (id: number, userIds: number[]) =>
     req<{ conversation: Conversation }>('POST', `/conversations/${id}/members`, { userIds }),
+  setNickname: (id: number, userId: number, nickname: string | null) =>
+    req<{ conversation: Conversation }>('PATCH', `/conversations/${id}/members/${userId}`, { nickname }),
   removeMember: (id: number, userId: number) =>
     req<void>('DELETE', `/conversations/${id}/members/${userId}`),
   markRead: (id: number, messageId: number) =>

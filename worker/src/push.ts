@@ -36,6 +36,7 @@ export async function notifyNewMessage(env: Env, m: PushMessage, origin = ''): P
          AND (cm.notify = 'all' OR cm.user_id IN (SELECT value FROM json_each(?)))
          AND cm.user_id NOT IN (SELECT value FROM json_each(?))
          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = cm.user_id AND b.blocked_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM users du WHERE du.id = cm.user_id AND du.status = 'dnd')
        ORDER BY s.id LIMIT ?`,
       m.conversationId, m.senderId, JSON.stringify(m.mentionedIds), JSON.stringify([...m.onlineIds]), m.senderId, MAX_PUSHES_PER_MESSAGE);
     if (!subs.length) return 0;

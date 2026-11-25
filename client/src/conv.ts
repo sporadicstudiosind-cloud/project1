@@ -28,15 +28,29 @@ export function otherMember(conv: Conversation, meId: number) {
   return conv.members.find((m) => m.id !== meId)
 }
 
+/** A member's shown name inside a conversation: their nickname there, else their display name. */
+export function memberName(m: { displayName: string; nickname?: string | null }): string {
+  return m.nickname?.trim() || m.displayName
+}
+
+/** The name to show for a user id inside a conversation (nickname, else display name, else the fallback). */
+export function nameIn(conv: Conversation, userId: number, fallback: string): string {
+  const m = conv.members.find((x) => x.id === userId)
+  return m ? memberName(m) : fallback
+}
+
 export function convTitle(conv: Conversation, meId: number): string {
-  if (conv.type === 'dm') return otherMember(conv, meId)?.displayName ?? 'Direct message'
+  if (conv.type === 'dm') {
+    const o = otherMember(conv, meId)
+    return o ? memberName(o) : 'Direct message'
+  }
   return conv.name ?? 'Group'
 }
 
 export function convAvatar(conv: Conversation, meId: number): { name: string; color: string; url: string | null } {
   if (conv.type === 'dm') {
     const other = otherMember(conv, meId)
-    if (other) return { name: other.displayName, color: other.avatarColor, url: other.avatarUrl }
+    if (other) return { name: memberName(other), color: other.avatarColor, url: other.avatarUrl }
     return { name: 'Direct message', color: colorFor('dm'), url: null }
   }
   const name = conv.name ?? 'Group'
@@ -146,7 +160,7 @@ export function previewParts(conv: Conversation, meId: number): PreviewParts {
   if (msg.deleted) return { who: '', text: 'Message deleted', kind: 'deleted' }
   if (msg.moderation?.hidden) return { who: '', text: 'Message hidden by moderation', kind: 'hidden' }
 
-  const who = msg.userId === meId ? 'You' : conv.type === 'group' ? msg.author.displayName : ''
+  const who = msg.userId === meId ? 'You' : conv.type === 'group' ? nameIn(conv, msg.userId, msg.author.displayName) : ''
   const body = stripMarkdown(msg.body || '')
 
   if (msg.poll) {

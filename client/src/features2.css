@@ -1,0 +1,30 @@
+/* Nicknames + suggestion box. Uses existing tokens only. */
+.suggestion-box-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 16px);
+  margin: 4px 8px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.suggestion-box-row:hover { background: var(--accent-tint); }
+.suggestion-box-row.active { background: var(--accent-tint); border-color: var(--accent-solid); }
+.suggestion-box-row .sb-icon { font-size: 18px; line-height: 1; }
+.suggestion-box-row .sb-label { flex: 1; min-width: 0; font-weight: 600; }
+
+.system-message {
+  margin: 8px auto;
+  padding: 2px 12px;
+  max-width: 90%;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.member-nick-real { color: var(--text-3); font-weight: 400; }

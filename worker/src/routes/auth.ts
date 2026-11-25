@@ -121,6 +121,9 @@ r.post('/register', async (c) => {
     if (consumedInvite) await refundInvite(db, consumedInvite);
     throw new HttpError(500, 'Internal server error');
   }
+  // Everyone is in the global suggestion box (a no-op when it does not exist yet).
+  await run(db, `INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
+    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE is_global = 1`, user.id, Date.now());
   if (user.role === 'user' && !(await hasOwner(c.env))) {
     // Race: two first registrations both saw zero users. Promote the oldest account so the instance has an owner.
     const promoted = await first<{ id: number }>(db, "UPDATE users SET role = 'owner' WHERE id = (SELECT MIN(id) FROM users) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner') RETURNING id");
@@ -206,7 +209,7 @@ r.delete('/account', requireAuth, async (c) => {
       ) AND NOT EXISTS (SELECT 1 FROM conversation_members o WHERE o.conversation_id = conversation_members.conversation_id AND o.role = 'owner')`,
       JSON.stringify(ownedIds)),
     stmt(db, `DELETE FROM conversations WHERE id IN (SELECT value FROM json_each(?))
-      AND NOT EXISTS (SELECT 1 FROM conversation_members x WHERE x.conversation_id = conversations.id)`, JSON.stringify(memberOf)),
+      AND is_global = 0 AND NOT EXISTS (SELECT 1 FROM conversation_members x WHERE x.conversation_id = conversations.id)`, JSON.stringify(memberOf)),
   ]);
   await disconnectUser(c.env, uid);
 

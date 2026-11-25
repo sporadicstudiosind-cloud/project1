@@ -14,6 +14,7 @@ const recipientRows = db.prepare(`
   JOIN push_subscriptions s ON s.user_id = cm.user_id
   WHERE cm.conversation_id = ? AND cm.user_id != ? AND cm.notify != 'none' AND cm.muted = 0
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = cm.user_id AND b.blocked_id = ?)
+    AND NOT EXISTS (SELECT 1 FROM users du WHERE du.id = cm.user_id AND du.status = 'dnd') -- Do not disturb: no pushes
   ORDER BY s.id LIMIT 400`);
 const messageRow = db.prepare(`SELECT m.*, u.display_name AS sender_name, c.type AS conv_type, c.name AS conv_name
   FROM messages m LEFT JOIN users u ON u.id = m.user_id JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?`);

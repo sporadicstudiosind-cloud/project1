@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { db, tx, now } from '../db.js';
+import { db, tx, now, joinGlobalConversation } from '../db.js';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security.js';
 import { toMe, serializeConversation } from '../serialize.js';
 import { getRegistrationMode } from '../settings.js';
@@ -109,7 +109,9 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
       const r = db.prepare(
         'INSERT INTO users (username, display_name, password_hash, avatar_color, created_at, role) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(username, displayName ?? username, passwordHash, avatarColor, now(), first ? 'owner' : 'user');
-      return Number(r.lastInsertRowid);
+      const uid = Number(r.lastInsertRowid);
+      joinGlobalConversation(uid);
+      return uid;
     });
   } catch (e) {
     // Lost a race with another registration of the same username.
@@ -183,7 +185,7 @@ router.delete('/account', requireAuth, sensitiveLimiter, validate(deleteAccountS
 
     // Drop conversations that have no members left.
     const count = db.prepare('SELECT COUNT(*) AS n FROM conversation_members WHERE conversation_id = ?');
-    const delConv = db.prepare('DELETE FROM conversations WHERE id = ?');
+    const delConv = db.prepare('DELETE FROM conversations WHERE id = ? AND is_global = 0');
     for (const cid of memberOf) if (count.get(cid).n === 0) delConv.run(cid);
   });
   const io = req.app.get('io');

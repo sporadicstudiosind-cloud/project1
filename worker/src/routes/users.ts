@@ -60,7 +60,7 @@ r.get('/search', async (c: Ctx) => {
   const prefix = `${esc}%`;
   const rows = await all<UserRow>(c.env.DB, `
     SELECT * FROM users
-    WHERE id != ? AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ?)) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
+    WHERE id != ? AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY
       CASE WHEN username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
       username COLLATE NOCASE
@@ -77,14 +77,14 @@ r.get('/suggested', async (c) => {
     LEFT JOIN (
       SELECT b.user_id AS uid, COUNT(DISTINCT a.conversation_id) AS shared
       FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id AND b.user_id != a.user_id
-      WHERE a.user_id = ? GROUP BY b.user_id
+      WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1) GROUP BY b.user_id
     ) s ON s.uid = u.id
     LEFT JOIN (
       SELECT CASE WHEN m.user_id = ? THEN b.user_id ELSE m.user_id END AS uid, COUNT(*) AS msgs
       FROM messages m
       JOIN conversation_members a ON a.conversation_id = m.conversation_id AND a.user_id = ?
       JOIN conversation_members b ON b.conversation_id = m.conversation_id AND b.user_id != a.user_id
-      WHERE m.deleted_at IS NULL AND (m.user_id = a.user_id OR m.user_id = b.user_id)
+      WHERE m.deleted_at IS NULL AND m.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1) AND (m.user_id = a.user_id OR m.user_id = b.user_id)
       GROUP BY uid
     ) x ON x.uid = u.id
     WHERE u.id != ? AND u.banned_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
@@ -123,6 +123,7 @@ r.get('/:id', async (c) => {
     all<{ id: number; type: string; name: string | null }>(c.env.DB, `SELECT c.id AS id, c.type AS type, c.name AS name FROM conversations c
       JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
       JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
+      WHERE c.is_global = 0
       ORDER BY c.updated_at DESC, c.id DESC LIMIT 100`, me.id, row.id),
   ]);
   // Hidden profiles are visible only to people who share a conversation with them, to staff and to themselves.
@@ -183,7 +184,7 @@ r.patch('/me', async (c) => {
       SELECT DISTINCT b.user_id AS id
       FROM conversation_members a
       JOIN conversation_members b ON b.conversation_id = a.conversation_id
-      WHERE a.user_id = ?`, me.id);
+      WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`, me.id);
     const recipients = [...new Set([me.id, ...shared.map((s) => s.id)])];
     await emitToUsers(c.env, recipients, 'user:updated', payload);
   })());

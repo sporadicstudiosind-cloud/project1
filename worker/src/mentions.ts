@@ -23,14 +23,20 @@ export async function saveMentions(env: Env, messageId: number, conversationId: 
     if (!mid || !cid) return [];
     const text = typeof body === 'string' ? body : '';
 
-    const [members, conv, msg] = await Promise.all([
-      all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
-        JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, cid),
-      first<{ type: string }>(env.DB, 'SELECT type FROM conversations WHERE id = ?', cid),
+    const [conv, msg] = await Promise.all([
+      first<{ type: string; is_global: number }>(env.DB, 'SELECT type, is_global FROM conversations WHERE id = ?', cid),
       first<{ user_id: number | null }>(env.DB, 'SELECT user_id FROM messages WHERE id = ?', mid),
     ]);
+    const isGroup = conv?.type === 'group' && !conv?.is_global; // no @everyone in the suggestion box
+    const names = [...new Set([...text.matchAll(MENTION_RE)].map((m) => m[2].toLowerCase()))];
+    const wantsAll = isGroup && names.some((n) => EVERYONE_WORDS.has(n));
+    // Only load the members that are actually named (the suggestion box has every user in it).
+    const members = !names.length ? [] : wantsAll
+      ? await all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
+          JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, cid)
+      : await all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
+          JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ? AND lower(u.username) IN (SELECT value FROM json_each(?))`, cid, JSON.stringify(names));
     const byName = new Map(members.map((m) => [String(m.username).toLowerCase(), m.id]));
-    const isGroup = conv?.type === 'group';
     const author = msg?.user_id ?? null;
 
     const ids = new Set<number>();

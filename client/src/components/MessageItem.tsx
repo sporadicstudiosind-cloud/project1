@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { actions } from '../actions'
 import { errorMessage } from '../api'
 import { formatTime } from '../format'
+import { nameIn } from '../conv'
 import { renderMarkdown } from '../markdown'
 import { setPinned } from '../featureActions'
 import type { Attachment, Conversation, Me, Message } from '../types'
@@ -227,7 +228,7 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
     setMenu({ x: e.clientX, y: e.clientY })
   }
 
-  const nameOf = (id: number) => (id === me.id ? 'You' : (conv.members.find((m) => m.id === id)?.displayName ?? 'Someone'))
+  const nameOf = (id: number) => (id === me.id ? 'You' : nameIn(conv, id, 'Someone'))
 
   const classes = [
     'message',
@@ -263,7 +264,7 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
       <div className="msg-content">
         {first && (
           <div className="msg-head">
-            <span className="msg-author">{msg.author.displayName}</span>
+            <span className="msg-author">{nameIn(conv, msg.userId, msg.author.displayName)}</span>
             {/* ---- v4:CLIENT-ADMIN ---- */}
             <RoleBadge role={msg.author.role} />
             {/* ---- end v4:CLIENT-ADMIN ---- */}
@@ -278,7 +279,7 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
 
         {msg.replyTo && (
           <div className="reply-quote">
-            <span className="rq-author">{msg.replyTo.author.displayName}</span>
+            <span className="rq-author">{nameIn(conv, msg.replyTo.author.id, msg.replyTo.author.displayName)}</span>
             <span className="rq-text">{msg.replyTo.body || 'Message deleted'}</span>
           </div>
         )}

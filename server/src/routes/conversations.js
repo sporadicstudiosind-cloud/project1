@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
-import { serializeConversation, serializeMessageRow, toPublicUser } from '../serialize.js';
+import { serializeConversation, serializeMessageRow, toPublicUser, emitMessageToMembers } from '../serialize.js';
 import { isSiteAdmin } from '../permissions.js';
+import { screenForBlocklist } from '../blocklist.js';
 import { emitToUser, emitToConversation } from '../socket.js';
 
 const router = Router();
@@ -159,7 +160,8 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
   const member = memberRow.get(convId, me);
-  const isGroupMod = !!member && conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  // The suggestion box has no owner: site staff (owner/admin) moderate it instead.
+  const isGroupMod = !!member && conv.type === 'group' && (conv.is_global ? isSiteAdmin(req.user) : ['owner', 'admin'].includes(member.role));
   const siteAdminSlowMode = slowModeSeconds !== undefined && isSiteAdmin(req.user);
   if (!member && !siteAdminSlowMode) throw new HttpError(403, 'Not a member of this conversation');
 
@@ -169,6 +171,7 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   }
   if (name !== undefined || topic !== undefined) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
+    if (conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
     if (!isGroupMod) throw new HttpError(403, 'Owner or admin only');
   }
 
@@ -187,6 +190,7 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
   const { conv, member } = requireMember(convId, me);
+  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
   if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
 
@@ -215,6 +219,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   const convId = parseId(req.params.id);
   const targetId = parseId(req.params.userId);
   const { conv, member } = requireMember(convId, me);
+  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
 
   if (targetId !== me) {
     if (conv.type !== 'group') throw new HttpError(400, 'Cannot remove others from a direct message');
@@ -246,6 +251,57 @@ router.delete('/:id/members/:userId', (req, res) => {
   leaveRoom(req, targetId, convId);
   if (!result.deleted) notifyMembers(req, convId, 'conversation:updated', result.remaining.filter((id) => id !== targetId));
   res.status(204).end();
+});
+
+// --- nickname (any member can set or clear any member's nickname, in this conversation only) ---
+const nicknameSchema = z.object({ nickname: z.string().max(200).nullable() });
+const NICK_WINDOW_MS = 60_000;
+const NICK_LIMIT = 20;
+const nickHits = new Map(); // userId -> recent change timestamps (best effort, per process)
+function nicknameRateLimit(userId) {
+  const t = Date.now();
+  const recent = (nickHits.get(userId) ?? []).filter((x) => t - x < NICK_WINDOW_MS);
+  if (recent.length >= NICK_LIMIT) throw new HttpError(429, 'Too many nickname changes, try again in a minute');
+  recent.push(t);
+  nickHits.set(userId, recent);
+  if (nickHits.size > 5000) for (const [k, v] of nickHits) if (!v.some((x) => t - x < NICK_WINDOW_MS)) nickHits.delete(k);
+}
+const insertSystemMsg = db.prepare("INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')");
+
+router.patch('/:id/members/:userId', validate(nicknameSchema), (req, res) => {
+  const me = req.user.id;
+  const convId = parseId(req.params.id);
+  const targetId = parseId(req.params.userId);
+  const { conv } = requireMember(convId, me);
+  if (conv.is_global) throw new HttpError(403, 'Nicknames are not available in the suggestion box');
+  const target = memberRow.get(convId, targetId);
+  if (!target) throw new HttpError(404, 'Member not found');
+  if (targetId !== me && isBlockedBetween(me, targetId)) throw new HttpError(403, 'You cannot change this user\'s nickname');
+
+  const raw = req.body.nickname;
+  const nickname = raw == null ? null : raw.trim() || null;
+  if (nickname !== null) {
+    if (nickname.length > 32 || /\p{Cc}/u.test(nickname)) throw new HttpError(400, 'nickname: must be 1-32 characters');
+    screenForBlocklist(nickname); // throws 400 with the generic blocked message; never echoes the match
+  }
+  nicknameRateLimit(me);
+
+  const actor = db.prepare('SELECT display_name FROM users WHERE id = ?').get(me);
+  const subject = db.prepare('SELECT display_name FROM users WHERE id = ?').get(targetId);
+  const t = now();
+  const mid = tx(() => {
+    db.prepare('UPDATE conversation_members SET nickname = ? WHERE conversation_id = ? AND user_id = ?').run(nickname, convId, targetId);
+    const who = targetId === me ? 'their own' : `${subject?.display_name ?? 'someone'}'s`;
+    const text = nickname === null
+      ? `${actor?.display_name ?? 'Someone'} cleared ${who} nickname`
+      : `${actor?.display_name ?? 'Someone'} set ${who} nickname to "${nickname}"`;
+    const id = Number(insertSystemMsg.run(convId, me, text, t).lastInsertRowid);
+    touchConv.run(t, convId);
+    return id;
+  });
+  emitMessageToMembers(req.app.get('io'), convId, 'message:new', mid);
+  notifyMembers(req, convId, 'conversation:updated', currentMemberIds(convId));
+  res.json({ conversation: serializeConversation(convId, me) });
 });
 
 // --- read receipt ---

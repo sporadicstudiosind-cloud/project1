@@ -6,9 +6,10 @@ import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, batch, first, now, run, stmt } from '../db';
 import { assertCanPost, body, query, requireAuth, requireMember, later, online, HttpError, isBlockedBetween, type Ctx } from '../http';
-import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, toPublicUser } from '../serialize';
+import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, serializeMessageForViewers, toPublicUser } from '../serialize';
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
 import { isSiteAdmin, isStaff } from '../permissions';
+import { screenBlocklist } from '../blocklist';
 
 const r = new Hono<AppEnv>();
 r.use(requireAuth);
@@ -166,9 +167,11 @@ r.patch('/:id', async (c) => {
   const editsText = name !== undefined || topic !== undefined;
   // Only a site admin may change slow mode without being a member of the conversation.
   if (!member && (editsText || !siteAdmin)) throw new HttpError(403, 'Not a member of this conversation');
-  const groupMod = !!member && conv.type === 'group' && ['owner', 'admin'].includes(member.role);
+  // The suggestion box has no owner: site staff (owner/admin) moderate it instead.
+  const groupMod = !!member && conv.type === 'group' && (conv.is_global ? siteAdmin : ['owner', 'admin'].includes(member.role));
   if (editsText) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
+    if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');
     if (!groupMod) throw new HttpError(403, 'Owner or admin only');
   }
   if (slowModeSeconds !== undefined && !siteAdmin && !groupMod) throw new HttpError(403, 'Owner or admin only');
@@ -189,6 +192,7 @@ r.post('/:id/members', async (c) => {
   const input = await body(c, addMembersSchema);
   const convId = parseId(c.req.param('id'));
   const { conv, member } = await requireMember(c, convId);
+  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
   if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
 
@@ -219,6 +223,7 @@ r.delete('/:id/members/:userId', async (c) => {
   const convId = parseId(c.req.param('id'));
   const targetId = parseId(c.req.param('userId'));
   const { conv, member } = await requireMember(c, convId);
+  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
 
   if (targetId !== me) {
     if (conv.type !== 'group') throw new HttpError(400, 'Cannot remove others from a direct message');
@@ -252,6 +257,67 @@ r.delete('/:id/members/:userId', async (c) => {
   later(c, emitToUsers(c.env, [targetId], 'conversation:removed', { id: convId }));
   if (!deleted) await emitConv(c, convId, 'conversation:updated', remaining.map((x) => x.user_id).filter((id) => id !== targetId));
   return c.body(null, 204);
+});
+
+// --- nickname (any member can set or clear any member's nickname, in this conversation only) ---
+const nicknameSchema = z.object({ nickname: z.string().max(200).nullable() });
+const NICK_WINDOW_MS = 60_000;
+const NICK_LIMIT = 20;
+/** Best-effort per-isolate limiter (Workers share no memory between isolates). */
+const nickHits = new Map<number, number[]>();
+function nicknameRateLimit(userId: number) {
+  const t = Date.now();
+  const recent = (nickHits.get(userId) ?? []).filter((x) => t - x < NICK_WINDOW_MS);
+  if (recent.length >= NICK_LIMIT) throw new HttpError(429, 'Too many nickname changes, try again in a minute');
+  recent.push(t);
+  nickHits.set(userId, recent);
+  if (nickHits.size > 5000) for (const [k, v] of nickHits) if (!v.some((x) => t - x < NICK_WINDOW_MS)) nickHits.delete(k);
+}
+
+r.patch('/:id/members/:userId', async (c) => {
+  const user = c.get('user');
+  const me = user.id;
+  const db = c.env.DB;
+  const input = await body(c, nicknameSchema);
+  const convId = parseId(c.req.param('id'));
+  const targetId = parseId(c.req.param('userId'));
+  const { conv } = await requireMember(c, convId);
+  if (conv.is_global) throw new HttpError(403, 'Nicknames are not available in the suggestion box');
+  const target = await first<any>(db, 'SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, targetId);
+  if (!target) throw new HttpError(404, 'Member not found');
+  if (targetId !== me && await isBlockedBetween(c, me, targetId)) throw new HttpError(403, "You cannot change this user's nickname");
+
+  const nickname = input.nickname == null ? null : input.nickname.trim() || null;
+  if (nickname !== null) {
+    if (nickname.length > 32 || /\p{Cc}/u.test(nickname)) throw new HttpError(400, 'nickname: must be 1-32 characters');
+    await screenBlocklist(c.env, nickname); // throws 400 with the generic blocked message; never echoes the match
+  }
+  nicknameRateLimit(me);
+
+  const subject = targetId === me ? null : await first<{ display_name: string }>(db, 'SELECT display_name FROM users WHERE id = ?', targetId);
+  const actorName = user.display_name ?? 'Someone';
+  const who = targetId === me ? 'their own' : `${subject?.display_name ?? 'someone'}'s`;
+  const text = nickname === null ? `${actorName} cleared ${who} nickname` : `${actorName} set ${who} nickname to "${nickname}"`;
+  const t = now();
+  await batch(db, [
+    stmt(db, 'UPDATE conversation_members SET nickname = ? WHERE conversation_id = ? AND user_id = ?', nickname, convId, targetId),
+    stmt(db, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", convId, me, text, t),
+    stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
+  ]);
+  const mid = (await first<{ id: number }>(db, "SELECT MAX(id) AS id FROM messages WHERE conversation_id = ? AND user_id = ? AND kind = 'system'", convId, me))?.id;
+  const presence = await online(c);
+  const memberIds = await conversationMemberIds(c.env, convId);
+  if (mid) {
+    later(c, (async () => {
+      const row = await first<any>(db, 'SELECT * FROM messages WHERE id = ?', mid);
+      if (!row) return;
+      const viewers = await all<{ id: number; role: string }>(db,
+        'SELECT u.id AS id, u.role AS role FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?', convId);
+      await emitToUsers(c.env, viewers.map((v) => v.id), 'message:new', null, await serializeMessageForViewers(c.env, row, viewers, presence));
+    })());
+  }
+  await emitConv(c, convId, 'conversation:updated', memberIds);
+  return c.json({ conversation: await serializeConversation(c.env, convId, me, presence) });
 });
 
 // --- read receipt ---

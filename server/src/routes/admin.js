@@ -182,7 +182,7 @@ function deleteUserCascade(uid) {
 
     // Drop conversations that have no members left.
     const remaining = db.prepare('SELECT COUNT(*) AS n FROM conversation_members WHERE conversation_id = ?');
-    const delConv = db.prepare('DELETE FROM conversations WHERE id = ?');
+    const delConv = db.prepare('DELETE FROM conversations WHERE id = ? AND is_global = 0');
     for (const cid of memberOf) if (remaining.get(cid).n === 0) delConv.run(cid);
     return memberOf;
   });

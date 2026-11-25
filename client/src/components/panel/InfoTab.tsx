@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { actions } from '../../actions'
 import { api } from '../../api'
-import { convAvatar, otherMember, presenceLabel, presenceState } from '../../conv'
+import { convAvatar, memberName, otherMember, presenceLabel, presenceState } from '../../conv'
 import { useAppState, useUserSearch } from '../../hooks'
 import type { Conversation, Member, MutualConversation, NotifyLevel, UserProfile } from '../../types'
 import { confirmDialog, Menu } from '../../ui'
@@ -15,6 +15,7 @@ import {
   changeSlowMode,
   leaveGroup,
   notifyLevelOf,
+  promptNickname,
   runGroupChange,
   setArchivedChat,
   setBlockedUser,
@@ -37,6 +38,7 @@ function slowLabel(seconds: number): string {
 }
 
 function canManageOf(conv: Conversation): boolean {
+  if (conv.isGlobal) return false // the suggestion box is moderated by site staff, not conversation roles
   return conv.myRole === 'owner' || conv.myRole === 'admin'
 }
 
@@ -180,7 +182,8 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
           <Avatar name={other.displayName} color={other.avatarColor} url={other.avatarUrl} size={84} />
           <PresenceDot user={other} />
         </div>
-        <div className="sp-hero-name" data-testid="panel-profile-name">{other.displayName}</div>
+        <div className="sp-hero-name" data-testid="panel-profile-name">{memberName(other)}</div>
+        {other.nickname && <div className="muted-text">{other.displayName}</div>}
         <div className="muted-text">@{other.username}</div>
         <div className="sp-presence">{presenceLabel(other)}</div>
         {custom && (
@@ -205,6 +208,17 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
             {g.name ?? 'Group'}
           </button>
         ))}
+      </section>
+
+      <section className="sp-section" aria-label="Nickname">
+        <button
+          type="button"
+          className="btn ghost small"
+          data-testid="set-nickname"
+          onClick={() => void promptNickname(conv, other, meId)}
+        >
+          Set nickname
+        </button>
       </section>
 
       <section className="sp-section" aria-label="Privacy">
@@ -249,21 +263,23 @@ function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
       <section className="sp-hero">
         <Avatar name={avatar.name} color={avatar.color} url={avatar.url} size={72} />
         <div className="sp-hero-name" data-testid="panel-group-name">{conv.name ?? 'Group'}</div>
-        <div className="muted-text">{conv.members.length} members</div>
+        {!conv.isGlobal && <div className="muted-text">{conv.members.length} members</div>}
         {conv.topic && <p className="sp-bio">{conv.topic}</p>}
       </section>
 
       <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={canManage} />
 
-      <MembersList conv={conv} meId={meId} canManage={canManage} />
+      {!conv.isGlobal && <MembersList conv={conv} meId={meId} canManage={canManage} />}
 
       <ChatSettings conv={conv} />
 
-      <section className="sp-section">
-        <button type="button" className="btn danger small" data-testid="group-leave" disabled={leaving} onClick={() => void leave()}>
-          Leave group
-        </button>
-      </section>
+      {!conv.isGlobal && (
+        <section className="sp-section">
+          <button type="button" className="btn danger small" data-testid="group-leave" disabled={leaving} onClick={() => void leave()}>
+            Leave group
+          </button>
+        </section>
+      )}
     </div>
   )
 }
@@ -377,8 +393,8 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
   const members = useMemo(() => {
     const q = query.trim().toLowerCase()
     return [...conv.members]
-      .filter((m) => !q || m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q))
-      .sort((a, b) => roleRank(a) - roleRank(b) || presenceRank(a) - presenceRank(b) || a.displayName.localeCompare(b.displayName))
+      .filter((m) => !q || m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q) || (m.nickname ?? '').toLowerCase().includes(q))
+      .sort((a, b) => roleRank(a) - roleRank(b) || presenceRank(a) - presenceRank(b) || memberName(a).localeCompare(memberName(b)))
   }, [conv.members, query])
 
   const addMember = async (userId: number) => {
@@ -398,7 +414,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
   }
 
   const menuItems = (m: Member, anchor: HTMLElement) => {
-    const list: { label: string; danger?: boolean; onSelect: () => void }[] = [
+    const list: { label: string; danger?: boolean; testid?: string; onSelect: () => void }[] = [
       {
         label: 'View profile',
         onSelect: () => {
@@ -406,6 +422,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
           dispatchProfile({ userId: m.id, x: r.left, y: r.bottom + 6 })
         },
       },
+      { label: 'Set nickname', testid: 'set-nickname', onSelect: () => void promptNickname(conv, m, meId) },
     ]
     if (canManage && m.id !== meId && m.role !== 'owner') {
       list.push({ label: 'Remove from group', danger: true, onSelect: () => void removeMember(m) })
@@ -468,7 +485,13 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
             </div>
             <div className="result-text">
               <div className="result-name">
-                {m.displayName}
+                {m.nickname ? (
+                  <>
+                    {m.nickname} <span className="member-nick-real">({m.displayName})</span>
+                  </>
+                ) : (
+                  m.displayName
+                )}
                 {m.id === meId && <span className="muted-text"> (you)</span>}
                 {/* ---- v4:CLIENT-ADMIN ---- */}
                 <RoleBadge role={m.userRole} />

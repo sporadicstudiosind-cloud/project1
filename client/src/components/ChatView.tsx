@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 import { actions } from '../actions'
-import { convAvatar, convTitle, otherMember, presenceLabel } from '../conv'
+import { convAvatar, convTitle, nameIn, otherMember, presenceLabel } from '../conv'
 import { dayLabel, isSameDay } from '../format'
 import { useAppState } from '../hooks'
 import { errorMessage } from '../api'
@@ -98,7 +98,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
     [items, readAnchor],
   )
   const rows = useMemo(() => buildRows(items, unreadId, readAnchor?.count ?? 0), [items, unreadId, readAnchor])
-  const typingNames = Object.values(state.typing[conv.id] ?? {}).map((t) => t.displayName)
+  const typingNames = Object.entries(state.typing[conv.id] ?? {}).map(([uid, t]) => nameIn(conv, Number(uid), t.displayName))
 
   const lastOwnId = items.findLast((m) => m.userId === me.id)?.id
   const seenBy =
@@ -245,7 +245,9 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
 
   const subtitle = other
     ? presenceLabel(other)
-    : `${conv.members.length} members${conv.topic ? ` · ${conv.topic}` : ''}`
+    : conv.isGlobal
+      ? (conv.topic || 'Everyone is here')
+      : `${conv.members.length} members${conv.topic ? ` · ${conv.topic}` : ''}`
 
   const typingText =
     typingNames.length === 0
@@ -281,7 +283,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
           >
             <Icon name={conv.muted ? 'bellOff' : 'bell'} />
           </IconButton>
-          {conv.type === 'group' && (
+          {conv.type === 'group' && !conv.isGlobal && (
             <IconButton label="Group settings" testid="group-settings-button" onClick={() => onGroupSettings(conv.id)}>
               <Icon name="sliders" />
             </IconButton>
@@ -326,6 +328,13 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
               )
             }
             if (row.kind === 'unread') return <UnreadDivider key={row.key} count={row.count} />
+            if (row.msg.kind === 'system') {
+              return (
+                <div key={row.key} className="system-message" data-testid="system-message" data-message-id={row.msg.id}>
+                  {row.msg.body}
+                </div>
+              )
+            }
             return (
               <Fragment key={row.key}>
                 <MessageItem msg={row.msg} first={row.first} me={me} conv={conv} onReply={setReplyTo} live={isLive(row.msg)} />
