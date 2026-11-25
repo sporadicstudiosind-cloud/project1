@@ -18,6 +18,8 @@ export interface DndSchedule {
 export interface NotifSettings {
   /** Show desktop (OS) notifications while the app is in the background. Browser permission still applies. */
   desktop: boolean
+  /** In-app pop-up when a message arrives in another chat while SillyChat is open. */
+  inApp: boolean
   /** Play the chime for incoming messages. */
   sound: boolean
   /** 0..1. 0 is silent. */
@@ -35,6 +37,7 @@ export const NOTIF_SETTINGS_KEY = 'sillychat:notif-settings'
 
 export const DEFAULT_NOTIF_SETTINGS: NotifSettings = {
   desktop: true,
+  inApp: true,
   sound: true,
   volume: 0.6,
   mentionsOnlyGlobal: false,
@@ -59,6 +62,7 @@ function sanitize(raw: unknown): NotifSettings {
   const d = DEFAULT_NOTIF_SETTINGS
   return {
     desktop: typeof r.desktop === 'boolean' ? r.desktop : d.desktop,
+    inApp: typeof r.inApp === 'boolean' ? r.inApp : d.inApp,
     sound: typeof r.sound === 'boolean' ? r.sound : d.sound,
     volume: typeof r.volume === 'number' && Number.isFinite(r.volume) ? clamp01(r.volume) : d.volume,
     mentionsOnlyGlobal: typeof r.mentionsOnlyGlobal === 'boolean' ? r.mentionsOnlyGlobal : d.mentionsOnlyGlobal,

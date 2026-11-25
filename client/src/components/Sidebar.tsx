@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { convTitle, sortConversations, tabMatches, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
+import { actions } from '../actions'
 import type { Conversation, Dialog, Me } from '../types'
 import { EmptyState, Kbd } from '../ui'
 import { AdminButton } from './admin/AdminButton'
@@ -56,6 +57,14 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const regular = all.filter((c) => !c.archived && matchesQuery(c) && inTab(c))
   const visible = [...regular.filter((c) => c.pinned), ...regular.filter((c) => !c.pinned)]
   const archivedCount = all.filter((c) => c.archived).length
+
+  // Marks every live conversation with unread messages as read, up to its newest message.
+  const unreadTotal = live.reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
+  const markAllRead = () => {
+    for (const c of live) {
+      if (c.unreadCount > 0 && c.lastMessage) actions.markRead(c.id, c.lastMessage.id)
+    }
+  }
   const archivedRows = showArchived ? all.filter((c) => c.archived && matchesQuery(c) && inTab(c)) : []
 
   const selectTab = (t: SidebarTab) => {
@@ -139,6 +148,14 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
         </div>
         <div className="head-actions">
           {isStaff(me.role) && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
+          <IconButton
+            label={unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read'}
+            testid="mark-all-read"
+            disabled={unreadTotal === 0}
+            onClick={markAllRead}
+          >
+            <Icon name="check" />
+          </IconButton>
           <IconButton label="Search messages" testid="search-button" onClick={() => onDialog({ kind: 'search' })}>
             <Icon name="search" />
           </IconButton>

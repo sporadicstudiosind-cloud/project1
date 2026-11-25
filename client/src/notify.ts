@@ -5,6 +5,7 @@ import { getNotifSettings, type NotifSettings } from './notifications/settings'
 import { playNotificationSound } from './notifications/sound'
 import type { State } from './store'
 import type { Conversation, Message } from './types'
+import { pushPing } from './components/InAppPings'
 
 /**
  * Desktop notifications and the chime for incoming messages and @mentions. Decisions live in
@@ -68,6 +69,7 @@ function appName(): string {
 }
 
 interface Presentation {
+  senderId?: number
   conversation: Conversation
   me: { id: number }
   sender: string
@@ -81,6 +83,25 @@ interface Presentation {
 
 function present(p: Presentation): void {
   if (p.decision.sound) playNotificationSound(p.settings.volume)
+  if (p.decision.inApp) {
+    const isGroupConv = p.conversation.type === 'group'
+    const author = (p.conversation.members ?? []).find((m) => m.id === p.senderId)
+    pushPing({
+      conversationId: p.conversation.id,
+      messageId: p.messageId,
+      title: isGroupConv ? convTitle(p.conversation, p.me.id) : p.sender,
+      sender: isGroupConv ? p.sender : null,
+      preview: p.preview,
+      mention: p.isMention,
+      color: author?.avatarColor ?? '#64748b',
+      avatarUrl: author?.avatarUrl ?? null,
+      avatarName: p.sender,
+      onOpen: () => {
+        p.onOpen()
+        window.dispatchEvent(new CustomEvent<JumpDetail>(JUMP_EVENT, { detail: { conversationId: p.conversation.id, messageId: p.messageId } }))
+      },
+    })
+  }
   if (!p.decision.desktop) return
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
 
@@ -132,12 +153,13 @@ export function notifyIncomingMessage(message: Message, ctx: Context, onOpen: ()
     activeConversationId: ctx.activeConversationId,
     settings,
   })
-  if (!decision.desktop && !decision.sound) return
+  if (!decision.desktop && !decision.sound && !decision.inApp) return
   markHandled(message.id)
   present({
     conversation: ctx.conversation,
     me: ctx.me,
     sender: message.author?.displayName ?? 'Someone',
+    senderId: message.userId,
     preview: notificationPreview(message, settings.previews),
     messageId: message.id,
     isMention: false,
@@ -179,12 +201,13 @@ export function notifyMention(
     activeConversationId: ctx.activeConversationId,
     settings,
   })
-  if (!decision.desktop && !decision.sound) return
+  if (!decision.desktop && !decision.sound && !decision.inApp) return
   markHandled(event.messageId)
   present({
     conversation: ctx.conversation,
     me: ctx.me,
     sender: event.from.displayName,
+    senderId: event.from.id,
     preview: notificationPreview(ruleMessage, settings.previews),
     messageId: event.messageId,
     isMention: true,

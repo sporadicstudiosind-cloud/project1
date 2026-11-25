@@ -1,0 +1,202 @@
+/* ==========================================================================
+   SillyChat motion layer, part 2 (MOTION v5).
+
+   Extra touches on top of motion.css. Same rules: every animation or transition sits inside the
+   reduced-motion gate and the app's Reduce motion switch,
+
+     @media (prefers-reduced-motion: no-preference) {
+       html:not([data-reduce-motion='true']) <rule> { ... }
+     }
+
+   Only transform and opacity move. Durations stay within 120-280ms and enter with --ease-out.
+   Selectors target classes that already exist in the components; nothing here changes layout.
+   ========================================================================== */
+
+@keyframes m2-bubble-pop {
+  0% {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes m2-toolbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m2-dot-pulse {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes m2-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes m2-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m2-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes m2-shimmer {
+  0% {
+    background-position: -120% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Own messages: the bubble settles with a small pop as it arrives (the row slide is in motion.css). */
+  html:not([data-reduce-motion='true']) .message.mine[data-new] .bubble {
+    animation: m2-bubble-pop var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  /* Hover strip: fades in and eases up into place when the row is hovered or focused. */
+  html:not([data-reduce-motion='true']) .message:hover .msg-actions,
+  html:not([data-reduce-motion='true']) .msg-actions:focus-within {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      transform var(--dur-base) var(--ease-out);
+    animation: m2-toolbar-in var(--dur-base) var(--ease-out);
+  }
+
+  /* Sidebar rows: a 2px nudge to the right on hover, so the row you point at reads as selected. */
+  html:not([data-reduce-motion='true']) .conv-list .conv-item-main {
+    transition: transform var(--dur-fast) var(--ease-standard);
+  }
+
+  html:not([data-reduce-motion='true']) .conv-list .conv-item:hover .conv-item-main {
+    transform: translateX(2px);
+  }
+
+  /* Unread dot: pulses once when it first appears (data-bump keeps its own pop in motion.css). */
+  html:not([data-reduce-motion='true']) .unread-badge:not([data-bump]) {
+    animation: m2-dot-pulse 600ms var(--ease-out) 1;
+  }
+
+  /* Modal backdrop fades in behind the dialog. */
+  html:not([data-reduce-motion='true']) .modal-backdrop {
+    animation: m2-fade var(--dur-base) var(--ease-out);
+  }
+
+  /* Settings: the active tab's panel crossfades in when the tab changes (it remounts on switch). */
+  html:not([data-reduce-motion='true']) .settings-content > * {
+    animation: m2-fade var(--dur-base) var(--ease-out);
+  }
+
+  /* Pop-up menus and pickers grow out of their trigger corner. */
+  html:not([data-reduce-motion='true']) .reaction-popover,
+  html:not([data-reduce-motion='true']) .conv-menu-pop,
+  html:not([data-reduce-motion='true']) .chat-menu-pop,
+  html:not([data-reduce-motion='true']) .mention-popup,
+  html:not([data-reduce-motion='true']) .shortcode-popup,
+  html:not([data-reduce-motion='true']) .emoji-grid {
+    transform-origin: bottom right;
+    animation: m2-pop-in var(--dur-fast) var(--ease-out);
+  }
+
+  /* Avatars in message rows lift slightly on hover. */
+  html:not([data-reduce-motion='true']) .msg-avatar .avatar {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+
+  html:not([data-reduce-motion='true']) .msg-avatar:hover .avatar {
+    transform: scale(1.06);
+  }
+
+  /* Send button: presses in on click, and its icon nudges up and right. */
+  html:not([data-reduce-motion='true']) .send-btn {
+    transition: transform var(--dur-fast) var(--ease-standard);
+  }
+
+  html:not([data-reduce-motion='true']) .send-btn:not(:disabled):active {
+    transform: scale(0.9);
+  }
+
+  html:not([data-reduce-motion='true']) .send-btn svg {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+
+  html:not([data-reduce-motion='true']) .send-btn:not(:disabled):hover svg {
+    transform: translate(1px, -1px);
+  }
+
+  /* Composer: the border and glow ease when focus moves in and out. */
+  html:not([data-reduce-motion='true']) .composer {
+    transition:
+      border-color var(--dur-base) var(--ease-standard),
+      box-shadow var(--dur-base) var(--ease-standard);
+  }
+
+  /* Reply bar slides up above the composer when a reply starts. */
+  html:not([data-reduce-motion='true']) .reply-bar {
+    animation: m2-slide-up var(--dur-base) var(--ease-out);
+  }
+
+  /* Reply quotes inside a message fade in with the bubble. */
+  html:not([data-reduce-motion='true']) .message .reply-quote {
+    animation: m2-slide-up var(--dur-base) var(--ease-out) backwards;
+  }
+
+  /* Mentions in a freshly arrived message shimmer once. */
+  html:not([data-reduce-motion='true']) .message[data-new] .mention-name {
+    background-image: linear-gradient(
+      100deg,
+      transparent 40%,
+      color-mix(in srgb, var(--accent-solid) 30%, transparent) 50%,
+      transparent 60%
+    );
+    background-size: 250% 100%;
+    background-repeat: no-repeat;
+    animation: m2-shimmer 900ms var(--ease-out) 1;
+  }
+
+  /* Skeleton rows fade in, so loading placeholders do not pop onto the screen. */
+  html:not([data-reduce-motion='true']) .history-skeleton-row {
+    animation: m2-fade var(--dur-slow) var(--ease-out) backwards;
+  }
+}

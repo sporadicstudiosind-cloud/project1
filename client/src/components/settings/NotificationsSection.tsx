@@ -54,6 +54,15 @@ export function NotificationsSection() {
         <label className="toggle-row">
           <input
             type="checkbox"
+            data-testid="settings-notif-inapp"
+            checked={s.inApp}
+            onChange={(e) => setNotifSettings({ inApp: e.target.checked })}
+          />
+          <span>Pop up new messages from other chats while SillyChat is open</span>
+        </label>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
             data-testid="settings-notif-desktop"
             checked={s.desktop}
             disabled={permission !== 'granted' && permission !== 'default'}

@@ -47,6 +47,8 @@ export interface NotifyDecision {
   desktop: boolean
   /** Play the chime. */
   sound: boolean
+  /** Show the in-app ping (tab visible, another chat open). */
+  inApp?: boolean
 }
 
 const SILENT: NotifyDecision = { desktop: false, sound: false }
@@ -103,6 +105,7 @@ export function shouldNotify(input: ShouldNotifyInput): NotifyDecision {
 
   return {
     desktop: settings.desktop && input.documentHidden,
+    inApp: settings.inApp !== false && !input.documentHidden,
     sound: settings.sound && settings.volume > 0,
   }
 }

@@ -1500,3 +1500,10 @@ select.input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Sidebar header: keep every action visible; the brand name gives way first. */
+.sidebar-head { gap: 8px; }
+.sidebar-head .brand { min-width: 0; overflow: hidden; }
+.sidebar-head .brand > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head-actions { flex-shrink: 0; gap: 0; }
+.head-actions .icon-btn { width: 32px; height: 32px; }

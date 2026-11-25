@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import './App.css'
 import { actions } from './actions'
 import { UiHosts } from './ui'
+import { InAppPings } from './components/InAppPings'
 import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
 import type { Conversation, Dialog, Me } from './types'
@@ -153,6 +154,7 @@ export default function App() {
       {screen}
       <SettingsLauncher />
       <UiHosts />
+      {authed && <InAppPings activeId={state.activeId} />}
     </>
   )
 }

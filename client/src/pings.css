@@ -1,0 +1,23 @@
+.pings { position: fixed; top: 12px; right: 12px; z-index: 1200; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 24px)); pointer-events: none; }
+.ping { pointer-events: auto; position: relative; display: flex; align-items: stretch; overflow: hidden; border-radius: 12px; background: var(--surface, #fff); color: var(--text-1, inherit); border: 1px solid var(--border, rgba(127,127,127,.25)); box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+.ping--mention { border-color: var(--accent-solid, #4f46e5); }
+.ping-main { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; padding: 10px 4px 12px 12px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.ping-main:focus-visible { outline: 2px solid var(--accent-solid, #4f46e5); outline-offset: -2px; }
+.ping-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ping-title { font-weight: 600; display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ping-count { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--accent-solid, #4f46e5); color: var(--on-solid, #fff); }
+.ping-tag { font-size: 11px; font-weight: 600; color: var(--accent, #4f46e5); }
+.ping-preview { font-size: 13px; color: var(--text-2, inherit); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.ping-close { background: none; border: 0; color: var(--text-3, inherit); font-size: 20px; line-height: 1; padding: 6px 10px; cursor: pointer; align-self: flex-start; }
+.ping-close:hover { color: var(--text-1, inherit); }
+.ping-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent-solid, #4f46e5); opacity: .5; transform-origin: left; transform: scaleX(0); }
+.ping[data-leaving] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .ping { animation: ping-in .26s cubic-bezier(.2,.9,.3,1.2) both; transition: opacity .2s, transform .2s; }
+  html:not([data-reduce-motion='true']) .ping[data-leaving] { transform: translateX(24px); }
+  html:not([data-reduce-motion='true']) .ping-timer { animation: ping-timer 6s linear forwards; }
+  html:not([data-reduce-motion='true']) .ping:hover .ping-timer { animation-play-state: paused; }
+}
+@keyframes ping-in { from { opacity: 0; transform: translateX(32px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes ping-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 600px) { .pings { left: 12px; right: 12px; width: auto; top: 8px; } }
