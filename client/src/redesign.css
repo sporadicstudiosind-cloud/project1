@@ -356,3 +356,5 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-solid);
 }
 @keyframes rd-marker { from { transform: scaleY(0); opacity: 0; } }
 @keyframes rd-modal { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+/* The header's backdrop blur makes its own stacking context; lift it so its menus open above the message list. */
+.chat-header { position: relative; z-index: 6; }
