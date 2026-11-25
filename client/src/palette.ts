@@ -8,6 +8,8 @@ export interface ThemeInfo {
   requirement: { stat: string; count: number; label: string } | null
   progress: number | null
   unlocked: boolean
+  /** Unlocked manually by staff. */
+  granted?: boolean
 }
 export interface ThemeState {
   themes: ThemeInfo[]

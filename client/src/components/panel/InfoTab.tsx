@@ -24,6 +24,7 @@ import {
   slowModeOf,
 } from './panelActions'
 import { closePanel } from './panelState'
+import { ChatThemePicker } from './ChatThemePicker'
 // ---- v4:CLIENT-ADMIN imports ----
 import { RoleBadge } from '../RoleBadge'
 // ---- end v4:CLIENT-ADMIN imports ----
@@ -233,6 +234,8 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
         </button>
       </section>
 
+      <ChatThemePicker conv={conv} />
+
       <ChatSettings conv={conv} />
     </div>
   )
@@ -284,6 +287,8 @@ function GroupPhotoControls({ conv }: { conv: Conversation }) {
 }
 
 function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
+  const myRole = useAppState().me?.role
+  const isSiteStaff = myRole === 'owner' || myRole === 'admin'
   const canManage = canManageOf(conv)
   const avatar = convAvatar(conv, meId)
   const [leaving, setLeaving] = useState(false)
@@ -314,6 +319,8 @@ function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
       <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={canManage} />
 
       {!conv.isGlobal && <MembersList conv={conv} meId={meId} canManage={canManage} />}
+
+      {(!conv.isGlobal || isSiteStaff) && <ChatThemePicker conv={conv} />}
 
       <ChatSettings conv={conv} />
 

@@ -147,7 +147,7 @@ export function serializeConversation(convId, viewerId) {
   const showReads = viewer?.read_receipts !== 0;
   return {
     id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
-    slowModeSeconds: c.slow_mode_seconds ?? 0, isGlobal: !!c.is_global,
+    slowModeSeconds: c.slow_mode_seconds ?? 0, isGlobal: !!c.is_global, theme: c.theme ?? null,
     members: (c.is_global ? [] : members).map((m) => ({
       ...toPublicUser(m), role: m.role, userRole: m.user_role, nickname: m.nickname ?? null,
       lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,

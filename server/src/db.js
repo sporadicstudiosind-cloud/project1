@@ -84,8 +84,11 @@ addCol('users', userCols, 'banned_at', 'banned_at INTEGER');                    
 addCol('users', userCols, 'ban_reason', 'ban_reason TEXT');
 addCol('users', userCols, 'suspended_until', 'suspended_until INTEGER');         // temporary: cannot send messages
 addCol('users', userCols, 'theme', 'theme TEXT'); // chosen palette id; NULL = site default (Auto)
+addCol('users', userCols, 'granted_themes', 'granted_themes TEXT'); // JSON array of locked theme ids unlocked by staff; NULL = none
 addCol('users', userCols, 'discoverable', 'discoverable INTEGER NOT NULL DEFAULT 1'); // public profile: shown in Discover + search
 addCol('users', userCols, 'strikes', 'strikes INTEGER NOT NULL DEFAULT 0');      // cached count of non-dismissed flags
+const convCols = db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name);
+addCol('conversations', convCols, 'theme', 'theme TEXT'); // per-chat palette id; NULL = each member's own theme
 const msgCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
 addCol('messages', msgCols, 'moderation_status', 'moderation_status TEXT');       // null|'pending'|'clean'|'flagged'|'error'|'skipped'
 addCol('messages', msgCols, 'hidden_at', 'hidden_at INTEGER');                    // hidden by moderation/admin

@@ -1,0 +1,73 @@
+import { useEffect, useState } from 'react'
+import { api, errorMessage, req } from '../../api'
+import { SWATCH } from '../../palette'
+import { toast } from '../../ui'
+import type { Conversation } from '../../types'
+
+interface Option { id: string; name: string; availableForAll: boolean }
+
+/** Per-chat theme: any member can pick one that every member has unlocked. */
+export function ChatThemePicker({ conv }: { conv: Conversation }) {
+  const [options, setOptions] = useState<Option[]>([])
+  const [busy, setBusy] = useState(false)
+  const current = conv.theme ?? null
+
+  useEffect(() => {
+    let live = true
+    req<{ themes: Option[]; current: string | null }>('GET', `/conversations/${conv.id}/themes`)
+      .then((r) => { if (live) setOptions(r.themes) })
+      .catch(() => { if (live) setOptions([]) })
+    return () => { live = false }
+  }, [conv.id, current])
+
+  const pick = async (theme: string | null) => {
+    if (busy || theme === current) return
+    setBusy(true)
+    try {
+      await api.updateConversation(conv.id, { theme })
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // The suggestion box is staff-edited; other members see the picker disabled by the server's 403 message.
+  return (
+    <section className="sp-section" aria-label="Chat theme" data-testid="chat-theme-picker">
+      <div className="sp-section-title">Chat theme</div>
+      <div className="ctp-grid">
+        <button
+          type="button"
+          className={`ctp-tile ctp-default${current === null ? ' is-active' : ''}`}
+          data-testid="chat-theme-default"
+          aria-pressed={current === null}
+          disabled={busy}
+          onClick={() => void pick(null)}
+        >
+          Default
+        </button>
+        {options.map((o) => {
+          const sw = SWATCH[o.id] ?? SWATCH.bubblegum
+          const active = current === o.id
+          return (
+            <button
+              key={o.id}
+              type="button"
+              className={`ctp-tile${active ? ' is-active' : ''}${o.availableForAll ? '' : ' is-locked'}`}
+              data-testid={`chat-theme-${o.id}`}
+              aria-pressed={active}
+              aria-label={o.name}
+              title={o.availableForAll ? o.name : 'Not everyone has this yet'}
+              disabled={busy || !o.availableForAll}
+              onClick={() => void pick(o.id)}
+            >
+              <span className="ctp-sw" style={{ background: `linear-gradient(135deg, ${sw[0]} 0 45%, ${sw[2]} 45% 75%, ${sw[3]} 75%)` }} />
+              <span className="ctp-name">{o.name}</span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}

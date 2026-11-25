@@ -92,6 +92,8 @@ export interface Conversation {
   myRole: MemberRole
   /** The global "Suggestion box" everyone is in (no member list, cannot be left). */
   isGlobal?: boolean
+  /** Per-chat palette id; null/absent = each member's own theme. */
+  theme?: string | null
 }
 
 export type Dialog =
@@ -144,6 +146,8 @@ export interface AdminUser extends PublicUser {
   suspendedUntil: number | null
   strikes: number
   messageCount: number
+  /** Locked theme ids staff unlocked for this user. */
+  grantedThemes?: string[]
 }
 
 export interface AdminUserConversation {

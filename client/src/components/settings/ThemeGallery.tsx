@@ -58,6 +58,7 @@ export function ThemeGallery({ me }: { me: Me }) {
             {t.name}
             {active && <span className="tg-check" aria-label="In use">✓</span>}
           </span>
+          {t.granted && <span className="tg-req" data-testid={`theme-gift-${t.id}`}>🎁 Gift from staff</span>}
           {!t.unlocked && t.requirement && (
             <span className="tg-lock">
               <span className="tg-req">🔒 {t.requirement.label}</span>

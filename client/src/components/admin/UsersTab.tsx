@@ -19,6 +19,7 @@ import {
 } from './access'
 import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, reportError, SeverityChip, useLoader, useNotice } from './shared'
 import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSections'
+import { AdminThemeGrants } from './AdminThemeGrants'
 import './ux2/ux2.css'
 
 const PAGE_SIZE = 50
@@ -874,6 +875,8 @@ function UserDrawer({ userId, me, policy, onClose, onChanged }: { userId: number
       </section>
 
       <StrikesTimeline flags={flags} strikes={user.strikes} />
+
+      <AdminThemeGrants me={me} user={user} />
 
       <NotesSection
         userId={userId}

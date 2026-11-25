@@ -10,11 +10,11 @@ import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeM
 import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js';
 import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms } from '../socket.js';
 import {
-  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, permissionForSetting, rolePermissions,
+  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions,
   mergeRolePermissions,
 } from '../permissions.js';
 import { usernameSchema } from './auth.js';
-import { THEME_IDS } from '../themes.js';
+import { THEMES, THEME_IDS, parseGranted } from '../themes.js';
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
 // then the permission named on the route (SPEC-v4 "Permissions"). Hierarchy and guardrails are enforced here too.
@@ -90,6 +90,7 @@ function adminUser(u) {
     strikes: u.strikes ?? 0,
     messageCount: u.message_count ?? 0,
     lastSeen: u.last_seen ?? null,
+    grantedThemes: parseGranted(u.granted_themes),
   };
 }
 
@@ -845,6 +846,35 @@ router.patch('/users/:id', validate(patchUserSchema), (req, res) => {
   if (willBan) notifyOwner(req, 'user.ban', 'user', uid, target.username);
   if (suspending) notifyOwner(req, 'user.suspend', 'user', uid, target.username);
   res.json(adminUser(userWithCount(uid)));
+});
+
+// POST /users/:id/themes {themeId, granted} -> {grantedThemes}. Owner/admin only; admins act on users below them
+// (owner may also act on self). Only themes with an unlock requirement can be granted. Revoking the user's current theme resets it to Auto.
+const themeGrantSchema = z.object({ themeId: z.string().max(32), granted: z.boolean() });
+router.post('/users/:id/themes', validate(themeGrantSchema), (req, res) => {
+  const uid = parseId(req.params.id);
+  const actor = req.user;
+  if (!isSiteAdmin(actor)) throw new HttpError(403, 'Admin only');
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid === actor.id) { if (!isOwner(actor)) throw new HttpError(403, 'You cannot act on this user'); } else assertCanActOn(actor, target);
+  const { themeId, granted } = req.body;
+  const theme = THEMES.find((t) => t.id === themeId);
+  if (!theme) throw new HttpError(400, 'Unknown theme');
+  if (!theme.req) throw new HttpError(400, 'That theme is free for everyone');
+  const set = new Set(parseGranted(target.granted_themes));
+  if (granted) set.add(themeId); else set.delete(themeId);
+  const list = THEME_IDS.filter((id) => set.has(id));
+  let reset = false;
+  tx(() => {
+    db.prepare('UPDATE users SET granted_themes = ? WHERE id = ?').run(list.length ? JSON.stringify(list) : null, uid);
+    if (!granted && target.theme === themeId) { db.prepare('UPDATE users SET theme = NULL WHERE id = ?').run(uid); reset = true; }
+    audit(actor.id, 'user.theme_grant', 'user', uid, { themeId, granted });
+  });
+  const io = ioOf(req);
+  emitAccount(io, uid);
+  if (reset) broadcastUserUpdated(io, uid);
+  res.json({ grantedThemes: list });
 });
 
 // DELETE /users/:id {reason}. Owner only while safety_owner_only_delete is on (otherwise delete_users + hierarchy).

@@ -1,0 +1,51 @@
+/* Per-chat themes. The palette tokens come from themes.css (they work on any element); this file makes the chat area
+   actually use them, and defines Bubblegum for the case where the page itself wears another palette. */
+
+[data-palette='bubblegum'] {
+  --bg: light-dark(#f7f3fb, #16111f);
+  --surface: light-dark(#ffffff, #1f1830);
+  --surface-hover: light-dark(#f1eaf8, #2a2140);
+  --surface-inset: light-dark(#f4eefa, #261e38);
+  --field-bg: light-dark(#ffffff, #16111f);
+  --border: light-dark(#e9e0f3, #31274a);
+  --text-1: light-dark(#2a1f45, #f1ecfa);
+  --text-2: light-dark(#5a4d74, #bdb2d3);
+  --text-3: light-dark(#6a5d84, #a99dc2);
+  --accent-solid: #d61f5e;
+  --accent-hover: #bb1450;
+  --accent-text: light-dark(#c01654, #ff7aa8);
+  --accent-tint: light-dark(#fde4ee, #45213a);
+  --focus-ring: light-dark(#c01654, #ff7aa8);
+  --bubble-other: light-dark(#ffffff, #2a2140);
+  --lemon: #ffd84d; --lemon-ink: #3a2a00;
+  --grape: light-dark(#5b2a86, #c9a7ff);
+}
+
+.chat[data-palette] {
+  background: var(--bg);
+  color: var(--text-1);
+}
+.chat[data-palette] .messages-stage { background-color: var(--bg); }
+
+/* Chat theme picker (info panel) */
+.ctp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 6px; }
+.ctp-tile {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; text-align: center;
+  border: 2px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text-1); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.ctp-tile:hover:not(:disabled) { border-color: var(--border-strong); }
+.ctp-tile.is-active { border-color: var(--accent-solid); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-solid) 15%, transparent); }
+.ctp-tile:disabled { cursor: not-allowed; }
+.ctp-tile.is-locked { opacity: .55; }
+.ctp-default { justify-content: center; min-height: 54px; font-weight: 700; }
+.ctp-sw { display: block; height: 30px; border-radius: 8px; border: 1px solid var(--border); }
+
+/* Admin theme grants */
+.atg-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.atg-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 999px; font: inherit; font-size: 13px;
+  border: 2px solid var(--border); background: var(--surface); color: var(--text-1); cursor: pointer;
+}
+.atg-chip.is-on { border-color: var(--accent-solid); background: var(--accent-tint); }
+.atg-chip:disabled { cursor: not-allowed; opacity: .6; }
+.atg-sw { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); }

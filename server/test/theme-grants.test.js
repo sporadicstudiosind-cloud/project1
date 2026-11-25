@@ -1,0 +1,68 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { createApp, makeUser } from './helpers.js';
+import { db } from '../src/db.js';
+
+const app = createApp();
+let owner, admin, admin2, user;
+
+const grant = (who, id, themeId, granted = true) => who.agent.post(`/api/admin/users/${id}/themes`).send({ themeId, granted });
+const themesOf = async (u) => (await u.agent.get('/api/themes')).body.themes;
+const audit = async () => (await owner.agent.get('/api/admin/audit').query({ page: 1 })).body.entries;
+
+beforeAll(async () => {
+  owner = await makeUser(app, { prefix: 'gown' }); // first account = owner
+  admin = await makeUser(app, { prefix: 'gadm' });
+  admin2 = await makeUser(app, { prefix: 'gadn' });
+  user = await makeUser(app, { prefix: 'gusr' });
+  for (const a of [admin, admin2]) expect((await owner.agent.patch(`/api/admin/users/${a.user.id}`).send({ role: 'admin' })).status).toBe(200);
+});
+
+describe('manual theme grants', () => {
+  it('grants a locked theme, which then counts as unlocked and complete', async () => {
+    const before = (await themesOf(user)).find((t) => t.id === 'neon');
+    expect(before).toMatchObject({ unlocked: false, granted: false });
+    const res = await grant(admin, user.user.id, 'neon');
+    expect(res.status).toBe(200);
+    expect(res.body.grantedThemes).toEqual(['neon']);
+    const t = (await themesOf(user)).find((x) => x.id === 'neon');
+    expect(t).toMatchObject({ unlocked: true, granted: true, progress: 500 });
+    expect((await user.agent.patch('/api/users/me').send({ theme: 'neon' })).status).toBe(200);
+    expect((await audit()).find((e) => e.action === 'user.theme_grant')).toBeTruthy();
+    const detail = await owner.agent.get(`/api/admin/users/${user.user.id}`);
+    expect(detail.body.user.grantedThemes).toEqual(['neon']);
+  });
+
+  it('revoking the current theme resets it to Auto', async () => {
+    const res = await grant(admin, user.user.id, 'neon', false);
+    expect(res.body.grantedThemes).toEqual([]);
+    const me = (await user.agent.get('/api/auth/me')).body.user;
+    expect(me.theme).toBeNull();
+    expect((await themesOf(user)).find((t) => t.id === 'neon').unlocked).toBe(false);
+  });
+
+  it('revoking a non-current theme keeps the current one', async () => {
+    await grant(admin, user.user.id, 'mono');
+    await grant(admin, user.user.id, 'royal');
+    await user.agent.patch('/api/users/me').send({ theme: 'royal' });
+    expect((await grant(admin, user.user.id, 'mono', false)).body.grantedThemes).toEqual(['royal']);
+    expect((await user.agent.get('/api/auth/me')).body.user.theme).toBe('royal');
+    await grant(admin, user.user.id, 'royal', false);
+  });
+
+  it('rejects unknown and free themes, and non-staff', async () => {
+    expect((await grant(admin, user.user.id, 'nope')).status).toBe(400);
+    expect((await grant(admin, user.user.id, 'ocean')).status).toBe(400);
+    expect((await grant(user, user.user.id, 'neon')).status).toBe(403);
+  });
+
+  it('enforces hierarchy: admin cannot grant to peers, owner or self; owner can to anyone incl. self', async () => {
+    expect((await grant(admin, admin2.user.id, 'neon')).status).toBe(403);
+    expect((await grant(admin, owner.user.id, 'neon')).status).toBe(403);
+    expect((await grant(admin, admin.user.id, 'neon')).status).toBe(403);
+    expect((await grant(owner, admin.user.id, 'neon')).status).toBe(200);
+    const self = await grant(owner, owner.user.id, 'neon');
+    expect(self.status).toBe(200);
+    expect(self.body.grantedThemes).toEqual(['neon']);
+    expect(db.prepare('SELECT granted_themes FROM users WHERE id = ?').get(owner.user.id).granted_themes).toBe('["neon"]');
+  });
+});

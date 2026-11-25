@@ -13,6 +13,7 @@ import './redesign.css'
 import './themes.css'
 import './mobilefix.css'
 import './chatbg.css'
+import './chattheme.css'
 import { initChatBg } from './chatbg'
 initChatBg()
 import { tellServiceWorker } from './notifications/settings'

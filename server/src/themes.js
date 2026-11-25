@@ -15,6 +15,11 @@ export const THEMES = [
 ];
 export const THEME_IDS = THEMES.map((t) => t.id);
 
+export function parseGranted(raw) {
+  if (!raw) return [];
+  try { const a = JSON.parse(raw); return Array.isArray(a) ? a.filter((x) => THEME_IDS.includes(x)) : []; } catch { return []; }
+}
+
 export function themeStats(userId) {
   const u = db.prepare('SELECT created_at FROM users WHERE id = ?').get(userId);
   const messages = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE user_id = ? AND deleted_at IS NULL AND kind = 'user'").get(userId).n;
@@ -26,15 +31,50 @@ export function themeStats(userId) {
   return { messages, reactions, people, groups, days };
 }
 
+export function grantedThemes(userId) {
+  return parseGranted(db.prepare('SELECT granted_themes FROM users WHERE id = ?').get(userId)?.granted_themes);
+}
+
 export function themeState(userId) {
   const stats = themeStats(userId);
+  const granted = grantedThemes(userId);
   const unlockAll = getSetting('themes_unlock_all') === true;
-  const themes = THEMES.map((t) => ({
-    id: t.id, name: t.name, requirement: t.req,
-    progress: t.req ? Math.min(stats[t.req.stat], t.req.count) : null,
-    unlocked: unlockAll || !t.req || stats[t.req.stat] >= t.req.count,
-  }));
+  const themes = THEMES.map((t) => {
+    const isGranted = !!t.req && granted.includes(t.id);
+    return {
+      id: t.id, name: t.name, requirement: t.req,
+      progress: t.req ? (isGranted ? t.req.count : Math.min(stats[t.req.stat], t.req.count)) : null,
+      unlocked: unlockAll || !t.req || isGranted || stats[t.req.stat] >= t.req.count,
+      granted: isGranted,
+    };
+  });
   return { themes, stats, unlockAll, defaultTheme: defaultTheme() };
+}
+
+/**
+ * Themes unlocked for EVERY one of the given users, as a Set of ids. One query for all members (a single json_array
+ * bound parameter, correlated stat subqueries per user) plus the granted_themes column.
+ */
+export function themesUnlockedForAll(userIds) {
+  const free = THEMES.filter((t) => !t.req).map((t) => t.id);
+  if (getSetting('themes_unlock_all') === true) return new Set(THEME_IDS);
+  const ok = new Set(THEME_IDS);
+  const rows = db.prepare(`SELECT u.id, u.created_at, u.granted_themes,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user') AS messages,
+    (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS reactions,
+    (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
+       AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = u.id)) AS people,
+    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS groups_n
+    FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(userIds));
+  for (const r of rows) {
+    const stats = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, days: Math.floor((Date.now() - r.created_at) / 86400000) };
+    const granted = parseGranted(r.granted_themes);
+    for (const t of THEMES) {
+      if (t.req && !granted.includes(t.id) && stats[t.req.stat] < t.req.count) ok.delete(t.id);
+    }
+  }
+  for (const f of free) ok.add(f);
+  return ok;
 }
 
 export function defaultTheme() {

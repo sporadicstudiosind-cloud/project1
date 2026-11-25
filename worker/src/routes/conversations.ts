@@ -10,6 +10,7 @@ import { perMemberConversations, serializeConversation, serializeConversations, 
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
 import { isSiteAdmin, isStaff } from '../permissions';
 import { screenBlocklist } from '../blocklist';
+import { THEMES, THEME_IDS, themesUnlockedForAll } from '../themes';
 
 const r = new Hono<AppEnv>();
 r.use(requireAuth);
@@ -61,6 +62,7 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   topic: z.string().trim().max(280).optional(),
   slowModeSeconds: z.number().int().min(0).max(3600).optional(),
+  theme: z.string().max(32).nullable().optional(), // per-chat palette id; null = each member's own theme
   avatarUrl: z.string().regex(/^\/uploads\/[A-Za-z0-9._-]{1,128}$/, 'must be an uploaded image').nullable().optional(), // group photo
 });
 const mediaQuery = z.object({
@@ -164,7 +166,7 @@ r.patch('/:id', async (c) => {
   const conv = await first<any>(c.env.DB, 'SELECT * FROM conversations WHERE id = ?', convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
   const member = await first<any>(c.env.DB, 'SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, me);
-  const { name, topic, slowModeSeconds, avatarUrl } = input;
+  const { name, topic, slowModeSeconds, avatarUrl, theme } = input;
   const editsText = name !== undefined || topic !== undefined || avatarUrl !== undefined;
   // Only a site admin may change slow mode without being a member of the conversation.
   if (!member && (editsText || !siteAdmin)) throw new HttpError(403, 'Not a member of this conversation');
@@ -176,16 +178,62 @@ r.patch('/:id', async (c) => {
     if (!groupMod) throw new HttpError(403, 'Owner or admin only');
   }
   if (slowModeSeconds !== undefined && !siteAdmin && !groupMod) throw new HttpError(403, 'Owner or admin only');
+  let themeText: string | null = null;
+  if (theme !== undefined) {
+    if (!member) throw new HttpError(403, 'Not a member of this conversation');
+    if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');
+    if (theme !== null) {
+      if (!THEME_IDS.includes(theme)) throw new HttpError(400, 'Unknown theme');
+      if (!(await chatThemeAvailability(c, conv, convId)).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
+    }
+    const actorName = c.get('user').display_name ?? 'Someone';
+    themeText = theme === null ? `${actorName} reset the chat theme` : `${actorName} changed the chat theme to ${THEMES.find((t) => t.id === theme)!.name}`;
+  }
 
   const stmts: D1PreparedStatement[] = [];
   if (name !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET name = ? WHERE id = ?', name, convId));
   if (topic !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET topic = ? WHERE id = ?', topic, convId));
   if (avatarUrl !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET avatar_url = ? WHERE id = ?', avatarUrl, convId));
   if (slowModeSeconds !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?', slowModeSeconds, convId));
-  stmts.push(stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', now(), convId));
+  const t = now();
+  if (themeText !== null) {
+    stmts.push(stmt(c.env.DB, 'UPDATE conversations SET theme = ? WHERE id = ?', theme as string | null, convId));
+    stmts.push(stmt(c.env.DB, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", convId, me, themeText, t));
+  }
+  stmts.push(stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId));
   await batch(c.env.DB, stmts);
+  if (themeText !== null) await emitThemeMessage(c, convId, me);
   await emitConv(c, convId, 'conversation:updated', await conversationMemberIds(c.env, convId));
   return c.json({ conversation: await serializeConversation(c.env, convId, me, await online(c)) });
+});
+
+/** Theme ids usable in this chat. The suggestion box (every user is a member) only allows free themes. */
+async function chatThemeAvailability(c: Ctx, conv: any, convId: number) {
+  if (conv.is_global) return new Set(THEMES.filter((t) => !t.req).map((t) => t.id));
+  return themesUnlockedForAll(c.env, await conversationMemberIds(c.env, convId));
+}
+
+/** Pushes the just-inserted theme system message to every member (after the response). */
+async function emitThemeMessage(c: Ctx, convId: number, me: number) {
+  const db = c.env.DB;
+  const mid = (await first<{ id: number }>(db, "SELECT MAX(id) AS id FROM messages WHERE conversation_id = ? AND user_id = ? AND kind = 'system'", convId, me))?.id;
+  if (!mid) return;
+  const presence = await online(c);
+  later(c, (async () => {
+    const row = await first<any>(db, 'SELECT * FROM messages WHERE id = ?', mid);
+    if (!row) return;
+    const viewers = await all<{ id: number; role: string }>(db,
+      'SELECT u.id AS id, u.role AS role FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?', convId);
+    await emitToUsers(c.env, viewers.map((v) => v.id), 'message:new', null, await serializeMessageForViewers(c.env, row, viewers, presence));
+  })());
+}
+
+// GET /:id/themes -> {themes:[{id,name,availableForAll}], current} for the chat theme picker
+r.get('/:id/themes', async (c) => {
+  const convId = parseId(c.req.param('id'));
+  const { conv } = await requireMember(c, convId);
+  const ok = await chatThemeAvailability(c, conv, convId);
+  return c.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null });
 });
 
 // --- add members (group, owner/admin) ---

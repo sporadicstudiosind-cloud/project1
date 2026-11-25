@@ -263,7 +263,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   const showJump = farFromBottom || newCount > 0 || hasNewer
 
   return (
-    <section className="chat">
+    <section className="chat" data-palette={conv.theme || undefined} data-testid="chat-root">
       <ConnectionBanner />
       <header className="chat-header" data-testid="chat-header">
         <IconButton label="Back" className="back-btn" onClick={onBack}>

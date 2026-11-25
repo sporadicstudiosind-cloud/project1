@@ -6,6 +6,7 @@ import { serializeConversation, serializeMessageRow, toPublicUser, emitMessageTo
 import { isSiteAdmin } from '../permissions.js';
 import { screenForBlocklist } from '../blocklist.js';
 import { emitToUser, emitToConversation } from '../socket.js';
+import { THEMES, THEME_IDS, themesUnlockedForAll } from '../themes.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -65,6 +66,7 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   topic: z.string().trim().max(280).optional(),
   slowModeSeconds: z.number().int().min(0).max(3600).optional(),
+  theme: z.string().max(32).nullable().optional(), // per-chat palette id; null = each member's own theme
   avatarUrl: z.string().regex(/^\/uploads\/[A-Za-z0-9._-]{1,128}$/, 'must be an uploaded image').nullable().optional(), // group photo
 });
 const addMembersSchema = z.object({ userIds: z.array(posId).min(1).max(200) });
@@ -157,7 +159,7 @@ router.get('/:id', (req, res) => {
 router.patch('/:id', validate(patchSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
-  const { name, topic, slowModeSeconds, avatarUrl } = req.body;
+  const { name, topic, slowModeSeconds, avatarUrl, theme } = req.body;
   const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
   const member = memberRow.get(convId, me);
@@ -176,13 +178,22 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
     if (!isGroupMod) throw new HttpError(403, 'Owner or admin only');
   }
 
+  if (theme !== undefined && !member) throw new HttpError(403, 'Not a member of this conversation');
+  if (theme !== undefined && conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
+  const themeNotice = theme !== undefined ? chatThemeNotice(conv, convId, me, theme) : null;
+  let themeMsgId = null;
   tx(() => {
+    if (theme !== undefined) {
+      db.prepare('UPDATE conversations SET theme = ? WHERE id = ?').run(theme, convId);
+      themeMsgId = Number(insertSystemMsg.run(convId, me, themeNotice, now()).lastInsertRowid);
+    }
     if (name !== undefined) db.prepare('UPDATE conversations SET name = ? WHERE id = ?').run(name, convId);
     if (topic !== undefined) db.prepare('UPDATE conversations SET topic = ? WHERE id = ?').run(topic, convId);
     if (avatarUrl !== undefined) db.prepare('UPDATE conversations SET avatar_url = ? WHERE id = ?').run(avatarUrl, convId);
     if (slowModeSeconds !== undefined) db.prepare('UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?').run(slowModeSeconds, convId);
     touchConv.run(now(), convId);
   });
+  if (themeMsgId) emitMessageToMembers(req.app.get('io'), convId, 'message:new', themeMsgId);
   notifyMembers(req, convId, 'conversation:updated', currentMemberIds(convId));
   res.json({ conversation: serializeConversation(convId, me) });
 });
@@ -305,6 +316,30 @@ router.patch('/:id/members/:userId', validate(nicknameSchema), (req, res) => {
   notifyMembers(req, convId, 'conversation:updated', currentMemberIds(convId));
   res.json({ conversation: serializeConversation(convId, me) });
 });
+
+// --- per-chat theme (any member; the theme must be unlocked for every current member) ---
+/** Theme ids usable in this chat. The suggestion box (every user is a member) only allows free themes. */
+function chatThemeAvailability(conv, convId) {
+  if (conv.is_global) return new Set(THEMES.filter((t) => !t.req).map((t) => t.id));
+  return themesUnlockedForAll(currentMemberIds(convId));
+}
+
+router.get('/:id/themes', (req, res) => {
+  const convId = parseId(req.params.id);
+  const { conv } = requireMember(convId, req.user.id);
+  const ok = chatThemeAvailability(conv, convId);
+  res.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null });
+});
+
+/** Validates a new chat theme and returns the system message text announcing it. */
+function chatThemeNotice(conv, convId, me, theme) {
+  if (theme !== null) {
+    if (!THEME_IDS.includes(theme)) throw new HttpError(400, 'Unknown theme');
+    if (!chatThemeAvailability(conv, convId).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
+  }
+  const name = db.prepare('SELECT display_name FROM users WHERE id = ?').get(me)?.display_name ?? 'Someone';
+  return theme === null ? `${name} reset the chat theme` : `${name} changed the chat theme to ${THEMES.find((t) => t.id === theme).name}`;
+}
 
 // --- read receipt ---
 router.post('/:id/read', validate(readSchema), (req, res) => {

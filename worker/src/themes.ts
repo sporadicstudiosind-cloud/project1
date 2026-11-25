@@ -1,5 +1,5 @@
 import type { Env } from './env';
-import { first } from './db';
+import { all, first } from './db';
 import { getAllSettings } from './settings';
 
 // Theme catalog and unlock rules. Mirrors server/src/themes.js; palettes live in client/src/themes.css.
@@ -32,16 +32,52 @@ export async function themeStats(env: Env, userId: number) {
   };
 }
 
+export function parseGranted(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try { const a = JSON.parse(raw); return Array.isArray(a) ? a.filter((x) => THEME_IDS.includes(x)) : []; } catch { return []; }
+}
+
 export async function themeState(env: Env, userId: number) {
-  const [stats, s] = await Promise.all([themeStats(env, userId), getAllSettings(env)]);
+  const [stats, s, g] = await Promise.all([
+    themeStats(env, userId), getAllSettings(env),
+    first<{ granted_themes: string | null }>(env.DB, 'SELECT granted_themes FROM users WHERE id = ?', userId),
+  ]);
+  const granted = parseGranted(g?.granted_themes);
   const unlockAll = s.themes_unlock_all === true;
-  const themes = THEMES.map((t) => ({
-    id: t.id, name: t.name, requirement: t.req,
-    progress: t.req ? Math.min(stats[t.req.stat], t.req.count) : null,
-    unlocked: unlockAll || !t.req || stats[t.req.stat] >= t.req.count,
-  }));
+  const themes = THEMES.map((t) => {
+    const isGranted = !!t.req && granted.includes(t.id);
+    return {
+      id: t.id, name: t.name, requirement: t.req,
+      progress: t.req ? (isGranted ? t.req.count : Math.min(stats[t.req.stat], t.req.count)) : null,
+      unlocked: unlockAll || !t.req || isGranted || stats[t.req.stat] >= t.req.count,
+      granted: isGranted,
+    };
+  });
   const defaultTheme = THEME_IDS.includes(s.default_theme) ? s.default_theme : 'bubblegum';
   return { themes, stats, unlockAll, defaultTheme };
+}
+
+/**
+ * Themes unlocked for EVERY one of the given users. One D1 query for all members (a single json_array bound
+ * parameter, so no per-member params) with per-user stat subqueries and the granted_themes column.
+ */
+export async function themesUnlockedForAll(env: Env, userIds: number[]): Promise<Set<string>> {
+  const s = await getAllSettings(env);
+  if (s.themes_unlock_all === true) return new Set(THEME_IDS);
+  const ok = new Set(THEME_IDS);
+  const rows = await all<any>(env.DB, `SELECT u.id, u.created_at, u.granted_themes,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user') AS messages,
+    (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS reactions,
+    (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
+       AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = u.id)) AS people,
+    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS groups_n
+    FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds));
+  for (const r of rows) {
+    const stats: Record<string, number> = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, days: Math.floor((Date.now() - r.created_at) / 86400000) };
+    const granted = parseGranted(r.granted_themes);
+    for (const t of THEMES) if (t.req && !granted.includes(t.id) && stats[t.req.stat] < t.req.count) ok.delete(t.id);
+  }
+  return ok;
 }
 
 export async function canUseTheme(env: Env, userId: number, id: string | null) {

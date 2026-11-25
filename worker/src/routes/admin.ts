@@ -15,10 +15,10 @@ import {
 } from '../settings';
 import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
-  ALL_KEYS, OWNER_ONLY, ROLES, canActOn, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
+  ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
 } from '../permissions';
 import { usernameSchema } from '../validation';
-import { THEME_IDS } from '../themes';
+import { THEMES, THEME_IDS, parseGranted } from '../themes';
 
 // Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
 // user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
@@ -90,6 +90,7 @@ function adminUser(u: any, on: Set<number>) {
     strikes: u.strikes ?? 0,
     messageCount: u.message_count ?? 0,
     lastSeen: u.last_seen ?? null,
+    grantedThemes: parseGranted(u.granted_themes),
   };
 }
 
@@ -733,6 +734,36 @@ r.post('/users/bulk', async (c) => {
 // DELETE /users/:id. Reason in the JSON body or ?reason=. Owner only when safety_owner_only_delete is on.
 // Mirrors routes/auth.js DELETE /account: the user's memberships/messages go via FK cascade; if they owned a group
 // with members left and no other owner, the oldest remaining member is promoted; groups left empty are dropped.
+// POST /users/:id/themes {themeId, granted} -> {grantedThemes}. Owner/admin only; admins act on users below them
+// (the owner may also act on self). Only themes with an unlock requirement can be granted. Revoking the user's
+// current theme resets it to Auto.
+r.post('/users/:id/themes', async (c) => {
+  const env = c.env;
+  const db = env.DB;
+  const actor = c.get('user');
+  const b = await body(c, z.object({ themeId: z.string().max(32), granted: z.boolean() }));
+  const uid = idParam(c, 'id');
+  if (!isSiteAdmin(actor.role)) throw new HttpError(403, 'Admin only');
+  const target = await userRow(db, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid === actor.id) { if (actor.role !== 'owner') throw new HttpError(403, 'You cannot act on this account'); } else actOnOrThrow(actor, target);
+  const theme = THEMES.find((t) => t.id === b.themeId);
+  if (!theme) throw new HttpError(400, 'Unknown theme');
+  if (!theme.req) throw new HttpError(400, 'That theme is free for everyone');
+  const set = new Set(parseGranted(target.granted_themes));
+  if (b.granted) set.add(b.themeId); else set.delete(b.themeId);
+  const list = THEME_IDS.filter((id) => set.has(id));
+  const reset = !b.granted && target.theme === b.themeId;
+  await batch(db, [
+    stmt(db, 'UPDATE users SET granted_themes = ? WHERE id = ?', list.length ? JSON.stringify(list) : null, uid),
+    ...(reset ? [stmt(db, 'UPDATE users SET theme = NULL WHERE id = ?', uid)] : []),
+    auditStmt(env, actor.id, 'user.theme_grant', 'user', uid, { themeId: b.themeId, granted: b.granted }),
+  ]);
+  const [updated, s, on] = await Promise.all([userRow(db, uid), getAllSettings(env), online(c)]);
+  if (updated) await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions)));
+  return c.json({ grantedThemes: list });
+});
+
 r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   const env = c.env;
   const db = env.DB;
