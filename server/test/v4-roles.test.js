@@ -43,8 +43,13 @@ describe('bootstrap and roles endpoint', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner'").get().n).toBe(1);
   });
 
-  it('GET /api/admin/roles lists counts, admin/mod permissions and the key sets', async () => {
+  it('mods cannot see the permission matrix', async () => {
     const res = await modU.agent.get('/api/admin/roles');
+    expect(res.status).toBe(403);
+  });
+
+  it('GET /api/admin/roles lists counts, admin/mod permissions and the key sets', async () => {
+    const res = await owner.agent.get('/api/admin/roles');
     expect(res.status).toBe(200);
     expect(res.body.roles.map((r) => r.role)).toEqual(['owner', 'admin', 'mod', 'user']);
     expect(res.body.roles.find((r) => r.role === 'owner')).toMatchObject({ rank: 3, count: 1 });

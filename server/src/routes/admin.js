@@ -633,7 +633,8 @@ router.get('/moderation/stats', requirePerm('view_dashboard'), (req, res) => {
 // ---------- roles ----------
 
 // GET /roles -> role member counts, the admin/mod permission lists, every grantable key and the owner-only keys.
-router.get('/roles', requirePerm('view_users'), (_req, res) => {
+router.get('/roles', requirePerm('view_users'), (req, res) => {
+  if (!isSiteAdmin(req.user)) throw new HttpError(403, 'Owner or admin only'); // mods don't see the permission matrix
   const counts = Object.fromEntries(ROLES.map((r) => [r, 0]));
   for (const r of db.prepare('SELECT role, COUNT(*) AS n FROM users GROUP BY role').all()) {
     if (counts[r.role] !== undefined) counts[r.role] = r.n;

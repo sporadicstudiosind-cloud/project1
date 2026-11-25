@@ -413,6 +413,7 @@ r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
 
 // GET /roles -> {roles:[{role, rank, count}], permissions:{admin, mod}, allKeys, ownerOnly}
 r.get('/roles', requirePerm('view_users'), async (c) => {
+  if (!isSiteAdmin(c.get('user').role)) throw new HttpError(403, 'Owner or admin only'); // mods don't see the permission matrix
   const [counts, s] = await Promise.all([
     all<{ role: string; n: number }>(c.env.DB, 'SELECT role, COUNT(*) AS n FROM users GROUP BY role'),
     getAllSettings(c.env),

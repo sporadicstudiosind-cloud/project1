@@ -95,7 +95,8 @@ const TABS: TabDef[] = [
   {
     key: 'roles',
     label: 'Roles & permissions',
-    visible: (me) => can(me, 'view_users'),
+    // Owner and admins only: mods never see the permission matrix.
+    visible: (me) => (me.role === 'owner' || me.role === 'admin') && can(me, 'view_users'),
     render: (c) => <RolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
   },
   {
