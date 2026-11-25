@@ -1,6 +1,7 @@
 import { getSetting, setSetting } from './settings.js';
 
 // Zero-cost AI classification over two free providers:
+//   (also Groq, Cerebras and Mistral free tiers: OpenAI-compatible, see callOpenAICompat)
 //   - OpenRouter  (e.g. google/gemma-4-26b-a4b-it:free; free accounts: ~20 req/min, ~50 req/day)
 //   - Google AI Studio / Gemini API (e.g. gemma-4-26b-a4b-it; free tier, limits shown in AI Studio)
 // Messages are classified in BATCHES (one request → many verdicts) to stretch free quotas, requests are
@@ -155,9 +156,24 @@ export const PROVIDERS = {
     label: 'Google AI Studio', keySetting: 'gemini_api_key', modelSetting: 'gemini_model',
     limitSetting: 'gemini_daily_limit', minIntervalMs: 2100, tz: 'America/Los_Angeles', // resets midnight Pacific
   },
+  // OpenAI-compatible free tiers (see callOpenAICompat). Daily quotas reset at 00:00 UTC.
+  groq: {
+    label: 'Groq', keySetting: 'groq_api_key', modelSetting: 'groq_model', limitSetting: 'groq_daily_limit',
+    minIntervalMs: 2100, tz: 'UTC', baseEnv: 'GROQ_BASE_URL', baseDefault: 'https://api.groq.com/openai/v1',
+  },
+  cerebras: {
+    label: 'Cerebras', keySetting: 'cerebras_api_key', modelSetting: 'cerebras_model', limitSetting: 'cerebras_daily_limit',
+    minIntervalMs: 2100, tz: 'UTC', baseEnv: 'CEREBRAS_BASE_URL', baseDefault: 'https://api.cerebras.ai/v1',
+  },
+  mistral: {
+    label: 'Mistral', keySetting: 'mistral_api_key', modelSetting: 'mistral_model', limitSetting: 'mistral_daily_limit',
+    minIntervalMs: 2100, tz: 'UTC', baseEnv: 'MISTRAL_BASE_URL', baseDefault: 'https://api.mistral.ai/v1',
+  },
 };
+/** Fallback order after the admin's primary. (workers_ai exists only on the Cloudflare backend.) OpenRouter is last: ~50 req/day. */
+export const FALLBACK_ORDER = ['workers_ai', 'gemini', 'groq', 'cerebras', 'mistral', 'openrouter'].filter((p) => p in PROVIDERS);
 
-const pace = { openrouter: { nextAt: 0, cooldownUntil: 0, cooldownReason: '' }, gemini: { nextAt: 0, cooldownUntil: 0, cooldownReason: '' } };
+const pace = Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, { nextAt: 0, cooldownUntil: 0, cooldownReason: '' }]));
 const caps = new Map(); // `${provider}:${model}` -> { noSchema, noSystem, noSafety }
 const capsFor = (p, model) => { const k = `${p}:${model}`; if (!caps.has(k)) caps.set(k, {}); return caps.get(k); };
 
@@ -207,13 +223,15 @@ async function waitTurn(p) {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 }
 
-/** Provider order: configured primary first, then the other one if fallback is on. */
+/** Provider order: configured primary first, then the rest in FALLBACK_ORDER if fallback is on (keyless ones are skipped later). */
 export function providerOrder() {
-  const primary = getSetting('moderation_provider') === 'gemini' ? 'gemini' : 'openrouter';
-  const other = primary === 'gemini' ? 'openrouter' : 'gemini';
-  return getSetting('moderation_fallback') === false ? [primary] : [primary, other];
+  const chosen = getSetting('moderation_provider');
+  const primary = chosen in PROVIDERS ? chosen : 'openrouter';
+  return getSetting('moderation_fallback') === false ? [primary] : [primary, ...FALLBACK_ORDER.filter((p) => p !== primary)];
 }
 export const anyProviderConfigured = () => providerOrder().some((p) => !!getSetting(PROVIDERS[p].keySetting));
+/** Labels of the providers that may receive message text (public: shown in the Privacy note; never keys). */
+export const configuredProviderLabels = () => providerOrder().filter((p) => !!getSetting(PROVIDERS[p].keySetting)).map((p) => PROVIDERS[p].label);
 
 export function providerStatus() {
   const out = {};
@@ -349,7 +367,43 @@ async function callGemini(items) {
   throw new ModerationError('Google AI Studio rejected every request variant', 400);
 }
 
-const CALLERS = { openrouter: callOpenRouter, gemini: callGemini };
+/** Groq / Cerebras / Mistral: OpenAI-compatible chat completions with Bearer auth and JSON mode. */
+function callOpenAICompat(p) {
+  const cfg = PROVIDERS[p];
+  return async (items) => {
+    const key = getSetting(cfg.keySetting);
+    const model = getSetting(cfg.modelSetting);
+    const c = capsFor(p, model);
+    const base = (process.env[cfg.baseEnv] || cfg.baseDefault).replace(/\/+$/, '');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const payload = {
+        model, temperature: 0, max_tokens: 150 + 90 * items.length,
+        messages: c.noSystem
+          ? [{ role: 'user', content: `${POLICY}\n\n${buildUserPrompt(items)}` }]
+          : [{ role: 'system', content: POLICY }, { role: 'user', content: buildUserPrompt(items) }],
+      };
+      if (!c.noSchema) payload.response_format = { type: 'json_object' };
+      try {
+        countRequest(p);
+        const data = await post(`${base}/chat/completions`, { Authorization: `Bearer ${key}` }, payload, cfg.label);
+        const content = data?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new ModerationError(`${cfg.label} returned no content`);
+        return content;
+      } catch (err) {
+        const body = (err.body || '').toLowerCase();
+        if (err.status === 400 && !c.noSchema && /response_format|json/.test(body)) { c.noSchema = true; continue; }
+        if (err.status === 400 && !c.noSystem && /system|developer instruction/.test(body)) { c.noSystem = true; continue; }
+        throw err;
+      }
+    }
+    throw new ModerationError(`${cfg.label} rejected every request variant`, 400);
+  };
+}
+
+const CALLERS = {
+  openrouter: callOpenRouter, gemini: callGemini,
+  groq: callOpenAICompat('groq'), cerebras: callOpenAICompat('cerebras'), mistral: callOpenAICompat('mistral'),
+};
 
 /**
  * Classify a batch of {id, text}. Tries providers in order, skipping ones that are rate-limited/out of quota.

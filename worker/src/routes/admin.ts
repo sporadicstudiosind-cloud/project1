@@ -36,15 +36,15 @@ const HOUR = 3600e3;
 // Throttle for the view_conversation audit: one entry per admin, conversation and reason per hour (per isolate).
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map<string, number>();
-const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'klipy_api_key']);
-const PROVIDERS = ['workers_ai', 'openrouter', 'gemini'] as const;
+const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key']);
+const PROVIDERS = ['workers_ai', 'openrouter', 'gemini', 'groq', 'cerebras', 'mistral'] as const;
 /** Audit actions that count toward safety_destructive_per_hour and trigger staff:action to the owner. */
 const DESTRUCTIVE = ['user.ban', 'user.suspend', 'user.delete', 'message.delete'] as const;
 /** Settings keys guarded by manage_ai (the rest of the moderation keys use manage_settings). */
 const AI_KEYS = new Set([
   'moderation_enabled', 'moderation_model', 'moderation_provider', 'moderation_fallback', 'moderation_mode',
   'moderation_batch_size', 'moderation_batch_wait_seconds', 'openrouter_api_key', 'openrouter_zero_retention',
-  'openrouter_daily_limit', 'gemini_api_key', 'gemini_model', 'gemini_daily_limit', 'workers_ai_model', 'workers_ai_daily_limit', 'klipy_api_key', 'gifs_enabled',
+  'openrouter_daily_limit', 'gemini_api_key', 'gemini_model', 'gemini_daily_limit', 'workers_ai_model', 'workers_ai_daily_limit', 'groq_api_key', 'groq_model', 'groq_daily_limit', 'cerebras_api_key', 'cerebras_model', 'cerebras_daily_limit', 'mistral_api_key', 'mistral_model', 'mistral_daily_limit', 'klipy_api_key', 'gifs_enabled',
 ]);
 
 // ---------- helpers ----------
@@ -304,7 +304,7 @@ const settingsSchema = z.strictObject({
   announcement_ends_at: z.number().int().nonnegative().nullable().optional(),
   registration_open: z.boolean().optional(),
   registration_mode: z.enum(['open', 'invite', 'closed']).optional(),
-  moderation_provider: z.enum(['workers_ai', 'openrouter', 'gemini']).optional(),
+  moderation_provider: z.enum(['workers_ai', 'openrouter', 'gemini', 'groq', 'cerebras', 'mistral']).optional(),
   moderation_fallback: z.boolean().optional(),
   gemini_api_key: z.string().trim().max(200).optional(), // write-only
   klipy_api_key: z.string().trim().max(200).optional(), // write-only
@@ -315,6 +315,15 @@ const settingsSchema = z.strictObject({
   openrouter_daily_limit: z.number().int().min(0).max(1000000).optional(),
   gemini_daily_limit: z.number().int().min(0).max(1000000).optional(),
   openrouter_zero_retention: z.boolean().optional(),
+  groq_api_key: z.string().trim().max(200).optional(), // write-only
+  groq_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  groq_daily_limit: z.number().int().min(0).max(1000000).optional(),
+  cerebras_api_key: z.string().trim().max(200).optional(), // write-only
+  cerebras_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  cerebras_daily_limit: z.number().int().min(0).max(1000000).optional(),
+  mistral_api_key: z.string().trim().max(200).optional(), // write-only
+  mistral_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  mistral_daily_limit: z.number().int().min(0).max(1000000).optional(),
   moderation_batch_size: z.number().int().min(1).max(25).optional(),
   moderation_batch_wait_seconds: z.number().int().min(0).max(300).optional(),
   blocklist: z.array(blocklistEntry).max(200).optional(),

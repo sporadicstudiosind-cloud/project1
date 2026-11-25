@@ -181,7 +181,7 @@ export interface AuditEntry {
   // ---- end v3:ADMIN-UX2 ----
 }
 
-export type ModerationProvider = 'workers_ai' | 'openrouter' | 'gemini' // workers_ai only on the Cloudflare backend
+export type ModerationProvider = 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral' // workers_ai only on the Cloudflare backend
 
 export interface AdminSettings {
   moderation_enabled: boolean
@@ -204,6 +204,18 @@ export interface AdminSettings {
   openrouter_daily_limit: number
   gemini_daily_limit: number
   openrouter_zero_retention: boolean
+  groq_key_set: boolean // read-only
+  groq_key_hint: string // read-only, masked
+  groq_model: string
+  groq_daily_limit: number
+  cerebras_key_set: boolean // read-only
+  cerebras_key_hint: string // read-only, masked
+  cerebras_model: string
+  cerebras_daily_limit: number
+  mistral_key_set: boolean // read-only
+  mistral_key_hint: string // read-only, masked
+  mistral_model: string
+  mistral_daily_limit: number
   moderation_batch_size: number
   moderation_batch_wait_seconds: number
   // Cloudflare Workers backend only (absent on the Node server):

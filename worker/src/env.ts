@@ -19,6 +19,12 @@ export interface Env {
   GEMINI_API_KEY?: string;
   OPENROUTER_BASE_URL?: string;  // tests / local fake
   GEMINI_BASE_URL?: string;
+  GROQ_API_KEY?: string;
+  CEREBRAS_API_KEY?: string;
+  MISTRAL_API_KEY?: string;
+  GROQ_BASE_URL?: string;        // tests / local fake
+  CEREBRAS_BASE_URL?: string;
+  MISTRAL_BASE_URL?: string;
   DEV_INSECURE_COOKIES?: string; // "1" in local dev (http)
   VAPID_PUBLIC_KEY?: string;     // Web Push (secrets); push is disabled when either key is missing
   VAPID_PRIVATE_KEY?: string;

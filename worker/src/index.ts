@@ -4,6 +4,7 @@ import { HttpError, tokenFromRequest, type Ctx } from './http';
 import { verifyToken, parseCookie, COOKIE_NAME } from './security';
 import { first, all } from './db';
 import { hub } from './hub';
+import { configuredProviderLabels } from './ai-providers';
 import { getAllSettings, announcementWindowOpen, maintenanceOf, permissionsFor } from './settings';
 import { isSiteAdmin, isStaff } from './permissions';
 import authRoutes from './routes/auth';
@@ -83,6 +84,7 @@ app.get('/api/meta', async (c) => {
     allowUsernameChange: s.allow_username_change !== false,
     defaultTheme: THEME_IDS.includes(s.default_theme) ? s.default_theme : 'bubblegum',
     moderationEnabled: !!s.moderation_enabled,
+    aiProviders: s.moderation_enabled ? configuredProviderLabels(c.env, s) : [],
     // GIFs need the feature on AND a KLIPY key (admin-set or the KLIPY_API_KEY secret).
     gifsEnabled: s.gifs_enabled !== false && !!(s.klipy_api_key || c.env.KLIPY_API_KEY),
     appName: s.app_name,

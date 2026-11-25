@@ -16,12 +16,21 @@ export const SETTING_DEFAULTS = {
   moderation_enabled: true,
   openrouter_api_key: '',
   moderation_model: 'google/gemma-4-26b-a4b-it:free',
-  moderation_provider: 'workers_ai' as 'workers_ai' | 'openrouter' | 'gemini', // primary
+  moderation_provider: 'workers_ai' as 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral', // primary
   moderation_fallback: true,
   workers_ai_model: '@cf/google/gemma-4-26b-a4b-it',
   workers_ai_daily_limit: 0,          // 0 = rely on Cloudflare's free daily neuron allocation errors
   gemini_api_key: '',
   gemini_model: 'gemma-4-26b-a4b-it',
+  groq_api_key: '',
+  groq_model: 'llama-3.3-70b-versatile',
+  groq_daily_limit: 900,              // free tier ~1000 req/day on this model; 0 = rely on 429s
+  cerebras_api_key: '',
+  cerebras_model: 'llama3.1-8b',
+  cerebras_daily_limit: 0,            // 0 = rely on Cerebras' 429s
+  mistral_api_key: '',
+  mistral_model: 'mistral-small-latest',
+  mistral_daily_limit: 0,             // 0 = rely on Mistral's 429s
   openrouter_daily_limit: 50,
   gemini_daily_limit: 0,
   openrouter_zero_retention: false,
@@ -61,7 +70,7 @@ export const SETTING_DEFAULTS = {
 };
 export type Settings = typeof SETTING_DEFAULTS;
 export type SettingKey = keyof Settings;
-const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'klipy_api_key'] as const;
+const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key'] as const;
 const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'closed'];
 
 /** Load all settings in one query. Env secrets fill in API keys that weren't set in the admin UI. */
@@ -82,6 +91,9 @@ export async function getAllSettings(env: Env): Promise<Settings> {
   s.role_permissions = normalizeRolePermissions(s.role_permissions);
   if (!s.openrouter_api_key && env.OPENROUTER_API_KEY) s.openrouter_api_key = env.OPENROUTER_API_KEY;
   if (!s.gemini_api_key && env.GEMINI_API_KEY) s.gemini_api_key = env.GEMINI_API_KEY;
+  if (!s.groq_api_key && env.GROQ_API_KEY) s.groq_api_key = env.GROQ_API_KEY;
+  if (!s.cerebras_api_key && env.CEREBRAS_API_KEY) s.cerebras_api_key = env.CEREBRAS_API_KEY;
+  if (!s.mistral_api_key && env.MISTRAL_API_KEY) s.mistral_api_key = env.MISTRAL_API_KEY;
   if (!s.klipy_api_key && env.KLIPY_API_KEY) s.klipy_api_key = env.KLIPY_API_KEY;
   return s;
 }
@@ -100,6 +112,9 @@ export async function getPublicSettings(env: Env, preloaded?: Settings) {
   Object.assign(out, {
     openrouter_key_set: !!s.openrouter_api_key, openrouter_key_hint: hint(s.openrouter_api_key),
     gemini_key_set: !!s.gemini_api_key, gemini_key_hint: hint(s.gemini_api_key),
+    groq_key_set: !!s.groq_api_key, groq_key_hint: hint(s.groq_api_key),
+    cerebras_key_set: !!s.cerebras_api_key, cerebras_key_hint: hint(s.cerebras_api_key),
+    mistral_key_set: !!s.mistral_api_key, mistral_key_hint: hint(s.mistral_api_key),
     // KLIPY: last 4 characters only in the hint.
     klipy_key_set: !!s.klipy_api_key, klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : '',
     workers_ai_available: !!env.AI,

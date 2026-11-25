@@ -13,6 +13,8 @@ export interface ServerMeta {
   defaultTheme: string
   maintenance: { on: boolean; message: string }
   registrationMode: RegistrationMode
+  /** Display names of the AI providers that may receive message text (empty when moderation is off). */
+  aiProviders: string[]
 }
 
 const BRAND_KEY = 'sillychat-brand'
@@ -38,6 +40,7 @@ function normalize(raw: unknown): ServerMeta {
     defaultTheme: typeof r.defaultTheme === 'string' && /^[a-z]{2,20}$/.test(r.defaultTheme) ? r.defaultTheme : 'bubblegum',
     maintenance: { on: m.on === true, message: typeof m.message === 'string' ? m.message : '' },
     registrationMode,
+    aiProviders: Array.isArray(r.aiProviders) ? r.aiProviders.filter((x): x is string => typeof x === 'string').slice(0, 10) : [],
   }
 }
 

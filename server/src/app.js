@@ -23,6 +23,7 @@ import { vapidConfig } from './push.js';
 import { gifsEnabled } from './gifs.js';
 import scheduleRouter from './schedule.js'; // ---- schedule ----
 import { defaultTheme } from './themes.js';
+import { anyProviderConfigured, configuredProviderLabels } from './ai-providers.js';
 import themesRouter from './routes/themes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -69,7 +70,8 @@ export function createApp({ io } = {}) {
       defaultTheme: defaultTheme(),
       // Only inside the announcement's schedule window (null bounds are open-ended).
       announcement: activeAnnouncement(),
-      moderationEnabled: !!getSetting('moderation_enabled') && !!getSetting('openrouter_api_key'),
+      moderationEnabled: !!getSetting('moderation_enabled') && anyProviderConfigured(),
+      aiProviders: getSetting('moderation_enabled') ? configuredProviderLabels() : [],
       gifsEnabled: gifsEnabled(),
       pushEnabled: !!vapidConfig('https://localhost'),
     });

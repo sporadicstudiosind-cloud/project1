@@ -27,7 +27,7 @@ const mod = () => import('../moderation.js');
 // Throttle for the view_conversation audit: one entry per admin per conversation per hour.
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map();
-const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'klipy_api_key']);
+const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key']);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // Upper bound on CSV exports (users, audit) so one request cannot read the whole database into memory.
@@ -406,7 +406,7 @@ const settingsSchema = z.strictObject({
   announcement: z.string().trim().max(500).optional(),
   registration_open: z.boolean().optional(),
   registration_mode: z.enum(['open', 'invite', 'closed']).optional(),
-  moderation_provider: z.enum(['openrouter', 'gemini']).optional(),
+  moderation_provider: z.enum(['openrouter', 'gemini', 'groq', 'cerebras', 'mistral']).optional(),
   moderation_fallback: z.boolean().optional(),
   gemini_api_key: z.string().trim().max(200).optional(), // write-only
   klipy_api_key: z.string().trim().max(200).optional(), // write-only
@@ -415,6 +415,15 @@ const settingsSchema = z.strictObject({
   openrouter_daily_limit: z.number().int().min(0).max(1000000).optional(),
   gemini_daily_limit: z.number().int().min(0).max(1000000).optional(),
   openrouter_zero_retention: z.boolean().optional(),
+  groq_api_key: z.string().trim().max(200).optional(), // write-only
+  groq_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  groq_daily_limit: z.number().int().min(0).max(1000000).optional(),
+  cerebras_api_key: z.string().trim().max(200).optional(), // write-only
+  cerebras_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  cerebras_daily_limit: z.number().int().min(0).max(1000000).optional(),
+  mistral_api_key: z.string().trim().max(200).optional(), // write-only
+  mistral_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  mistral_daily_limit: z.number().int().min(0).max(1000000).optional(),
   moderation_batch_size: z.number().int().min(1).max(25).optional(),
   moderation_batch_wait_seconds: z.number().int().min(0).max(300).optional(),
   blocklist: blocklistSchema.optional(),
@@ -1258,7 +1267,7 @@ router.post('/blocklist/test', requirePerm('manage_blocklist'), validate(blockli
 router.post('/settings/test', requirePerm('manage_ai'), async (req, res) => {
   const m = await mod().catch(() => null);
   if (typeof m?.testConnection !== 'function') throw new HttpError(503, 'Moderation is not available');
-  const provider = ['openrouter', 'gemini'].includes(req.body?.provider) ? req.body.provider : undefined;
+  const provider = ['openrouter', 'gemini', 'groq', 'cerebras', 'mistral'].includes(req.body?.provider) ? req.body.provider : undefined;
   res.json(await m.testConnection(provider));
 });
 

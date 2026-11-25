@@ -44,10 +44,17 @@ export interface AdminUserPatch {
  * The read-only `*_key_set` / `*_key_hint` fields are never sent.
  */
 export type AdminSettingsPatch = Partial<
-  Omit<AdminSettings, 'openrouter_key_set' | 'openrouter_key_hint' | 'gemini_key_set' | 'gemini_key_hint'>
+  Omit<
+    AdminSettings,
+    | 'openrouter_key_set' | 'openrouter_key_hint' | 'gemini_key_set' | 'gemini_key_hint'
+    | 'groq_key_set' | 'groq_key_hint' | 'cerebras_key_set' | 'cerebras_key_hint' | 'mistral_key_set' | 'mistral_key_hint'
+  >
 > & {
   openrouter_api_key?: string
   gemini_api_key?: string
+  groq_api_key?: string
+  cerebras_api_key?: string
+  mistral_api_key?: string
 }
 
 // ---- v3:ADMIN-FEAT types ----

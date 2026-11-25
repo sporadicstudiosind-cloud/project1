@@ -27,7 +27,7 @@ export class ModerationError extends Error {
   }
 }
 
-export type Provider = 'workers_ai' | 'openrouter' | 'gemini';
+export type Provider = 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral';
 export type Severity = 'none' | 'low' | 'medium' | 'high';
 export type Verdict = { violation: boolean; categories: string[]; severity: Severity; reason: string };
 export type Item = { id: number; text: string };
@@ -39,7 +39,9 @@ export const CATEGORIES: readonly string[] = [
 export const SEVERITIES: readonly string[] = ['none', 'low', 'medium', 'high'];
 export const MAX_INPUT_CHARS = 2000;
 const REQUEST_TIMEOUT_MS = 30000;
-export const PROVIDER_NAMES: readonly Provider[] = ['workers_ai', 'openrouter', 'gemini'];
+export const PROVIDER_NAMES: readonly Provider[] = ['workers_ai', 'openrouter', 'gemini', 'groq', 'cerebras', 'mistral'];
+/** Fallback order after the admin's primary. OpenRouter is last: it only has ~50 req/day. */
+export const FALLBACK_ORDER: readonly Provider[] = ['workers_ai', 'gemini', 'groq', 'cerebras', 'mistral', 'openrouter'];
 
 export const POLICY = `You are a content safety classifier for a chat application. Classify EACH chat message independently against this policy.
 
@@ -169,28 +171,36 @@ export function parseBatchOutput(raw: unknown, ids: number[]): Map<number, Verdi
 
 export const PROVIDERS: Record<Provider, {
   label: string;
-  keySetting: 'openrouter_api_key' | 'gemini_api_key' | null;   // workers_ai has no key: the binding is the credential
-  modelSetting: 'workers_ai_model' | 'moderation_model' | 'gemini_model';
-  limitSetting: 'workers_ai_daily_limit' | 'openrouter_daily_limit' | 'gemini_daily_limit';
+  keySetting: 'openrouter_api_key' | 'gemini_api_key' | 'groq_api_key' | 'cerebras_api_key' | 'mistral_api_key' | null;   // workers_ai has no key: the binding is the credential
+  modelSetting: 'workers_ai_model' | 'moderation_model' | 'gemini_model' | 'groq_model' | 'cerebras_model' | 'mistral_model';
+  limitSetting: 'workers_ai_daily_limit' | 'openrouter_daily_limit' | 'gemini_daily_limit' | 'groq_daily_limit' | 'cerebras_daily_limit' | 'mistral_daily_limit';
+  baseEnv?: 'GROQ_BASE_URL' | 'CEREBRAS_BASE_URL' | 'MISTRAL_BASE_URL';  // OpenAI-compatible providers: base URL override (tests)
+  baseDefault?: string;
   minIntervalMs: number;
   tz: string;                                                   // the provider's daily quota resets at midnight here
 }> = {
   workers_ai: { label: 'Workers AI', keySetting: null, modelSetting: 'workers_ai_model', limitSetting: 'workers_ai_daily_limit', minIntervalMs: 0, tz: 'UTC' },
   openrouter: { label: 'OpenRouter', keySetting: 'openrouter_api_key', modelSetting: 'moderation_model', limitSetting: 'openrouter_daily_limit', minIntervalMs: 3200, tz: 'UTC' },
   gemini: { label: 'Google AI Studio', keySetting: 'gemini_api_key', modelSetting: 'gemini_model', limitSetting: 'gemini_daily_limit', minIntervalMs: 2100, tz: 'America/Los_Angeles' },
+  groq: { label: 'Groq', keySetting: 'groq_api_key', modelSetting: 'groq_model', limitSetting: 'groq_daily_limit', minIntervalMs: 2100, tz: 'UTC', baseEnv: 'GROQ_BASE_URL', baseDefault: 'https://api.groq.com/openai/v1' },
+  cerebras: { label: 'Cerebras', keySetting: 'cerebras_api_key', modelSetting: 'cerebras_model', limitSetting: 'cerebras_daily_limit', minIntervalMs: 2100, tz: 'UTC', baseEnv: 'CEREBRAS_BASE_URL', baseDefault: 'https://api.cerebras.ai/v1' },
+  mistral: { label: 'Mistral', keySetting: 'mistral_api_key', modelSetting: 'mistral_model', limitSetting: 'mistral_daily_limit', minIntervalMs: 2100, tz: 'UTC', baseEnv: 'MISTRAL_BASE_URL', baseDefault: 'https://api.mistral.ai/v1' },
 };
 
-/** Primary (admin setting) first, then the others in workers_ai -> openrouter -> gemini order when fallback is on. */
+/** Primary (admin setting) first, then the others in FALLBACK_ORDER when fallback is on (keyless ones are skipped later). */
 export function providerOrder(s: Settings): Provider[] {
   const primary: Provider = (PROVIDER_NAMES as readonly string[]).includes(s.moderation_provider) ? s.moderation_provider : 'workers_ai';
   if (s.moderation_fallback === false) return [primary];
-  return [primary, ...PROVIDER_NAMES.filter((p) => p !== primary)];
+  return [primary, ...FALLBACK_ORDER.filter((p) => p !== primary)];
 }
 
 export function configured(env: Env, s: Settings, p: Provider): boolean {
   const cfg = PROVIDERS[p];
   return cfg.keySetting ? !!s[cfg.keySetting] : !!env.AI;
 }
+/** Display names of providers that may receive message text (public, for /api/meta; never keys). */
+export const configuredProviderLabels = (env: Env, s: Settings): string[] =>
+  providerOrder(s).filter((p) => configured(env, s, p)).map((p) => (p === 'workers_ai' ? 'Cloudflare Workers AI' : PROVIDERS[p].label));
 export const anyProviderConfigured = (env: Env, s: Settings) => providerOrder(s).some((p) => configured(env, s, p));
 
 // ---- persisted state (settings table) -----------------------------------------------------------
@@ -480,7 +490,41 @@ const callGemini: Caller = async (env, s, ai, items) => {
   throw new ModerationError('Google AI Studio rejected every request variant', 400);
 };
 
-const CALLERS: Record<Provider, Caller> = { workers_ai: callWorkersAi, openrouter: callOpenRouter, gemini: callGemini };
+/** Groq / Cerebras / Mistral: OpenAI-compatible chat completions with Bearer auth and JSON mode. */
+const callOpenAICompat = (p: 'groq' | 'cerebras' | 'mistral'): Caller => async (env, s, ai, items) => {
+  const cfg = PROVIDERS[p];
+  const key = s[cfg.keySetting as 'groq_api_key'];
+  const model = String(s[cfg.modelSetting]);
+  const c = capsFor(ai.st, p, model);
+  const base = (env[cfg.baseEnv!] || cfg.baseDefault!).replace(/\/+$/, '');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const payload: any = {
+      model, temperature: 0, max_tokens: 150 + 90 * items.length,
+      messages: c.noSystem
+        ? [{ role: 'user', content: `${POLICY}\n\n${buildUserPrompt(items)}` }]
+        : [{ role: 'system', content: POLICY }, { role: 'user', content: buildUserPrompt(items) }],
+    };
+    if (!c.noSchema) payload.response_format = { type: 'json_object' };
+    try {
+      countRequest(ai, p);
+      const data = await post(`${base}/chat/completions`, { Authorization: `Bearer ${key}` }, payload, cfg.label);
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) throw new ModerationError(`${cfg.label} returned no content`);
+      return content;
+    } catch (err: any) {
+      const body = String(err?.body || '').toLowerCase();
+      if (err.status === 400 && !c.noSchema && /response_format|json/.test(body)) { c.noSchema = true; continue; }
+      if (err.status === 400 && !c.noSystem && /system|developer instruction/.test(body)) { c.noSystem = true; continue; }
+      throw err;
+    }
+  }
+  throw new ModerationError(`${cfg.label} rejected every request variant`, 400);
+};
+
+const CALLERS: Record<Provider, Caller> = {
+  workers_ai: callWorkersAi, openrouter: callOpenRouter, gemini: callGemini,
+  groq: callOpenAICompat('groq'), cerebras: callOpenAICompat('cerebras'), mistral: callOpenAICompat('mistral'),
+};
 
 /**
  * Classify a batch of items. Tries providers in order (or only `only`), skipping ones that are unavailable.

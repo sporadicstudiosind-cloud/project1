@@ -7,10 +7,19 @@ export const SETTING_DEFAULTS = {
   openrouter_api_key: process.env.OPENROUTER_API_KEY || '',
   moderation_model: process.env.MODERATION_MODEL || 'google/gemma-4-26b-a4b-it:free', // OpenRouter model
   // Zero-cost providers: OpenRouter free models and/or Google AI Studio (Gemini API free tier). No card needed for either.
-  moderation_provider: process.env.MODERATION_PROVIDER === 'gemini' ? 'gemini' : 'openrouter', // primary
+  moderation_provider: ['gemini', 'groq', 'cerebras', 'mistral'].includes(process.env.MODERATION_PROVIDER) ? process.env.MODERATION_PROVIDER : 'openrouter', // primary
   moderation_fallback: true,         // try the other provider when the primary is rate-limited/out of quota/down
   gemini_api_key: process.env.GEMINI_API_KEY || '',
   gemini_model: process.env.GEMINI_MODEL || 'gemma-4-26b-a4b-it',
+  groq_api_key: process.env.GROQ_API_KEY || '',
+  groq_model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+  groq_daily_limit: 900,             // free tier ~1000 req/day on this model; 0 = rely on 429s
+  cerebras_api_key: process.env.CEREBRAS_API_KEY || '',
+  cerebras_model: process.env.CEREBRAS_MODEL || 'llama3.1-8b',
+  cerebras_daily_limit: 0,           // 0 = rely on Cerebras' 429s
+  mistral_api_key: process.env.MISTRAL_API_KEY || '',
+  mistral_model: process.env.MISTRAL_MODEL || 'mistral-small-latest',
+  mistral_daily_limit: 0,            // 0 = rely on Mistral's 429s
   openrouter_daily_limit: 50,        // free accounts (no credits ever bought): ~50 req/day. 0 = don't count locally
   gemini_daily_limit: 0,             // 0 = rely on Google's 429s (see your limits in AI Studio)
   openrouter_zero_retention: false,  // ZDR routing; most free endpoints don't offer it, so off by default
@@ -99,8 +108,15 @@ export function getPublicSettings() {
   const k = s.openrouter_api_key || '';
   const g = s.gemini_api_key || '';
   const hint = (x) => (x ? `${x.slice(0, 6)}…${x.slice(-4)}` : '');
+  const extra = {};
+  for (const n of ['groq', 'cerebras', 'mistral']) {
+    extra[`${n}_api_key`] = undefined;
+    extra[`${n}_key_set`] = !!s[`${n}_api_key`];
+    extra[`${n}_key_hint`] = hint(s[`${n}_api_key`] || '');
+  }
   return {
     ...s, openrouter_api_key: undefined, gemini_api_key: undefined, klipy_api_key: undefined, ai_usage: undefined,
+    ...extra,
     openrouter_key_set: !!k, openrouter_key_hint: hint(k), gemini_key_set: !!g, gemini_key_hint: hint(g),
     // KLIPY: the hint shows only the last 4 characters (the key may come from the env fallback).
     klipy_key_set: !!(s.klipy_api_key || process.env.KLIPY_API_KEY),

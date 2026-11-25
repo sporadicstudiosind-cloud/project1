@@ -1,3 +1,4 @@
+import { PrivacyLink } from './PrivacyPolicy'
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
@@ -188,7 +189,8 @@ export function AuthPage() {
 
           {isRegister && (
             <p className="muted-text moderation-notice" data-testid="moderation-notice">
-              Messages are scanned by automated AI moderation and may be reviewed by administrators.
+              Messages are scanned by automated AI moderation and may be reviewed by administrators.{' '}
+              <PrivacyLink />
             </p>
           )}
 

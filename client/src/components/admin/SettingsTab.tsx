@@ -25,7 +25,19 @@ const PROVIDER_NAMES: Record<ModerationProvider, string> = {
   workers_ai: 'Cloudflare Workers AI (free daily allocation)',
   openrouter: 'OpenRouter (free models)',
   gemini: 'Google AI Studio (Gemini API free tier)',
+  groq: 'Groq (free tier)',
+  cerebras: 'Cerebras (free tier)',
+  mistral: 'Mistral (free tier)',
 }
+
+/** The three OpenAI-compatible free providers share one card layout. */
+type CompatProvider = 'groq' | 'cerebras' | 'mistral'
+const COMPAT: { id: CompatProvider; title: string; defaultModel: string; placeholder: string; keyUrl: string; keyHost: string; hint: string }[] = [
+  { id: 'groq', title: 'Groq', defaultModel: 'llama-3.3-70b-versatile', placeholder: 'gsk_...', keyUrl: 'https://console.groq.com/keys', keyHost: 'console.groq.com', hint: 'Free tier allows roughly 1,000 requests/day on this model; the default budget of 900 stays under it.' },
+  { id: 'cerebras', title: 'Cerebras', defaultModel: 'llama3.1-8b', placeholder: 'csk-...', keyUrl: 'https://cloud.cerebras.ai', keyHost: 'cloud.cerebras.ai', hint: '0 = rely on Cerebras\' rate limits (429 responses pause the provider).' },
+  { id: 'mistral', title: 'Mistral', defaultModel: 'mistral-small-latest', placeholder: 'Mistral API key', keyUrl: 'https://console.mistral.ai/api-keys', keyHost: 'console.mistral.ai', hint: '0 = rely on Mistral\'s rate limits (429 responses pause the provider).' },
+]
+const COMPAT_IDS: CompatProvider[] = ['groq', 'cerebras', 'mistral']
 
 type RegistrationMode = 'open' | 'invite' | 'closed'
 
@@ -66,6 +78,12 @@ interface Draft {
   openrouter_zero_retention: boolean
   gemini_model: string
   gemini_daily_limit: string
+  groq_model: string
+  groq_daily_limit: string
+  cerebras_model: string
+  cerebras_daily_limit: string
+  mistral_model: string
+  mistral_daily_limit: string
   workers_ai_model: string
   workers_ai_daily_limit: string
   moderation_batch_size: string
@@ -151,6 +169,12 @@ function toDraft(s: ServerSettings): Draft {
     openrouter_zero_retention: s.openrouter_zero_retention,
     gemini_model: s.gemini_model,
     gemini_daily_limit: String(s.gemini_daily_limit),
+    groq_model: s.groq_model ?? 'llama-3.3-70b-versatile',
+    groq_daily_limit: String(s.groq_daily_limit ?? 900),
+    cerebras_model: s.cerebras_model ?? 'llama3.1-8b',
+    cerebras_daily_limit: String(s.cerebras_daily_limit ?? 0),
+    mistral_model: s.mistral_model ?? 'mistral-small-latest',
+    mistral_daily_limit: String(s.mistral_daily_limit ?? 0),
     workers_ai_model: s.workers_ai_model ?? DEFAULT_WORKERS_AI_MODEL,
     workers_ai_daily_limit: String(s.workers_ai_daily_limit ?? 0),
     moderation_batch_size: String(s.moderation_batch_size),
@@ -244,6 +268,10 @@ function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings)
   if (on('openrouter_zero_retention')) p.openrouter_zero_retention = d.openrouter_zero_retention
   if (on('gemini_model')) p.gemini_model = d.gemini_model.trim() || DEFAULT_GEMINI_MODEL
   if (on('gemini_daily_limit')) p.gemini_daily_limit = toInt(d.gemini_daily_limit, 'Google AI Studio daily budget', 0)
+  for (const c of COMPAT) {
+    if (on(`${c.id}_model`)) p[`${c.id}_model`] = d[`${c.id}_model`].trim() || c.defaultModel
+    if (on(`${c.id}_daily_limit`)) p[`${c.id}_daily_limit`] = toInt(d[`${c.id}_daily_limit`], `${c.title} daily budget`, 0)
+  }
   // Only the Cloudflare backend knows these keys (the Node server rejects unknown settings).
   if (server.workers_ai_available) {
     if (on('workers_ai_model')) p.workers_ai_model = d.workers_ai_model.trim() || DEFAULT_WORKERS_AI_MODEL
@@ -321,6 +349,8 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
   const [snap, setSnap] = useState<Snapshot | null>(null)
   const [openrouterKey, setOpenrouterKey] = useState('')
   const [geminiKey, setGeminiKey] = useState('')
+  const [compatKeys, setCompatKeys] = useState<Record<CompatProvider, string>>({ groq: '', cerebras: '', mistral: '' })
+  const compatTyped = COMPAT_IDS.filter((id) => compatKeys[id].trim() !== '')
   const [saving, setSaving] = useState(false)
   const [tests, setTests] = useState<Partial<Record<TestKey, TestResult>>>({})
   const [testing, setTesting] = useState<TestKey | null>(null)
@@ -335,7 +365,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
     setSnap((prev) => (prev ? { server, base: next, draft: rebase(prev.base, next, prev.draft) } : { server, base: next, draft: next }))
   }, [settings.data])
 
-  const dirty = snap !== null && (changedKeys(snap.draft, snap.base).size > 0 || openrouterKey.trim() !== '' || geminiKey.trim() !== '')
+  const dirty = snap !== null && (changedKeys(snap.draft, snap.base).size > 0 || openrouterKey.trim() !== '' || geminiKey.trim() !== '' || compatTyped.length > 0)
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -370,10 +400,17 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
       const gmKey = geminiKey.trim()
       if (orKey) patch.openrouter_api_key = orKey
       if (gmKey) patch.gemini_api_key = gmKey
+      const sentCompat = { ...compatKeys }
+      for (const id of COMPAT_IDS) if (sentCompat[id].trim()) patch[`${id}_api_key`] = sentCompat[id].trim()
       const saved = (await adminApi.saveSettings(patch as AdminSettingsPatch)) as ServerSettings
       // Clear a typed key only if the user has not changed it since it was sent.
       setOpenrouterKey((k) => (k.trim() === orKey ? '' : k))
       setGeminiKey((k) => (k.trim() === gmKey ? '' : k))
+      setCompatKeys((cur) => {
+        const next = { ...cur }
+        for (const id of COMPAT_IDS) if (cur[id].trim() === sentCompat[id].trim()) next[id] = ''
+        return next
+      })
       applyServer(saved, draft)
       setTests({})
       ok('Settings saved')
@@ -388,12 +425,13 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
     setSnap((s) => (s ? { ...s, draft: s.base } : s))
     setOpenrouterKey('')
     setGeminiKey('')
+    setCompatKeys({ groq: '', cerebras: '', mistral: '' })
     setNotice(null)
   }
 
   const clearKey = async (provider: ModerationProvider) => {
     const name = providerLabel(provider)
-    const typed = provider === 'openrouter' ? openrouterKey : geminiKey
+    const typed = provider === 'openrouter' ? openrouterKey : provider === 'gemini' ? geminiKey : provider === 'workers_ai' ? '' : compatKeys[provider]
     const confirmed = await confirmDialog({
       title: `Clear the ${name} API key?`,
       body: `Moderation through ${name} stops until a new key is saved.${typed.trim() ? ' The new key you typed will be discarded too.' : ''}`,
@@ -405,10 +443,11 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
     try {
       // Clears only the stored key. Other unsaved edits stay in the draft.
       const saved = (await adminApi.saveSettings(
-        provider === 'openrouter' ? { openrouter_api_key: '' } : { gemini_api_key: '' },
+        { [`${provider}_api_key`]: '' } as AdminSettingsPatch,
       )) as ServerSettings
       if (provider === 'openrouter') setOpenrouterKey('')
-      else setGeminiKey('')
+      else if (provider === 'gemini') setGeminiKey('')
+      else if (provider !== 'workers_ai') setCompatKeys((cur) => ({ ...cur, [provider]: '' }))
       applyServer(saved)
       setTests({})
       ok(`${name} API key cleared`)
@@ -477,12 +516,12 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
 
   const hasWorkersAi = !!current.workers_ai_available || draft.moderation_provider === 'workers_ai'
   const primaryName = providerLabel(draft.moderation_provider)
-  const fallbackNames = ((hasWorkersAi ? ['workers_ai', 'openrouter', 'gemini'] : ['openrouter', 'gemini']) as ModerationProvider[])
+  const fallbackNames = ((hasWorkersAi ? ['workers_ai', 'gemini', 'groq', 'cerebras', 'mistral', 'openrouter'] : ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter']) as ModerationProvider[])
     .filter((p) => p !== draft.moderation_provider)
     .map(providerLabel)
     .join(', then ')
 
-  const editCount = changed.size + (openrouterKey.trim() ? 1 : 0) + (geminiKey.trim() ? 1 : 0)
+  const editCount = changed.size + (openrouterKey.trim() ? 1 : 0) + (geminiKey.trim() ? 1 : 0) + compatTyped.length
   const hasRegistrationMode = has('registration_mode')
   const hasBranding = has('app_name') || has('accent_color') || has('welcome_message')
   const accentValid = draft.accent_color === '' || isHex(draft.accent_color)
@@ -549,8 +588,11 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
                   {hasWorkersAi && <option value="workers_ai">Cloudflare Workers AI (built in, no key)</option>}
                   <option value="openrouter">OpenRouter (free models)</option>
                   <option value="gemini">Google AI Studio (Gemini API free tier)</option>
+                  <option value="groq">Groq (free tier)</option>
+                  <option value="cerebras">Cerebras (free tier)</option>
+                  <option value="mistral">Mistral (free tier)</option>
                 </select>
-                <span className="help-text">Used first for every batch. Both providers cost nothing with the free models below.</span>
+                <span className="help-text">Used first for every batch. Every provider here has a free tier; providers without a key are skipped.</span>
               </label>
               <div className="field">
                 <span className="label">Primary connection</span>
@@ -780,6 +822,84 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
                   <span className="help-text">0 = rely on Google's limits (see your limits in AI Studio). Set a number to cap requests locally.</span>
                 </label>
               </ProviderCard>
+
+              {COMPAT.map((c) => {
+                const keySet = current[`${c.id}_key_set`] === true
+                return (
+                  <ProviderCard
+                    key={c.id}
+                    title={c.title}
+                    badge={draft.moderation_provider === c.id ? 'Primary' : undefined}
+                    footer={
+                      <TestRow
+                        testid={`admin-test-${c.id}`}
+                        label={`Test ${c.title}`}
+                        busy={testing === c.id}
+                        onTest={() => void runTest(c.id)}
+                        result={tests[c.id]}
+                        resultTestid={`admin-test-result-${c.id}`}
+                      />
+                    }
+                  >
+                    <label className="field">
+                      <span className="label">API key</span>
+                      <div className="key-row">
+                        <input
+                          className="input"
+                          type="password"
+                          data-testid={`admin-${c.id}-key-input`}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={keySet ? 'Enter a new key to replace it' : c.placeholder}
+                          value={compatKeys[c.id]}
+                          onChange={(e) => setCompatKeys((cur) => ({ ...cur, [c.id]: e.target.value }))}
+                        />
+                        {keySet && (
+                          <button type="button" className="btn small danger" data-testid={`admin-${c.id}-key-clear`} onClick={() => void clearKey(c.id)}>
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <span className="help-text">
+                        {keySet ? (
+                          <>
+                            Key set: <code>{current[`${c.id}_key_hint`]}</code>.{' '}
+                          </>
+                        ) : (
+                          'No key set. '
+                        )}
+                        <a href={c.keyUrl} target="_blank" rel="noopener noreferrer">
+                          Get a free key at {c.keyHost}
+                        </a>
+                      </span>
+                    </label>
+                    <label className="field">
+                      <span className="label">Model</span>
+                      <input
+                        className="input"
+                        data-testid={`admin-${c.id}-model-input`}
+                        value={draft[`${c.id}_model`]}
+                        onChange={(e) => set(`${c.id}_model`, e.target.value)}
+                      />
+                      <span className="help-text">
+                        Default: <code>{c.defaultModel}</code>.
+                      </span>
+                    </label>
+                    <label className="field">
+                      <span className="label">Daily request budget</span>
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        data-testid={`admin-${c.id}-budget`}
+                        value={draft[`${c.id}_daily_limit`]}
+                        onChange={(e) => set(`${c.id}_daily_limit`, e.target.value)}
+                      />
+                      <span className="help-text">{c.hint}</span>
+                    </label>
+                  </ProviderCard>
+                )
+              })}
             </div>
 
             <div className="subsection">

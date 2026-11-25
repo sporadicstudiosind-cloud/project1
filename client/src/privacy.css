@@ -1,0 +1,15 @@
+.pp-backdrop { position: fixed; inset: 0; z-index: var(--z-toast, 70); background: var(--scrim); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.pp-sheet { width: min(680px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--surface); color: var(--text-1); border: 1px solid var(--border); border-radius: 24px; padding: 24px 28px 28px; box-shadow: var(--shadow-3); }
+.pp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pp-head h1 { font-family: var(--font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.03em; margin: 0; }
+.pp-sheet h2 { font-family: var(--font-display); font-size: 17px; font-weight: 750; margin: 22px 0 6px; }
+.pp-sheet p, .pp-sheet li { font-size: 15px; line-height: 1.55; color: var(--text-2); max-width: 70ch; }
+.pp-sheet strong { color: var(--text-1); }
+.pp-sheet ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.pp-lede { font-size: 16px !important; color: var(--text-1) !important; margin-top: 10px; }
+.pp-foot { margin-top: 22px; font-size: 13px !important; color: var(--text-3) !important; }
+.privacy-link { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 600px) { .pp-sheet { padding: 18px 18px 22px; border-radius: 18px; } .pp-head h1 { font-size: 23px; } }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .pp-sheet { animation: rd-modal 300ms var(--spring, ease-out) both; }
+}

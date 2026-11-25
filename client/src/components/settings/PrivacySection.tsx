@@ -1,12 +1,17 @@
+import { PrivacyLink } from '../PrivacyPolicy'
 import type { Me } from '../../types'
+import { useServerMeta } from '../shell/meta'
 import { BlockedUsers } from '../BlockedUsers'
 import { ReadReceiptsSetting } from '../ReadReceiptsSetting'
 import { DiscoverableSetting } from '../DiscoverableSetting'
 
 export function PrivacySection({ me }: { me: Me }) {
+  const { aiProviders } = useServerMeta()
+  const providerText = aiProviders.length ? aiProviders.join(', ') : null
   return (
     <div className="settings-section-body">
       <h3 className="settings-h">Privacy</h3>
+      <p className="field-hint">What we keep and who can see it: <PrivacyLink>Read the privacy policy</PrivacyLink></p>
 
       <div className="settings-block">
         <DiscoverableSetting me={me} />
@@ -32,9 +37,14 @@ export function PrivacySection({ me }: { me: Me }) {
         </p>
         <ul className="settings-list">
           <li>
-            <strong>Your message text is sent to an AI provider.</strong> The text of each message is sent to the
-            AI model provider the site operator has configured, so it can be classified. Only the text is sent,
-            not attachments or profile details.
+            <strong>Your message text may be sent to an AI provider.</strong> The text of each message may be sent
+            to any of the AI providers the site operator has enabled, so it can be classified. Only the text is
+            sent, not attachments or profile details.{' '}
+            {providerText ? (
+              <span data-testid="settings-ai-providers">Currently enabled: {providerText}.</span>
+            ) : (
+              <span data-testid="settings-ai-providers">No AI provider is enabled right now, so no message text is sent.</span>
+            )}
           </li>
           <li>
             <strong>Checks run after you send.</strong> Your message appears straight away. A check that is still
