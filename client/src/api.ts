@@ -109,6 +109,7 @@ export const api = {
   listConversations: () => req<{ conversations: Conversation[] }>('GET', '/conversations'),
   getConversation: (id: number) =>
     req<{ conversation: Conversation }>('GET', `/conversations/${id}`),
+  suggestedUsers: () => req<{ users: PublicUser[] }>('GET', '/users/suggested'),
   discoverUsers: (q: string, offset = 0) =>
     req<{ users: (PublicUser & { createdAt?: number })[]; hasMore: boolean }>(
       'GET', `/users/discover?q=${encodeURIComponent(q)}&offset=${offset}`),

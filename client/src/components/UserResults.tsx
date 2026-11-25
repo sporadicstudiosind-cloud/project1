@@ -34,7 +34,8 @@ export function UserResults({
   const listId = useId()
   const visible = results.filter((u) => !excludeIds.includes(u.id))
 
-  if (!query.trim()) {
+  const suggesting = !query.trim()
+  if (suggesting && !loading && visible.length === 0) {
     return <EmptyState icon={<Icon name="users" size={22} />} title="Find people" body="Search by display name or username." />
   }
 
@@ -78,10 +79,12 @@ export function UserResults({
   }
 
   return (
+    <>
+    {suggesting && <div className="field-hint result-suggest-h" data-testid="suggested-heading">Suggested</div>}
     <div
       id={listId}
       role="listbox"
-      aria-label="People"
+      aria-label={suggesting ? 'Suggested people' : 'People'}
       aria-multiselectable={multiple || undefined}
       className="result-list"
       onKeyDown={move}
@@ -119,5 +122,6 @@ export function UserResults({
         )
       })}
     </div>
+    </>
   )
 }

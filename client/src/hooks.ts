@@ -16,9 +16,17 @@ export function useUserSearch() {
   useEffect(() => {
     const q = query.trim()
     if (!q) {
-      setResults([])
-      setLoading(false)
-      return
+      // Empty box: suggested people (most messaged, then most connected, then everyone else).
+      let cancelled = false
+      setLoading(true)
+      api
+        .suggestedUsers()
+        .then((r) => !cancelled && setResults(r.users))
+        .catch(() => !cancelled && setResults([]))
+        .finally(() => !cancelled && setLoading(false))
+      return () => {
+        cancelled = true
+      }
     }
     let cancelled = false
     setLoading(true)

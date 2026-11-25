@@ -66,6 +66,31 @@ r.get('/search', async (c: Ctx) => {
   return c.json({ users: rows.map((u) => toPublicUser(u, on)) });
 });
 
+// GET /api/users/suggested -> people to start a chat with: most messages exchanged with you, then most shared
+// conversations, then everyone else (public profiles, not banned) by recent activity.
+r.get('/suggested', async (c) => {
+  const me = c.get('user').id;
+  const rows = await all<UserRow>(c.env.DB, `SELECT u.* FROM users u
+    LEFT JOIN (
+      SELECT b.user_id AS uid, COUNT(DISTINCT a.conversation_id) AS shared
+      FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id AND b.user_id != a.user_id
+      WHERE a.user_id = ? GROUP BY b.user_id
+    ) s ON s.uid = u.id
+    LEFT JOIN (
+      SELECT CASE WHEN m.user_id = ? THEN b.user_id ELSE m.user_id END AS uid, COUNT(*) AS msgs
+      FROM messages m
+      JOIN conversation_members a ON a.conversation_id = m.conversation_id AND a.user_id = ?
+      JOIN conversation_members b ON b.conversation_id = m.conversation_id AND b.user_id != a.user_id
+      WHERE m.deleted_at IS NULL AND (m.user_id = a.user_id OR m.user_id = b.user_id)
+      GROUP BY uid
+    ) x ON x.uid = u.id
+    WHERE u.id != ? AND u.banned_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
+    ORDER BY COALESCE(x.msgs, 0) DESC, COALESCE(s.shared, 0) DESC, u.last_seen DESC, u.id DESC
+    LIMIT 20`, me, me, me, me);
+  const on = await online(c);
+  return c.json({ users: rows.map((u) => toPublicUser(u, on)!) });
+});
+
 // GET /api/users/discover?q=&offset= -> public (discoverable), non-banned members, online first
 const discoverQuery = z.object({ q: z.string().trim().max(64).default(''), offset: z.coerce.number().int().min(0).max(100000).default(0) });
 r.get('/discover', async (c) => {
