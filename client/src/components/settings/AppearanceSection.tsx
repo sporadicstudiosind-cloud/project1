@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { applyTheme, currentTheme } from '../../theme'
 import { ThemeGallery } from './ThemeGallery'
+import { ChatBackgroundPicker } from './ChatBackgroundPicker'
 import type { Me } from '../../types'
 import {
   effectiveReduceMotion,
@@ -122,6 +123,8 @@ export function AppearanceSection({ me }: { me?: Me }) {
       </fieldset>
 
       {me && <ThemeGallery me={me} />}
+
+      <ChatBackgroundPicker />
 
       <fieldset className="settings-fieldset">
         <legend className="label">Density</legend>

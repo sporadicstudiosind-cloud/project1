@@ -152,7 +152,17 @@ export function setNotifSettings(patch: NotifSettingsPatch): NotifSettings {
     // Quota or blocked storage: the change still applies for this session.
   }
   emit()
+  if (prev.sound !== next.sound) tellServiceWorker(next.sound)
   return next
+}
+
+/** Mirrors the sound switch to the service worker so push notifications follow it too. */
+export function tellServiceWorker(on = snapshot().sound): void {
+  try {
+    navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ type: 'sillychat:sound', on })).catch(() => {})
+  } catch {
+    // No service worker support: nothing to sync.
+  }
 }
 
 export function subscribeNotifSettings(listener: () => void): () => void {

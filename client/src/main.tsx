@@ -11,6 +11,12 @@ import './motion.css'
 import './motion2.css'
 import './redesign.css'
 import './themes.css'
+import './mobilefix.css'
+import './chatbg.css'
+import { initChatBg } from './chatbg'
+initChatBg()
+import { tellServiceWorker } from './notifications/settings'
+tellServiceWorker()
 import { initPalette } from './palette'
 initPalette()
 

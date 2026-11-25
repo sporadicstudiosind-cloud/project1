@@ -59,7 +59,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const db = env.DB;
   const ids = rows.map((m) => m.id);
   const replyIds = [...new Set(rows.map((m) => m.reply_to_id).filter(Boolean))];
-  const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
+  const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
   const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts] = await Promise.all([
     userIds.length ? all<any>(db, `SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
@@ -110,7 +110,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     return {
       id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online),
       body: blank ? '' : m.body,
-      replyTo: r ? { id: r.id, body: r.deleted_at ? '' : r.body, author: { id: ra?.id ?? 0, displayName: ra?.display_name ?? 'Deleted user' } } : null,
+      replyTo: r ? { id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra?.display_name ?? 'Deleted user' } } : null,
       attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
       createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
       reactions: [...rx].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),

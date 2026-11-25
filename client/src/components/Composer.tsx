@@ -1,3 +1,4 @@
+import { nameIn } from '../conv'
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { actions } from '../actions'
@@ -60,6 +61,18 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [gifOpen, setGifOpen] = useState(false)
   const [wheelOpen, setWheelOpen] = useState(false)
+  const [extrasOpen, setExtrasOpen] = useState(false)
+  const extrasRef = useRef<HTMLDivElement>(null)
+  // Close the phone tray on an outside tap.
+  useEffect(() => {
+    if (!extrasOpen) return
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!extrasRef.current?.contains(t) && !(t as HTMLElement).closest?.('.composer-more')) setExtrasOpen(false)
+    }
+    document.addEventListener('pointerdown', down)
+    return () => document.removeEventListener('pointerdown', down)
+  }, [extrasOpen])
   const gifsOn = useGifsEnabled()
   const [dragging, setDragging] = useState(false)
   const [dropHost, setDropHost] = useState<HTMLElement | null>(null)
@@ -68,7 +81,9 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   // The draft that was in the composer before editing started, restored on save or cancel.
   const draftStashRef = useRef('')
   const suspendedUntil = useSuspendedUntil()
-  const conv = useAppState().conversations[conversationId]
+  const appState = useAppState()
+  const conv = appState.conversations[conversationId]
+  const myId = appState.me?.id
   const taRef = useRef<HTMLTextAreaElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -434,7 +449,11 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       {replyTo && !editing && (
         <div className="reply-bar">
           <div className="reply-bar-text">
-            <span className="rq-author">Replying to {replyTo.author.displayName}</span>
+            <span className="rq-author">
+              {replyTo.userId === myId
+                ? 'Replying to yourself'
+                : `Replying to ${conv ? nameIn(conv, replyTo.userId, replyTo.author.displayName) : replyTo.author.displayName}`}
+            </span>
             <span className="reply-bar-body">{replyTo.deleted ? 'Message deleted' : replyTo.body || 'Attachment'}</span>
           </div>
           <IconButton label="Cancel reply" onClick={onCancelReply}>
@@ -497,9 +516,28 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
             e.target.value = ''
           }}
         />
+        {/* Phones: attach, poll and voice fold behind "+" so the text box gets the width. Desktop: always inline. */}
+        <button
+          type="button"
+          className={`icon-btn composer-more${extrasOpen ? ' is-open' : ''}`}
+          data-testid="composer-more"
+          aria-label={extrasOpen ? 'Hide more options' : 'More options'}
+          aria-expanded={extrasOpen}
+          onClick={() => setExtrasOpen((o) => !o)}
+        >
+          <Icon name="plus" />
+        </button>
+        <div className={`composer-extras${extrasOpen ? ' open' : ''}`} ref={extrasRef}>
+        <span className="composer-extra" onClickCapture={() => setExtrasOpen(false)}>
         <IconButton label="Attach file" onClick={() => fileRef.current?.click()} disabled={suspendedUntil !== null}>
           <Icon name="paperclip" />
         </IconButton>
+        </span>
+        <span className="composer-extra" onClickCapture={() => setExtrasOpen(false)}>
+          <PollButton conversationId={conversationId} />
+        </span>
+        <VoiceRecorder conversationId={conversationId} disabled={suspendedUntil !== null} />
+        </div>
         <IconButton
           label="Insert emoji"
           testid="emoji-button"
@@ -520,8 +558,6 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
             <span className="gif-button-label" aria-hidden="true">GIF</span>
           </IconButton>
         )}
-        <PollButton conversationId={conversationId} />
-        <VoiceRecorder conversationId={conversationId} disabled={suspendedUntil !== null} />
         <textarea
           ref={taRef}
           data-testid="message-input"

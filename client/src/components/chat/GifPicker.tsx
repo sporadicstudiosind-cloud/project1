@@ -69,7 +69,31 @@ export function GifPicker({ onPick, onClose }: Props) {
 
   // Trending on open, then debounced search as the user types.
   useEffect(() => {
-    inputRef.current?.focus()
+    // On touch screens the keyboard would cover the GIFs, so only focus the search box where there is a hardware keyboard.
+    if (!window.matchMedia('(pointer: coarse)').matches) inputRef.current?.focus()
+  }, [])
+
+  // Tap outside closes the picker (the composer's GIF button toggles it itself).
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null
+      if (!t || t.closest('.gif-picker, [data-testid="gif-button"], .modal-backdrop, [role="menu"]')) return
+      onClose()
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Keep the panel inside the visible area when an on-screen keyboard shrinks the visual viewport.
+  useEffect(() => {
+    const vv = window.visualViewport
+    const root = scroller.current?.closest<HTMLElement>('.gif-picker')
+    if (!vv || !root) return
+    const fit = () => root.style.setProperty('--gif-vh', `${Math.round(vv.height)}px`)
+    fit()
+    vv.addEventListener('resize', fit)
+    return () => vv.removeEventListener('resize', fit)
   }, [])
 
   useEffect(() => {

@@ -54,6 +54,8 @@ export interface Reaction {
 export interface ReplyRef {
   id: number
   body: string
+  deleted?: boolean
+  hasAttachment?: boolean
   author: { id: number; displayName: string }
 }
 

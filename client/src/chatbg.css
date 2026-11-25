@@ -1,0 +1,42 @@
+/* Chat backgrounds: drawn from theme tokens, so every theme and dark mode get matching versions. */
+:root { --pat: color-mix(in srgb, var(--accent-solid) 9%, transparent); --pat2: color-mix(in srgb, var(--lemon) 22%, transparent); }
+:root:where([data-chat-bg]) .messages-stage,
+.chatbg-swatch { background-color: light-dark(#fcfaff, #1a1426); }
+[data-chat-bg='dots'] .messages-stage, .chatbg-swatch[data-bg='dots'] {
+  background-image: radial-gradient(var(--pat) 1.6px, transparent 1.8px); background-size: 18px 18px;
+}
+[data-chat-bg='grid'] .messages-stage, .chatbg-swatch[data-bg='grid'] {
+  background-image: linear-gradient(var(--pat) 1px, transparent 1px), linear-gradient(90deg, var(--pat) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+[data-chat-bg='waves'] .messages-stage, .chatbg-swatch[data-bg='waves'] {
+  background-image: radial-gradient(circle at 50% 120%, transparent 14px, var(--pat) 15px, var(--pat) 16px, transparent 17px);
+  background-size: 34px 22px;
+}
+[data-chat-bg='confetti'] .messages-stage, .chatbg-swatch[data-bg='confetti'] {
+  background-image:
+    radial-gradient(var(--pat) 2px, transparent 2.5px),
+    radial-gradient(var(--pat2) 2.5px, transparent 3px),
+    linear-gradient(45deg, transparent 47%, var(--pat) 47%, var(--pat) 53%, transparent 53%);
+  background-size: 46px 46px, 62px 62px, 38px 38px;
+  background-position: 0 0, 21px 31px, 9px 14px;
+}
+[data-chat-bg='glow'] .messages-stage, .chatbg-swatch[data-bg='glow'] {
+  background-image:
+    radial-gradient(60% 50% at 0% 0%, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent),
+    radial-gradient(50% 40% at 100% 100%, color-mix(in srgb, var(--lemon) 16%, transparent), transparent);
+  background-attachment: local;
+}
+[data-chat-bg='stripes'] .messages-stage, .chatbg-swatch[data-bg='stripes'] {
+  background-image: repeating-linear-gradient(-45deg, var(--pat) 0 6px, transparent 6px 22px);
+}
+
+/* Picker in Settings → Appearance */
+.chatbg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; list-style: none; padding: 0; margin: 6px 0 0; }
+.chatbg-opt { width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 14px; border: 2px solid var(--border); background: var(--surface); color: var(--text-1); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.chatbg-opt.is-on { border-color: var(--accent-solid); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-solid) 15%, transparent); }
+.chatbg-swatch { height: 54px; border-radius: 9px; border: 1px solid var(--border); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .chatbg-opt { transition: transform 220ms var(--spring, ease-out), border-color 160ms; }
+  html:not([data-reduce-motion='true']) .chatbg-opt:active { transform: scale(.95); }
+}

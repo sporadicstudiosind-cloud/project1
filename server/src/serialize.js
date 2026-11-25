@@ -89,8 +89,8 @@ export function serializeMessageRow(m, viewer = null) {
   const deleted = m.deleted_at != null;
   let replyTo = null;
   if (m.reply_to_id) {
-    const r = db.prepare('SELECT id, body, user_id, deleted_at FROM messages WHERE id = ?').get(m.reply_to_id);
-    if (r) { const a = userById.get(r.user_id); replyTo = { id: r.id, body: r.deleted_at ? '' : r.body, author: { id: a?.id ?? 0, displayName: a?.display_name ?? 'Deleted user' } }; }
+    const r = db.prepare('SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id = ?').get(m.reply_to_id);
+    if (r) { const a = userById.get(r.user_id); replyTo = { id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: a?.id ?? 0, displayName: a?.display_name ?? 'Deleted user' } }; }
   }
   const rx = db.prepare('SELECT emoji, user_id FROM reactions WHERE message_id = ? ORDER BY created_at').all(m.id);
   const map = new Map();

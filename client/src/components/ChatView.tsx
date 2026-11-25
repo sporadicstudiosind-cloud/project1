@@ -100,6 +100,8 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   const rows = useMemo(() => buildRows(items, unreadId, readAnchor?.count ?? 0), [items, unreadId, readAnchor])
   const typingNames = Object.entries(state.typing[conv.id] ?? {}).map(([uid, t]) => nameIn(conv, Number(uid), t.displayName))
 
+  // Loaded messages by id, so a reply's quote follows edits and deletions of the original while both are on screen.
+  const byId = useMemo(() => new Map(items.map((m) => [m.id, m])), [items])
   const lastOwnId = items.findLast((m) => m.userId === me.id)?.id
   const seenBy =
     lastOwnId === undefined
@@ -337,7 +339,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
             }
             return (
               <Fragment key={row.key}>
-                <MessageItem msg={row.msg} first={row.first} me={me} conv={conv} onReply={setReplyTo} live={isLive(row.msg)} />
+                <MessageItem msg={row.msg} quoted={row.msg.replyTo ? byId.get(row.msg.replyTo.id) : undefined} first={row.first} me={me} conv={conv} onReply={setReplyTo} live={isLive(row.msg)} />
                 {row.msg.id === lastOwnId && seenBy.length > 0 && <SeenByStack members={seenBy} />}
               </Fragment>
             )
@@ -362,7 +364,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
       {blockedOther && <BlockedNotice userId={blockedOther.id} name={blockedOther.displayName} />}
       <Composer
         conversationId={conv.id}
-        replyTo={replyTo}
+        replyTo={replyTo ? (items.find((m) => m.id === replyTo.id) ?? replyTo) : null}
         onCancelReply={() => setReplyTo(null)}
         onSent={() => {
           setReplyTo(null)

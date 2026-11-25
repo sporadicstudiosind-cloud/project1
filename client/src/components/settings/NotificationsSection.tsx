@@ -163,7 +163,7 @@ export function NotificationsSection() {
             checked={s.sound}
             onChange={(e) => setNotifSettings({ sound: e.target.checked })}
           />
-          <span>Play a sound for new messages</span>
+          <span>Play a sound for new messages (also applies to push notifications)</span>
         </label>
         <div className="settings-row">
           <label className="field grow">

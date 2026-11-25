@@ -144,7 +144,7 @@ const MOVE_TOLERANCE_PX = 10
  * Long-press (450 ms) for touch: opens the message menu at the touch point. Moving more than a few
  * pixels (scrolling) cancels it; a press that fired swallows the follow-up click.
  */
-export function useLongPress(onLongPress: (x: number, y: number) => void, delayMs = 450) {
+export function useLongPress(onLongPress: (x: number, y: number) => void, delayMs = 500) {
   const timer = useRef<number | undefined>(undefined)
   const origin = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
@@ -161,7 +161,9 @@ export function useLongPress(onLongPress: (x: number, y: number) => void, delayM
   return {
     onTouchStart(e: TouchEvent<HTMLElement>) {
       const target = e.target as Element
-      if (e.touches.length !== 1 || target.closest?.(INTERACTIVE)) return
+      // The image/GIF thumbnail is a button (it opens the lightbox on tap) but should still long-press into the menu.
+      const hit = target.closest?.(INTERACTIVE)
+      if (e.touches.length !== 1 || (hit && !hit.classList.contains('attach-image'))) return
       const touch = e.touches[0]
       fired.current = false
       origin.current = { x: touch.clientX, y: touch.clientY }

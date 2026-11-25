@@ -92,14 +92,30 @@ async function cacheFirst(req) {
 // ---- Web Push ----
 // Payload (JSON): {title, body, conversationId, messageId, tag}. Browsers require every push to show a notification,
 // except that it may be skipped when a visible, focused window already shows the app (that user sees the message live).
+const PREFS_CACHE = 'sillychat-prefs';
+async function soundOn() {
+  try {
+    const r = await (await caches.open(PREFS_CACHE)).match('/__prefs/sound');
+    return r ? (await r.text()) !== '0' : true;
+  } catch { return true; }
+}
+self.addEventListener('message', (event) => {
+  const d = event.data || {};
+  if (d.type === 'sillychat:sound') {
+    event.waitUntil(caches.open(PREFS_CACHE).then((c) => c.put('/__prefs/sound', new Response(d.on ? '1' : '0'))));
+  }
+});
+
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (wins.some((w) => w.focused && w.visibilityState === 'visible')) return;
+    const quiet = !(await soundOn());
     await self.registration.showNotification(String(data.title || 'SillyChat'), {
       body: String(data.body || 'New message'),
+      silent: quiet, // Settings → Notifications → sound off also silences push notifications
       tag: data.tag || 'sillychat',
       renotify: true,
       icon: '/pwa-icons/icon-192.png',

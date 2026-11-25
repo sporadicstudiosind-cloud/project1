@@ -54,13 +54,15 @@ interface MessageItemProps {
   me: Me
   conv: Conversation
   onReply: (msg: Message) => void
+  /** The quoted message when it is loaded (live body / deleted state); otherwise the snapshot in msg.replyTo is used. */
+  quoted?: Message
   /** Set by ChatView for messages that arrived after the list settled. Read once, at mount (data-new). */
   live?: boolean
 }
 
 type ReactMode = 'quick' | 'full' | null
 
-export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItemProps) {
+export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: MessageItemProps) {
   const mine = msg.userId === me.id
   const pending = !!msg.pending
   const failed = !!msg.failed
@@ -228,6 +230,95 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
     setMenu({ x: e.clientX, y: e.clientY })
   }
 
+  // Swipe to reply (touch): a clearly horizontal drag follows the finger, past the threshold it starts a reply.
+  const swipeReplyRef = useRef(() => {})
+  swipeReplyRef.current = () => {
+    if (hasActions) {
+      setReactMode(null)
+      onReply(msg)
+    }
+  }
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el || !hasActions) return
+    const content = el.querySelector<HTMLElement>('.msg-content')
+    if (!content) return
+    const dir = mine ? -1 : 1
+    const THRESHOLD = 60
+    let sx = 0
+    let sy = 0
+    let mode: 'idle' | 'pending' | 'swipe' | 'scroll' = 'idle'
+    let armed = false
+    const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reset = (animate: boolean) => {
+      el.removeAttribute('data-swiping')
+      el.style.removeProperty('--swipe-x')
+      el.style.removeProperty('--swipe-p')
+      content.style.transition = animate && !reduce() ? 'transform .2s ease-out' : ''
+      content.style.transform = ''
+      mode = 'idle'
+      armed = false
+    }
+    const onStart = (e: globalThis.TouchEvent) => {
+      if (e.touches.length !== 1 || (e.target as Element).closest?.('input,textarea,audio,video,[contenteditable="true"],.reaction-popover,.edit-box,.md-code,.poll-card')) {
+        mode = 'scroll'
+        return
+      }
+      sx = e.touches[0].clientX
+      sy = e.touches[0].clientY
+      mode = 'pending'
+      armed = false
+      content.style.transition = ''
+    }
+    const onMove = (e: globalThis.TouchEvent) => {
+      if (mode === 'idle' || mode === 'scroll') return
+      const dx = (e.touches[0].clientX - sx) * dir
+      const rawDx = e.touches[0].clientX - sx
+      const dy = e.touches[0].clientY - sy
+      if (mode === 'pending') {
+        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(rawDx)) {
+          mode = 'scroll'
+          return
+        }
+        if (Math.abs(rawDx) < 14 || Math.abs(rawDx) < Math.abs(dy) * 2) return
+        if (dx <= 0) {
+          mode = 'scroll'
+          return
+        }
+        mode = 'swipe'
+        el.setAttribute('data-swiping', '')
+      }
+      if (e.cancelable) e.preventDefault()
+      const pull = Math.min(dx, THRESHOLD * 1.6)
+      // Rubber band past the threshold.
+      const shown = pull <= THRESHOLD ? pull : THRESHOLD + (pull - THRESHOLD) * 0.35
+      content.style.transform = `translateX(${dir * shown}px)`
+      el.style.setProperty('--swipe-p', String(Math.min(1, dx / THRESHOLD)))
+      const nowArmed = dx >= THRESHOLD
+      if (nowArmed !== armed) {
+        armed = nowArmed
+        el.toggleAttribute('data-armed', armed)
+        if (armed) navigator.vibrate?.(8)
+      }
+    }
+    const onEnd = () => {
+      if (mode === 'swipe' && armed) swipeReplyRef.current()
+      el.removeAttribute('data-armed')
+      reset(true)
+    }
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd)
+    el.addEventListener('touchcancel', onEnd)
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onEnd)
+      reset(false)
+    }
+  }, [hasActions, mine, msg.id])
+
   const nameOf = (id: number) => (id === me.id ? 'You' : nameIn(conv, id, 'Someone'))
 
   const classes = [
@@ -254,6 +345,11 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
       onContextMenu={onContextMenu}
       {...longPress}
     >
+      {hasActions && (
+        <span className="swipe-hint" aria-hidden="true">
+          <Icon name="reply" size={18} />
+        </span>
+      )}
       <div className="msg-avatar">
         {first && !mine && (
           <Avatar name={msg.author.displayName} color={msg.author.avatarColor} url={msg.author.avatarUrl} size={32} />
@@ -276,13 +372,6 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
         {!first && mine && <MessageTimeGutter ts={msg.createdAt} mine />}
 
         <MessageTags msg={msg} />
-
-        {msg.replyTo && (
-          <div className="reply-quote">
-            <span className="rq-author">{nameIn(conv, msg.replyTo.author.id, msg.replyTo.author.displayName)}</span>
-            <span className="rq-text">{msg.replyTo.body || 'Message deleted'}</span>
-          </div>
-        )}
 
         {editing ? (
           <div className="edit-box">
@@ -313,7 +402,24 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
             <div className="edit-hint">Enter to save · Shift+Enter for a new line · Esc to cancel</div>
           </div>
         ) : (
-          <div className="bubble">
+          <div
+            className={`bubble${msg.attachment?.type.startsWith('image/') && !msg.body && !msg.replyTo && !msg.poll && !msg.deleted && !hiddenForMe ? ' bubble-media' : ''}${msg.replyTo ? ' has-quote' : ''}`}
+          >
+            {msg.replyTo && (
+              <button
+                type="button"
+                className="reply-quote"
+                data-testid="reply-quote"
+                aria-label={`Jump to the message from ${nameIn(conv, msg.replyTo.author.id, msg.replyTo.author.displayName)}`}
+                onClick={() => {
+                  const id = msg.replyTo!.id
+                  actions.jumpTo(conv.id, id).catch(() => toast.error('That message is no longer available'))
+                }}
+              >
+                <span className="rq-author">{nameIn(conv, msg.replyTo.author.id, msg.replyTo.author.displayName)}</span>
+                <span className="rq-text">{quoteText(quoted ? { ...msg.replyTo, body: quoted.body, deleted: quoted.deleted, hasAttachment: !!quoted.attachment } : msg.replyTo)}</span>
+              </button>
+            )}
             {msg.deleted ? (
               <div className="msg-body" data-testid="message-body">
                 <em>Message deleted</em>
@@ -379,7 +485,17 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
           </div>
         )}
 
-        {!msg.deleted && !pending && !failed && <RepliesLink conversationId={conv.id} msg={msg} />}
+        {(() => {
+          const showReplies = !msg.deleted && !pending && !failed && (msg.replyCount ?? 0) > 0
+          const showTick = mine && !first && !pending
+          if (!showReplies && !showTick) return null
+          return (
+            <div className="msg-foot">
+              {showReplies && <RepliesLink conversationId={conv.id} msg={msg} />}
+              {showTick && <ReceiptTicks msg={msg} conv={conv} me={me} />}
+            </div>
+          )
+        })()}
 
         {failed && (
           <div className="msg-failed" role="alert" data-testid="message-failed">
@@ -404,11 +520,6 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
         )}
 
         {error && <div className="msg-error">{error}</div>}
-        {mine && !first && !pending && (
-          <div className="receipt-cont">
-            <ReceiptTicks msg={msg} conv={conv} me={me} />
-          </div>
-        )}
       </div>
 
       {hasActions && (
@@ -521,6 +632,14 @@ export function MessageItem({ msg, first, me, conv, onReply, live }: MessageItem
       )}
     </div>
   )
+}
+
+/** One-line preview of a quoted message: text, else what kind of attachment, else that it is gone. */
+function quoteText(r: NonNullable<Message['replyTo']>): string {
+  if (r.deleted) return 'Message deleted'
+  if (r.body) return r.body
+  if (r.hasAttachment) return 'Attachment'
+  return 'Message unavailable'
 }
 
 /** Full date and time for tooltips, e.g. "Tue, Nov 24, 2026, 9:41 AM". */
