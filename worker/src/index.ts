@@ -13,7 +13,11 @@ import messageRoutes from './routes/messages';
 import uploadRoutes, { serveUpload } from './routes/uploads';
 import featureRoutes from './routes/features';
 import gifRoutes from './routes/gifs';
+import pushRoutes from './routes/push';
+import { vapidConfig } from './push';
 import adminRoutes from './routes/admin';
+import scheduleRoutes from './schedule'; // ---- schedule ----
+import emojiRoutes from './routes/emoji'; // ---- emoji ----
 import { EMBEDDED } from './embedded-assets';
 
 export { ChatHub } from './hub';
@@ -83,6 +87,7 @@ app.get('/api/meta', async (c) => {
     welcomeMessage: s.welcome_message ?? '',
     maintenance: maintenanceOf(s),
     realtime: 'ws',
+    pushEnabled: !!vapidConfig(c.env, new URL(c.req.url).origin),
   });
 });
 
@@ -90,8 +95,11 @@ app.route('/api/auth', authRoutes);
 app.route('/api/users', userRoutes);
 app.route('/api/conversations/:id/messages', messageRoutes);
 app.route('/api/conversations', conversationRoutes);
+app.route('/api/push', pushRoutes);
 app.route('/api/uploads', uploadRoutes);
+app.route('/', emojiRoutes); // ---- emoji ---- GET /api/emoji, POST/DELETE /api/admin/emoji (before the admin router)
 app.route('/api/admin', adminRoutes);
+app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)
 app.route('/', gifRoutes); // full /api/gifs/... paths (KLIPY search, trending)
 app.get('/uploads/:key', serveUpload);

@@ -41,3 +41,4 @@ export function parseCookie(header = '') {
   }
   return out;
 }
+

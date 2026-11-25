@@ -20,6 +20,9 @@ export interface Env {
   OPENROUTER_BASE_URL?: string;  // tests / local fake
   GEMINI_BASE_URL?: string;
   DEV_INSECURE_COOKIES?: string; // "1" in local dev (http)
+  VAPID_PUBLIC_KEY?: string;     // Web Push (secrets); push is disabled when either key is missing
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;        // default: the site origin
   KLIPY_API_KEY?: string;        // GIF search key (fallback when the admin has not set one)
   KLIPY_BASE_URL?: string;       // tests / local fake; default https://api.klipy.com
 }

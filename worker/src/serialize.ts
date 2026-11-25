@@ -44,6 +44,16 @@ const group = <T, K>(rows: T[], key: (r: T) => K) => {
 };
 
 /** Serialize message rows for a viewer (null = generic broadcast, treated as non-admin). Order is preserved. */
+// ---- emoji ---- quiz info for one viewer: the answer is only revealed once they have voted.
+function quizFor(p: any, opts: any[], answered: boolean) {
+  if (p.quiz_correct == null) return null;
+  if (!answered) return { answered: false };
+  return {
+    answered: true, correctOptionIndex: p.quiz_correct, correctOptionId: opts[p.quiz_correct]?.id ?? null,
+    ...(p.quiz_explanation ? { explanation: p.quiz_explanation } : {}),
+  };
+}
+
 export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | null, online: Set<number> = new Set()) {
   if (!rows.length) return [];
   const db = env.DB;
@@ -86,7 +96,9 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     let poll: Record<string, unknown> | null = null;
     if (p && !blank) {
       const vs = voteBy.get(m.id) ?? [];
+      const opts = optBy.get(m.id) ?? [];
       poll = {
+        quiz: quizFor(p, opts, vs.some((v) => v.user_id === (viewer?.id ?? 0))), // ---- emoji ----
         question: p.question, multiple: !!p.multiple, anonymous: !!p.anonymous, closed: p.closed_at != null,
         totalVoters: new Set(vs.map((v) => v.user_id)).size,
         options: (optBy.get(m.id) ?? []).map((o) => {
@@ -220,6 +232,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     ? await all<{ option_id: number; user_id: number }>(env.DB,
       'SELECT v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id = ?', row.id)
     : [];
+  const quizRow = full.poll ? await first<any>(env.DB, 'SELECT quiz_correct, quiz_explanation FROM polls WHERE message_id = ?', row.id) : null;
   const starrers = new Set((await all<{ user_id: number }>(env.DB, 'SELECT user_id FROM stars WHERE message_id = ?', row.id)).map((x) => x.user_id));
   const out: Record<number, any> = {};
   for (const v of viewers) {
@@ -234,6 +247,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
       moderation: admin ? full.moderation : modPublic,
       poll: blank || !full.poll ? null : {
         ...(full.poll as any),
+        quiz: quizRow ? quizFor(quizRow, (full.poll as any).options, votes.some((x) => x.user_id === v.id)) : null,
         options: (full.poll as any).options.map((o: any) => ({ ...o, mine: votes.some((x) => x.option_id === o.id && x.user_id === v.id) })),
       },
     };

@@ -34,7 +34,9 @@ export function startRealtime(): () => void {
   let connectedBefore = false
 
   const onConnect = () => {
+    // First connect also refreshes the list: anything created between the initial load and the socket joining is otherwise missed.
     if (connectedBefore) void actions.resync()
+    else void actions.refreshConversations().catch(() => {})
     connectedBefore = true
   }
 

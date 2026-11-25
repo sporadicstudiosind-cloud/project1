@@ -10,6 +10,7 @@ import {
 } from '../serialize';
 import { conversationMemberIds, emitToUsers } from '../hub';
 import { saveMentions, emitMentions } from '../mentions';
+import { notifyNewMessage } from '../push';
 import { queueModeration } from '../moderation';
 import { screenBlocklist, recordBlocklistFlags } from '../blocklist';
 
@@ -117,7 +118,16 @@ const pollSchema = z.object({
   options: z.array(z.string().trim().min(1).max(100)).min(2).max(10),
   multiple: z.boolean().optional().default(false),
   anonymous: z.boolean().optional().default(false),
+  // ---- emoji ---- quiz mode: single choice, one vote, correct answer hidden until the viewer has voted
+  quiz: z.object({
+    correctOptionIndex: z.number().int().min(0),
+    explanation: z.string().trim().max(200).optional(),
+  }).optional(),
 }).superRefine((v, ctx) => {
+  if (v.quiz) {
+    if (v.multiple) ctx.addIssue({ code: 'custom', path: ['multiple'], message: 'quiz polls are single-choice' });
+    if (v.quiz.correctOptionIndex >= v.options.length) ctx.addIssue({ code: 'custom', path: ['quiz', 'correctOptionIndex'], message: 'must be one of the options' });
+  }
   const seen = new Set<string>();
   v.options.forEach((o, idx) => {
     const key = o.toLowerCase();
@@ -135,7 +145,7 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
   const me = user.id;
   const { conv } = await requireMember(c, convId);
   await assertNotBlockedInDm(c, conv, me);
-  const { question, options, multiple, anonymous } = input;
+  const { question, options, multiple, anonymous, quiz } = input;
   const blockHits = await screenBlocklist(env, [question, ...options].join('\n'));
 
   const t = now();
@@ -144,7 +154,7 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
      VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL, 'user') RETURNING id`, convId, me, question, t);
   const mid = Number(inserted!.id);
   await batch(env.DB, [
-    stmt(env.DB, 'INSERT INTO polls (message_id, question, multiple, anonymous) VALUES (?, ?, ?, ?)', mid, question, multiple ? 1 : 0, anonymous ? 1 : 0),
+    stmt(env.DB, 'INSERT INTO polls (message_id, question, multiple, anonymous, quiz_correct, quiz_explanation) VALUES (?, ?, ?, ?, ?, ?)', mid, question, multiple ? 1 : 0, anonymous ? 1 : 0, quiz ? quiz.correctOptionIndex : null, quiz?.explanation || null),
     ...options.map((text, position) => stmt(env.DB, 'INSERT INTO poll_options (message_id, text, position) VALUES (?, ?, ?)', mid, text, position)),
     stmt(env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(env.DB, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
@@ -158,6 +168,10 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
   await emitMentions(env, mid, convId, { id: me, display_name: user.display_name }, mentioned);
   later(c, recordBlocklistFlags(env, blockHits, mid, me, convId, question));
   later(c, queueModeration(env, mid));
+  later(c, notifyNewMessage(env, {
+    id: mid, conversationId: convId, senderId: me, senderName: user.display_name, convType: conv.type, convName: conv.name ?? null,
+    body: question, attachmentUrl: null, moderationStatus: null, hidden: false, mentionedIds: mentioned, onlineIds: await online(c),
+  }, new URL(c.req.url).origin));
   return c.json({ message: msg }, 201);
 });
 
@@ -176,6 +190,10 @@ r.post('/api/polls/:messageId/vote', requireAuth, async (c) => {
   const valid = new Set((await all<{ id: number }>(env.DB, 'SELECT id FROM poll_options WHERE message_id = ?', mid)).map((o) => o.id));
   for (const id of ids) {
     if (!valid.has(id)) throw new HttpError(400, 'optionIds: option does not belong to this poll');
+  }
+  if (poll.quiz_correct != null && await first(env.DB,
+    'SELECT 1 AS hit FROM poll_votes WHERE user_id = ? AND option_id IN (SELECT id FROM poll_options WHERE message_id = ?)', user.id, mid)) {
+    throw new HttpError(409, 'Quiz votes cannot be changed');
   }
   if (!poll.multiple && ids.length !== 1) throw new HttpError(400, 'optionIds: a single-choice poll needs exactly one option');
 
@@ -268,7 +286,7 @@ r.post('/api/messages/:messageId/forward', requireAuth, async (c) => {
   targets.forEach((conv, i) => {
     const nid = newIds[i];
     if (srcPoll) {
-      rest.push(stmt(env.DB, 'INSERT INTO polls (message_id, question, multiple, anonymous) VALUES (?, ?, ?, ?)', nid, srcPoll.question, srcPoll.multiple, srcPoll.anonymous));
+      rest.push(stmt(env.DB, 'INSERT INTO polls (message_id, question, multiple, anonymous, quiz_correct, quiz_explanation) VALUES (?, ?, ?, ?, ?, ?)', nid, srcPoll.question, srcPoll.multiple, srcPoll.anonymous, srcPoll.quiz_correct ?? null, srcPoll.quiz_explanation ?? null));
       for (const [position, o] of srcOptions.entries()) {
         rest.push(stmt(env.DB, 'INSERT INTO poll_options (message_id, text, position) VALUES (?, ?, ?)', nid, o.text, position));
       }

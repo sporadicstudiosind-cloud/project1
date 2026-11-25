@@ -543,6 +543,8 @@ r.patch('/users/:id', async (c) => {
   if (self && b.banned === true) throw new HttpError(400, 'You cannot ban yourself');
   if (self && b.suspendedUntil) throw new HttpError(400, 'You cannot suspend yourself');
   if (self && profileFields.length && actor.role !== 'owner') throw new HttpError(400, 'Change your own name and handle in Settings');
+  // Only the owner may touch their own account here (resetStrikes/unban/etc. on yourself are refused, as in server/).
+  if (self && actor.role !== 'owner' && Object.values(b).some((v) => v !== undefined)) throw new HttpError(403, 'You cannot act on this user');
 
   // Permission per field present in the request.
   if (b.role !== undefined) need(c, 'manage_roles');
@@ -649,6 +651,9 @@ r.post('/users/bulk', async (c) => {
   const J = JSON.stringify(ids);
   const IN = '(SELECT value FROM json_each(?))';
   const targets = await all<UserRow>(db, `SELECT * FROM users WHERE id IN ${IN}`, J);
+  const found = new Set(targets.map((u) => u.id));
+  const missing = ids.filter((id) => !found.has(id));
+  if (missing.length) throw new HttpError(404, `User not found: ${missing.join(', ')}`);
   for (const u of targets) actOnOrThrow(actor, u);
   const destructive = b.action === 'ban' || b.action === 'suspend';
   const reason = b.reason ?? '';
@@ -672,7 +677,7 @@ r.post('/users/bulk', async (c) => {
       auditAction = 'user.unban';
       break;
     case 'suspend': {
-      const until = t + (b.hours ?? 24) * 3600e3;
+      const until = t + (b.hours ?? (Number(s.suspension_hours) || 24)) * 3600e3;
       update = stmt(db, `UPDATE users SET suspended_until = ? WHERE id IN ${IN}`, until, J);
       auditAction = 'user.suspend';
       details = { ...details, until, reason };
@@ -765,7 +770,7 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   return c.body(null, 204);
 });
 
-// POST /users/:id/reset-password (reset_passwords). Own password may be reset here; another account needs rank.
+// POST /users/:id/reset-password (reset_passwords). Your own password is changed in Settings; another account needs rank.
 r.post('/users/:id/reset-password', requirePerm('reset_passwords'), async (c) => {
   const env = c.env;
   const b = await body(c, resetPasswordSchema);
@@ -773,7 +778,8 @@ r.post('/users/:id/reset-password', requirePerm('reset_passwords'), async (c) =>
   const actor = c.get('user');
   const target = await userRow(env.DB, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  if (uid !== actor.id) actOnOrThrow(actor, target);
+  if (uid === actor.id) throw new HttpError(400, 'Use Settings to change your own password');
+  actOnOrThrow(actor, target);
   const hash = await hashPassword(b.newPassword);
   await batch(env.DB, [
     stmt(env.DB, 'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', hash, uid),

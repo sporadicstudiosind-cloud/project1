@@ -9,6 +9,7 @@ import { isModerationActive, classifyText, flagMessage, moderateMessage } from '
 import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
 import { GIF_URL_RE } from '../gifs.js';
+import { notifyNewMessage } from '../push.js';
 
 // Mounted at /api/conversations/:id/messages
 const router = Router({ mergeParams: true });
@@ -89,7 +90,10 @@ const postSchema = z.object({
   clientId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
-const reactionSchema = z.object({ emoji: z.string().trim().min(1).max(16) });
+// ---- emoji ---- a reaction is a short unicode emoji or a custom `:shortcode:`
+const reactionSchema = z.object({
+  emoji: z.string().trim().min(1).max(34).refine((e) => e.length <= 16 || /^:[a-z0-9_]{2,32}:$/.test(e), 'invalid emoji'),
+});
 const reportSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
 const rowsToMessages = (rows, viewer) => rows.map((r) => serializeMessageRow(r, viewer));
@@ -154,14 +158,23 @@ router.get('/:messageId/replies', (req, res) => {
 router.post('/', validate(postSchema), async (req, res) => {
   assertCanPost(req.user);
   const { convId, conv, member } = ctx(req);
-  const me = req.user.id;
-  const { body, replyToId, attachment, clientId } = req.body;
+  const out = await sendMessage({
+    io: req.app.get('io'), user: req.user, convId, conv, member, input: req.body,
+    origin: `${req.protocol}://${req.get('host')}`,
+  });
+  res.status(out.status).json(out.json);
+});
+
+// ---- schedule ---- The send pipeline, shared by POST / and scheduled delivery (schedule.js). Returns {status, json}; throws HttpError.
+export async function sendMessage({ io, user, convId, conv, member, input, origin = '' }) {
+  const me = user.id;
+  const { body, replyToId, attachment, clientId } = input;
   if (!body && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
 
   // Idempotent retry: same sender + conversation + clientId within 10 minutes returns the stored message.
   const dupFrom = now() - CLIENT_ID_WINDOW_MS;
   const existingId = (clientId ? findClientDup.get(me, convId, clientId, dupFrom) : undefined)?.id;
-  if (existingId) return res.status(200).json({ message: serializeMessage(existingId, req.user) });
+  if (existingId) return { status: 200, json: { message: serializeMessage(existingId, user) } };
 
   if (conv.type === 'dm') {
     const other = otherDmMember.get(convId, me);
@@ -173,14 +186,14 @@ router.post('/', validate(postSchema), async (req, res) => {
   }
 
   // Slow mode: group owner/admin and site admins are exempt.
-  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || isSiteAdmin(req.user);
+  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || isSiteAdmin(user);
   const slow = conv.slow_mode_seconds ?? 0;
   if (slow > 0 && !exempt) {
     const last = lastByUser.get(convId, me);
     const waitMs = last ? last.created_at + slow * 1000 - now() : 0;
     if (waitMs > 0) {
       const retryAfter = Math.ceil(waitMs / 1000);
-      return res.status(429).json({ error: `Slow mode is on: wait ${retryAfter}s`, retryAfter });
+      return { status: 429, json: { error: `Slow mode is on: wait ${retryAfter}s`, retryAfter } };
     }
   }
 
@@ -210,7 +223,7 @@ router.post('/', validate(postSchema), async (req, res) => {
     db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?').run(convId, me);
     return { id: mid, duplicate: false };
   });
-  if (result.duplicate) return res.status(200).json({ message: serializeMessage(result.id, req.user) });
+  if (result.duplicate) return { status: 200, json: { message: serializeMessage(result.id, user) } };
   const id = result.id;
 
   const v = screen?.verdict;
@@ -222,16 +235,17 @@ router.post('/', validate(postSchema), async (req, res) => {
   }
   recordBlocklistFlag({ flagHits, messageId: id, userId: me, conversationId: convId, body });
 
-  const io = req.app.get('io');
   const hidden = isHidden(id);
   const ids = saveMentions(id, convId, body);
   emitMessageToMembers(io, convId, 'message:new', id);
   if (replyToId) emitMessageToMembers(io, convId, 'message:updated', replyToId); // parent's replyCount changed
   if (!hidden && ids.length && io) emitMentions(io, id, convId, me, ids);
   if (mode === 'async') void moderateMessage(id);
+  if (!hidden) void notifyNewMessage(id, { origin });
 
-  res.status(201).json({ message: serializeMessage(id, req.user) });
-});
+  return { status: 201, json: { message: serializeMessage(id, user) } };
+}
+// ---- /schedule ----
 
 // --- edit (author only) ---
 router.patch('/:messageId', validate(editSchema), async (req, res) => {

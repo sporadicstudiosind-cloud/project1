@@ -120,7 +120,7 @@ r.get('/:id', async (c) => {
     all<{ id: number; type: string; name: string | null }>(c.env.DB, `SELECT c.id AS id, c.type AS type, c.name AS name FROM conversations c
       JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
       JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
-      ORDER BY c.updated_at DESC, c.id DESC LIMIT 50`, me.id, row.id),
+      ORDER BY c.updated_at DESC, c.id DESC LIMIT 100`, me.id, row.id),
   ]);
   // Hidden profiles are visible only to people who share a conversation with them, to staff and to themselves.
   if (row.discoverable === 0 && row.id !== me.id && !mutual.length && !isStaff(me.role)) throw new HttpError(404, 'User not found');

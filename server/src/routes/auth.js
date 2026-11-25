@@ -158,6 +158,7 @@ router.post('/change-password', requireAuth, sensitiveLimiter, validate(changePa
   res.status(204).end();
 });
 
+
 // DELETE /api/auth/account
 router.delete('/account', requireAuth, sensitiveLimiter, validate(deleteAccountSchema), async (req, res) => {
   if (!(await verifyPassword(req.body.password, req.user.password_hash))) {

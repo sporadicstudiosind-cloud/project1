@@ -64,6 +64,7 @@ export function AppearanceSection() {
   const [reduceMotion, setReduceMotion] = useState<boolean>(effectiveReduceMotion)
   const [motionFollowsSystem, setMotionFollowsSystem] = useState<boolean>(getReduceMotionPref() === null)
 
+
   const pickTheme = (choice: ThemeChoice) => {
     chooseTheme(choice)
     setTheme(choice)

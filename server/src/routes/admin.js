@@ -26,7 +26,7 @@ const mod = () => import('../moderation.js');
 // Throttle for the view_conversation audit: one entry per admin per conversation per hour.
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map();
-const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key']);
+const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'klipy_api_key']);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // Upper bound on CSV exports (users, audit) so one request cannot read the whole database into memory.
@@ -408,6 +408,8 @@ const settingsSchema = z.strictObject({
   moderation_provider: z.enum(['openrouter', 'gemini']).optional(),
   moderation_fallback: z.boolean().optional(),
   gemini_api_key: z.string().trim().max(200).optional(), // write-only
+  klipy_api_key: z.string().trim().max(200).optional(), // write-only
+  gifs_enabled: z.boolean().optional(),
   gemini_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
   openrouter_daily_limit: z.number().int().min(0).max(1000000).optional(),
   gemini_daily_limit: z.number().int().min(0).max(1000000).optional(),
@@ -876,6 +878,7 @@ router.post('/users/:id/reset-password', requirePerm('reset_passwords'), validat
   notifyOwner(req, 'user.reset_password', 'user', uid, target.username);
   res.status(204).end();
 });
+
 
 // POST /users/:id/logout-all: revokes every session of the user and drops their sockets.
 router.post('/users/:id/logout-all', requirePerm('logout_users'), (req, res) => {

@@ -245,3 +245,14 @@ describe('GIF attachments on messages', () => {
     expect(res.status).toBe(201);
   });
 });
+
+describe('GIF url hardening', () => {
+  it('rejects path traversal and lookalike hosts', async () => {
+    const { GIF_URL_RE } = await import('../src/gifs.js');
+    expect(GIF_URL_RE.test('https://static.klipy.com/a/b-md.gif')).toBe(true);
+    for (const u of ['https://static.klipy.com/../x.gif', 'https://static.klipy.com/a/../../x.gif',
+      'https://static.klipy.com.evil.com/x.gif', 'http://static.klipy.com/x.gif', 'https://static.klipy.com@evil.com/x.gif']) {
+      expect(GIF_URL_RE.test(u)).toBe(false);
+    }
+  });
+});

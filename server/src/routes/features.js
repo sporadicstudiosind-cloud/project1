@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { notifyNewMessage } from '../push.js';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import {
@@ -35,7 +36,9 @@ const touchConv = db.prepare('UPDATE conversations SET updated_at = ? WHERE id =
 const setLastRead = db.prepare('UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?');
 const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, forwarded_from_id, kind)
   VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'user')`);
-const insertPoll = db.prepare('INSERT INTO polls (message_id, question, multiple, anonymous) VALUES (?, ?, ?, ?)');
+const insertPoll = db.prepare('INSERT INTO polls (message_id, question, multiple, anonymous, quiz_correct, quiz_explanation) VALUES (?, ?, ?, ?, ?, ?)');
+const myPollVoteCount = db.prepare(`SELECT COUNT(*) AS n FROM poll_votes WHERE user_id = ? AND option_id IN (
+  SELECT id FROM poll_options WHERE message_id = ?)`);
 const insertOption = db.prepare('INSERT INTO poll_options (message_id, text, position) VALUES (?, ?, ?)');
 const pollOptions = db.prepare('SELECT * FROM poll_options WHERE message_id = ? ORDER BY position');
 const pollRow = db.prepare('SELECT * FROM polls WHERE message_id = ?');
@@ -131,7 +134,16 @@ const pollSchema = z.object({
   options: z.array(z.string().trim().min(1).max(100)).min(2).max(10),
   multiple: z.boolean().optional().default(false),
   anonymous: z.boolean().optional().default(false),
+  // ---- emoji ---- quiz mode: single choice, one vote, correct answer hidden until the viewer has voted
+  quiz: z.object({
+    correctOptionIndex: z.number().int().min(0),
+    explanation: z.string().trim().max(200).optional(),
+  }).optional(),
 }).superRefine((v, ctx) => {
+  if (v.quiz) {
+    if (v.multiple) ctx.addIssue({ code: 'custom', path: ['multiple'], message: 'quiz polls are single-choice' });
+    if (v.quiz.correctOptionIndex >= v.options.length) ctx.addIssue({ code: 'custom', path: ['quiz', 'correctOptionIndex'], message: 'must be one of the options' });
+  }
   const seen = new Set();
   v.options.forEach((o, idx) => {
     const key = o.toLowerCase();
@@ -146,14 +158,14 @@ router.post('/api/conversations/:id/polls', requireAuth, validate(pollSchema), (
   const me = req.user.id;
   const { conv } = requireMember(convId, me);
   assertNotBlockedInDm(conv, me);
-  const { question, options, multiple, anonymous } = req.body;
+  const { question, options, multiple, anonymous, quiz } = req.body;
   const flagHits = screenForBlocklist([question, ...options].join('\n'));
 
   const t = now();
   const mid = tx(() => {
     const info = insertMsg.run(convId, me, question, null, null, null, t, null);
     const id = Number(info.lastInsertRowid);
-    insertPoll.run(id, question, multiple ? 1 : 0, anonymous ? 1 : 0);
+    insertPoll.run(id, question, multiple ? 1 : 0, anonymous ? 1 : 0, quiz ? quiz.correctOptionIndex : null, quiz?.explanation || null);
     options.forEach((text, position) => insertOption.run(id, text, position));
     touchConv.run(t, convId);
     setLastRead.run(id, convId, me);
@@ -164,6 +176,7 @@ router.post('/api/conversations/:id/polls', requireAuth, validate(pollSchema), (
   emitMessageToMembers(req, convId, 'message:new', mid);
   emitMentions(io(req), mid, convId, me, saveMentions(mid, convId, question));
   scheduleModeration(mid);
+  void notifyNewMessage(mid, { origin: `${req.protocol}://${req.get('host')}` });
   res.status(201).json({ message: serializeMessage(mid, req.user) });
 });
 
@@ -192,6 +205,9 @@ router.post('/api/polls/:messageId/vote', requireAuth, validate(voteSchema), (re
   const valid = new Set(pollOptions.all(mid).map((o) => o.id));
   for (const id of ids) {
     if (!valid.has(id)) throw new HttpError(400, 'optionIds: option does not belong to this poll');
+  }
+  if (poll.quiz_correct != null && myPollVoteCount.get(req.user.id, mid).n > 0) {
+    throw new HttpError(409, 'Quiz votes cannot be changed');
   }
   if (!poll.multiple && ids.length !== 1) {
     throw new HttpError(400, 'optionIds: a single-choice poll needs exactly one option');
@@ -262,7 +278,7 @@ router.post('/api/messages/:messageId/forward', requireAuth, validate(forwardSch
       );
       const newId = Number(info.lastInsertRowid);
       if (srcPoll) {
-        insertPoll.run(newId, srcPoll.question, srcPoll.multiple, srcPoll.anonymous);
+        insertPoll.run(newId, srcPoll.question, srcPoll.multiple, srcPoll.anonymous, srcPoll.quiz_correct, srcPoll.quiz_explanation);
         srcOptions.forEach((o, position) => insertOption.run(newId, o.text, position));
       }
       touchConv.run(t, conv.id);
@@ -277,6 +293,7 @@ router.post('/api/messages/:messageId/forward', requireAuth, validate(forwardSch
   for (const c of created) {
     if (i) emitToConversation(i, c.convId, 'message:new', serializeMessage(c.id));
     scheduleModeration(c.id);
+    void notifyNewMessage(c.id, { origin: `${req.protocol}://${req.get('host')}` });
   }
   res.status(201).json({ messages: created.map((c) => serializeMessage(c.id, req.user)) });
 });

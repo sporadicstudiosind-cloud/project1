@@ -1,0 +1,34 @@
+/* Scheduled messages: clock button popover and the "N scheduled" chip. */
+.sched-wrap { position: relative; display: inline-flex; }
+.sched-pop {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: var(--z-popover);
+  width: 260px; max-width: calc(100vw - 24px); padding: 10px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--surface); color: var(--text-1); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow);
+}
+.sched-pop h4 { margin: 0 0 2px; font-size: var(--fs-sm); }
+.sched-opt {
+  text-align: left; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text-1); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.sched-opt:hover { background: var(--surface-hover); }
+.sched-custom { display: flex; gap: 6px; align-items: center; }
+.sched-custom input, .sched-edit input, .sched-edit textarea {
+  flex: 1; min-width: 0; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); background: var(--field-bg); color: var(--text-1); font: inherit; font-size: var(--fs-sm);
+}
+.sched-go { padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: var(--accent-solid); color: var(--on-solid); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sched-go:disabled { opacity: 0.5; cursor: default; }
+.sched-err { color: var(--danger-text); font-size: var(--fs-sm); }
+.sched-chip-bar { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.sched-chip {
+  align-self: flex-start; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--accent-tint); color: var(--text-1); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.sched-list { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-inset); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sched-item { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
+.sched-item-when { color: var(--text-3); }
+.sched-item-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sched-item-actions { display: flex; gap: 10px; }
+.sched-item-actions button { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sched-item-actions button.danger { color: var(--danger-text); }
+.sched-edit { display: flex; flex-direction: column; gap: 6px; }

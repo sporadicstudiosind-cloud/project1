@@ -317,3 +317,13 @@ describe('ownership transfer', () => {
     expect((await auditEntries({ action: 'owner.transfer' })).length).toBeGreaterThan(0);
   });
 });
+
+describe('KLIPY key is never audited', () => {
+  it('settings.update audit omits klipy_api_key', async () => {
+    const res = await setSettings({ klipy_api_key: 'SECRETKLIPYKEY123456' });
+    expect(res.status).toBe(200);
+    const entries = await auditEntries({ action: 'settings.update' });
+    expect(JSON.stringify(entries)).not.toContain('SECRETKLIPYKEY123456');
+    expect(entries[0].details.changed).toContain('klipy_api_key');
+  });
+});

@@ -29,6 +29,8 @@ export interface NotifSettings {
   dnd: DndSchedule
   /** Show message text in notifications. When off, notifications say "New message". */
   previews: boolean
+  // ---- emoji ---- Words that notify like a mention (case-insensitive, whole word). At most KEYWORD_MAX.
+  keywords: string[]
 }
 
 export type NotifSettingsPatch = Partial<Omit<NotifSettings, 'dnd'>> & { dnd?: Partial<DndSchedule> }
@@ -43,7 +45,35 @@ export const DEFAULT_NOTIF_SETTINGS: NotifSettings = {
   mentionsOnlyGlobal: false,
   dnd: { enabled: false, from: '22:00', to: '07:00' },
   previews: true,
+  keywords: [],
 }
+
+// ---- emoji ----
+export const KEYWORD_MAX = 20
+export const KEYWORD_MAX_LENGTH = 40
+
+/** Trims, drops empties and case-insensitive duplicates, clips lengths, and keeps the first KEYWORD_MAX. */
+export function sanitizeKeywords(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const word = item.trim().slice(0, KEYWORD_MAX_LENGTH)
+    const key = word.toLowerCase()
+    if (!word || seen.has(key)) continue
+    seen.add(key)
+    out.push(word)
+    if (out.length >= KEYWORD_MAX) break
+  }
+  return out
+}
+
+/** "alice, bob ,," -> ['alice', 'bob'] */
+export function parseKeywords(text: string): string[] {
+  return sanitizeKeywords(text.split(','))
+}
+// ---- end emoji ----
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 
@@ -72,6 +102,7 @@ function sanitize(raw: unknown): NotifSettings {
       to: isValidTime(dndRaw.to) ? dndRaw.to : d.dnd.to,
     },
     previews: typeof r.previews === 'boolean' ? r.previews : d.previews,
+    keywords: sanitizeKeywords(r.keywords), // ---- emoji ----
   }
 }
 

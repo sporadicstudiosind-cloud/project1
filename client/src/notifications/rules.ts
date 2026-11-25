@@ -81,6 +81,33 @@ export function isInDndWindow(dnd: DndSchedule, now: Date): boolean {
   return start < end ? cur >= start && cur < end : cur >= start || cur < end
 }
 
+// ---- emoji ----
+const keywordRegexCache = new Map<string, RegExp | null>()
+function keywordRegex(word: string): RegExp | null {
+  const key = word.toLowerCase()
+  if (keywordRegexCache.has(key)) return keywordRegexCache.get(key) ?? null
+  let re: RegExp | null = null
+  try {
+    // Whole word: not preceded or followed by a letter, digit or underscore.
+    re = new RegExp(`(?<![\\p{L}\\p{N}_])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu')
+  } catch {
+    re = null
+  }
+  if (keywordRegexCache.size > 200) keywordRegexCache.clear()
+  keywordRegexCache.set(key, re)
+  return re
+}
+
+/** True when the text contains any keyword as a whole word, case-insensitively. Pure. */
+export function matchesKeyword(text: string | undefined | null, keywords: readonly string[] | undefined): boolean {
+  if (!text || !keywords?.length) return false
+  return keywords.some((k) => {
+    const re = k.trim() ? keywordRegex(k.trim()) : null
+    return !!re && re.test(text)
+  })
+}
+// ---- end emoji ----
+
 /**
  * Decides whether an incoming message should produce a desktop notification and/or a sound.
  * Rules, in order: own messages and system or deleted messages never notify; a conversation the user
@@ -100,7 +127,9 @@ export function shouldNotify(input: ShouldNotifyInput): NotifyDecision {
   if (level === 'none') return SILENT
 
   const settings = input.settings ?? getNotifSettings()
-  if ((level === 'mentions' || settings.mentionsOnlyGlobal) && !input.isMention) return SILENT
+  // ---- emoji ---- a keyword hit counts as a mention (but never overrides level 'none', handled above)
+  const mentioned = input.isMention || matchesKeyword(message.body, settings.keywords)
+  if ((level === 'mentions' || settings.mentionsOnlyGlobal) && !mentioned) return SILENT
   if (isInDndWindow(settings.dnd, input.now ?? new Date())) return SILENT
 
   return {

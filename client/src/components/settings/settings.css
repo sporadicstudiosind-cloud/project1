@@ -137,15 +137,8 @@
 
 .settings-layout .toggle-row {
   display: flex;
-  align-items: center;
   gap: 10px;
   cursor: pointer;
-}
-
-.settings-layout .toggle-row input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
 }
 
 .danger-zone .settings-h2 {

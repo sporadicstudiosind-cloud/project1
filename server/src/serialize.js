@@ -58,7 +58,18 @@ function serializePoll(messageId, viewerId) {
   const votes = db.prepare(`SELECT v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id
     WHERE o.message_id = ?`).all(messageId);
   const voters = new Set(votes.map((v) => v.user_id));
+  // ---- emoji ---- quiz: the answer is only revealed to viewers who have voted
+  let quiz = null;
+  if (p.quiz_correct != null) {
+    quiz = { answered: voters.has(viewerId) };
+    if (quiz.answered) {
+      quiz.correctOptionIndex = p.quiz_correct;
+      quiz.correctOptionId = options[p.quiz_correct]?.id ?? null;
+      if (p.quiz_explanation) quiz.explanation = p.quiz_explanation;
+    }
+  }
   return {
+    quiz,
     question: p.question, multiple: !!p.multiple, anonymous: !!p.anonymous, closed: p.closed_at != null, totalVoters: voters.size,
     options: options.map((o) => {
       const ids = votes.filter((v) => v.option_id === o.id).map((v) => v.user_id);

@@ -6,8 +6,8 @@ import { matchBlocklist } from './blocklist.js';
 // pass through static.klipy.com media URLs that the browser loads directly.
 
 /** Only KLIPY-hosted image URLs may be shown or sent as a GIF attachment (same rule as routes/messages.js). */
-export const GIF_URL_RE = /^https:\/\/static\.klipy\.com\/[A-Za-z0-9/_.-]+\.(gif|webp)$/;
-const MP4_URL_RE = /^https:\/\/static\.klipy\.com\/[A-Za-z0-9/_.-]+\.mp4$/;
+export const GIF_URL_RE = /^https:\/\/static\.klipy\.com\/(?!.*\.\.)[A-Za-z0-9/_.-]+\.(gif|webp)$/;
+const MP4_URL_RE = /^https:\/\/static\.klipy\.com\/(?!.*\.\.)[A-Za-z0-9/_.-]+\.mp4$/;
 
 export const GIF_QUERY_MAX = 50;
 const PER_PAGE = 24;

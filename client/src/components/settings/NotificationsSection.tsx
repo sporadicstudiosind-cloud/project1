@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { requestNotificationPermission } from '../../notify'
 import { isValidTime, playTestSound, setNotifSettings, useNotifSettings } from '../../notifications/settings'
 import { toast } from '../../ui'
+import { currentSubscription, disablePush, enablePush, fetchPushKey, pushSupport, syncPushSubscription } from '../../push'
+import { errorMessage } from '../../api'
+import { KeywordAlerts } from './KeywordAlerts' // ---- emoji ----
 
 type Permission = NotificationPermission | 'unsupported'
 
@@ -11,6 +14,74 @@ function readPermission(): Permission {
 
 function formatVolume(v: number): string {
   return `${Math.round(v * 100)}%`
+}
+
+/** Web Push toggle: notifications while the site is closed. */
+function PushToggle({ previews }: { previews: boolean }) {
+  const support = pushSupport()
+  const [serverOn, setServerOn] = useState<boolean | null>(null)
+  const [on, setOn] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const permission = readPermission()
+
+  useEffect(() => {
+    if (support !== 'ok') return
+    let alive = true
+    void fetchPushKey()
+      .then((k) => alive && setServerOn(k.enabled))
+      .catch(() => alive && setServerOn(false))
+    void currentSubscription().then((sub) => alive && setOn(!!sub && Notification.permission === 'granted'))
+    return () => {
+      alive = false
+    }
+  }, [support])
+
+  // Keep the server's previews flag in step with the "Show message text" setting.
+  useEffect(() => {
+    if (!on) return
+    void currentSubscription().then((sub) => (sub ? syncPushSubscription(sub, previews) : undefined)).catch(() => {})
+  }, [on, previews])
+
+  const toggle = async (next: boolean) => {
+    setBusy(true)
+    try {
+      if (next) {
+        await enablePush(previews)
+        setOn(true)
+      } else {
+        await disablePush()
+        setOn(false)
+      }
+    } catch (err) {
+      toast.error(errorMessage(err))
+      setOn(!!(await currentSubscription()))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  let hint = 'Get notified about new messages even when SillyChat is closed.'
+  if (support === 'needs-install') hint = 'Add SillyChat to your Home Screen first, then turn this on.'
+  else if (support === 'unsupported') hint = 'Push notifications are not supported in this browser.'
+  else if (serverOn === false) hint = 'Push notifications are not enabled on this server.'
+  else if (permission === 'denied') hint = "Notifications are blocked. Allow them for this site in your browser's settings, then try again."
+  const disabled = busy || support !== 'ok' || serverOn !== true || (permission === 'denied' && !on)
+
+  return (
+    <>
+      <label className="toggle-row">
+        <input
+          type="checkbox"
+          data-testid="settings-push"
+          checked={on}
+          disabled={disabled}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
+        <span>Push notifications</span>
+      </label>
+      <span className="field-hint" data-testid="settings-push-hint">{hint}</span>
+    </>
+  )
 }
 
 /** Notification preferences. Stored per browser by notifications/settings.ts. */
@@ -80,6 +151,7 @@ export function NotificationsSection() {
           <span>Show message text in notifications</span>
         </label>
         <span className="field-hint">When off, notifications say "New message" instead of showing what was sent.</span>
+        <PushToggle previews={s.previews} />
       </div>
 
       <div className="settings-block">
@@ -132,6 +204,8 @@ export function NotificationsSection() {
           Each conversation can also have its own level: all messages, mentions only, or off. Off silences mentions too.
         </span>
       </div>
+
+      <KeywordAlerts /> {/* ---- emoji ---- */}
 
       <div className="settings-block">
         <h4 className="settings-h2">Quiet hours</h4>

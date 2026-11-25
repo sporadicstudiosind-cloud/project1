@@ -181,16 +181,45 @@ export class ChatHub extends DurableObject<Env> {
     const current = await this.ctx.storage.getAlarm();
     if (current == null || current > at) await this.ctx.storage.setAlarm(at);
   }
-  /** Flush delivered receipts first (one batch), then drain the moderation backlog; keep a flush alarm if work is left. */
+  // ---- schedule ---- scheduled-send timer: the alarm fires no later than `at` (never later than one already set).
+  async scheduleSend(at: number) {
+    const current = await this.ctx.storage.getAlarm();
+    if (current == null || current > at) await this.ctx.storage.setAlarm(Math.max(at, Date.now()));
+  }
+  private sweepTurn = false; // the previous tick delivered scheduled messages: let moderation have this one (query budget)
+  /** Flush delivered receipts first (one batch), then deliver due scheduled messages OR drain the moderation backlog
+   *  (alternating ticks, each within the free-plan query budget); the alarm is re-armed for the earliest need. */
   async alarm() {
     try {
       await this.flushDelivered();
     } catch (err) {
       console.warn('[hub] delivered flush failed, will retry', (err as Error)?.message);
     }
-    const { sweep } = await import('./moderation');
-    const next = await sweep(this.env);
+    // ---- schedule ----
+    let schedAt: number | null = null;
+    let handled = 0;
+    const sched = await import('./schedule');
+    try {
+      if (!this.sweepTurn) {
+        handled = await sched.sweepScheduled(this.env, { waitUntil: (p) => this.ctx.waitUntil(p), online: new Set(await this.online()) });
+      }
+      schedAt = await sched.nextScheduledAt(this.env);
+    } catch (err) {
+      console.warn('[hub] scheduled send failed, will retry', (err as Error)?.message);
+      schedAt = Date.now() + 5000;
+    }
+    let next: number | null = null;
+    if (handled > 0) this.sweepTurn = true;
+    else {
+      this.sweepTurn = false;
+      const { sweep } = await import('./moderation');
+      next = await sweep(this.env);
+    }
     let at = next != null ? Date.now() + Math.max(1000, next) : null;
+    if (schedAt != null) {
+      const s = Math.max(schedAt, Date.now() + (handled > 0 || this.sweepTurn ? 1000 : 0));
+      at = at == null ? s : Math.min(at, s);
+    }
     if (Object.keys(this.pending).length) {
       const soon = Date.now() + FLUSH_MS;
       at = at == null ? soon : Math.min(at, soon);

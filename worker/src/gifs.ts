@@ -6,8 +6,8 @@ import { matchBlocklist } from './blocklist';
 // Nothing is downloaded or stored by us; search results are proxied and only static.klipy.com URLs pass through.
 
 /** Only KLIPY-hosted image URLs may be shown or sent as a GIF attachment (same rule as routes/messages.ts). */
-export const GIF_URL_RE = /^https:\/\/static\.klipy\.com\/[A-Za-z0-9/_.-]+\.(gif|webp)$/;
-const MP4_URL_RE = /^https:\/\/static\.klipy\.com\/[A-Za-z0-9/_.-]+\.mp4$/;
+export const GIF_URL_RE = /^https:\/\/static\.klipy\.com\/(?!.*\.\.)[A-Za-z0-9/_.-]+\.(gif|webp)$/;
+const MP4_URL_RE = /^https:\/\/static\.klipy\.com\/(?!.*\.\.)[A-Za-z0-9/_.-]+\.mp4$/;
 
 export const GIF_QUERY_MAX = 50;
 const PER_PAGE = 24;

@@ -88,3 +88,39 @@ async function cacheFirst(req) {
   if (res.ok && res.type === 'basic' && !type.includes('text/html')) cache.put(req, res.clone());
   return res;
 }
+
+// ---- Web Push ----
+// Payload (JSON): {title, body, conversationId, messageId, tag}. Browsers require every push to show a notification,
+// except that it may be skipped when a visible, focused window already shows the app (that user sees the message live).
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.some((w) => w.focused && w.visibilityState === 'visible')) return;
+    await self.registration.showNotification(String(data.title || 'SillyChat'), {
+      body: String(data.body || 'New message'),
+      tag: data.tag || 'sillychat',
+      renotify: true,
+      icon: '/pwa-icons/icon-192.png',
+      badge: '/pwa-icons/icon-192.png',
+      data: { conversationId: data.conversationId ?? null, messageId: data.messageId ?? null },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const { conversationId, messageId } = event.notification.data || {};
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const win = wins.find((w) => w.url.startsWith(self.location.origin));
+    if (win) {
+      try { await win.focus(); } catch { /* focus can be refused */ }
+      win.postMessage({ type: 'open', conversationId, messageId });
+      return;
+    }
+    const qs = conversationId ? `?c=${encodeURIComponent(conversationId)}${messageId ? `&m=${encodeURIComponent(messageId)}` : ''}` : '';
+    await self.clients.openWindow('/' + qs);
+  })());
+});

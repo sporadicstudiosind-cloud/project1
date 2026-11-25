@@ -418,8 +418,10 @@
   letter-spacing: 0.05em;
   color: var(--text-3);
 }
-.admin-table th.num {
+.admin-table th.num,
+.admin-table td.num {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .admin-table tbody tr:last-child td {
   border-bottom: 0;
@@ -979,7 +981,7 @@
 .toggle-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 14px;
   cursor: pointer;
 }
@@ -1533,10 +1535,11 @@
 }
 .role-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 12px;
 }
 .role-card {
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 6px;

@@ -90,7 +90,11 @@ export const api = {
     req<{ user: Me }>('POST', '/auth/register', body),
   login: (body: { username: string; password: string }) =>
     req<{ user: Me }>('POST', '/auth/login', body),
-  logout: () => req<void>('POST', '/auth/logout'),
+  logout: async () => {
+    // Stop this browser receiving the account's pushes (needs the session, so it runs before sign-out).
+    await import('./push').then((m) => m.disablePush()).catch(() => {})
+    return req<void>('POST', '/auth/logout')
+  },
   me: () => req<{ user: Me }>('GET', '/auth/me'),
   changePassword: (currentPassword: string, newPassword: string) =>
     req<void>('POST', '/auth/change-password', { currentPassword, newPassword }),

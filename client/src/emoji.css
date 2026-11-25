@@ -1,0 +1,22 @@
+/* ---- emoji ---- custom server emoji */
+.custom-emoji {
+  display: inline-block;
+  width: 1.4em;
+  height: 1.4em;
+  object-fit: contain;
+  vertical-align: -0.3em;
+  margin: 0 0.05em;
+}
+.emoji-cell .custom-emoji,
+.reaction-chip .custom-emoji,
+.shortcode-char .custom-emoji {
+  width: 1.3em;
+  height: 1.3em;
+  vertical-align: middle;
+  margin: 0;
+}
+.custom-emoji-admin .ce-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.custom-emoji-admin .ce-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 12px; }
+.custom-emoji-admin .ce-item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid var(--border, rgba(128, 128, 128, 0.3)); border-radius: 8px; font-size: 12px; }
+.custom-emoji-admin .ce-item .custom-emoji { width: 32px; height: 32px; }
+.custom-emoji-admin .ce-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

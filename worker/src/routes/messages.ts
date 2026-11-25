@@ -18,6 +18,7 @@ import { screenBlocklist, recordBlocklistFlags, type BlocklistMatch } from '../b
 import { searchMessagesHandler } from './conversations';
 import { isStaff } from '../permissions';
 import { GIF_URL_RE } from '../gifs';
+import { notifyNewMessage } from '../push';
 
 const r = new Hono<AppEnv>();
 
@@ -138,7 +139,10 @@ const postSchema = z.object({
   clientId: z.string().max(64).nullable().optional(),
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
-const reactionSchema = z.object({ emoji: z.string().trim().min(1).max(16) });
+// ---- emoji ---- a reaction is a short unicode emoji or a custom `:shortcode:`
+const reactionSchema = z.object({
+  emoji: z.string().trim().min(1).max(34).refine((e) => e.length <= 16 || /^:[a-z0-9_]{2,32}:$/.test(e), 'invalid emoji'),
+});
 const reportSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
 // --- list (paginated, ascending in response) ---
@@ -195,6 +199,13 @@ r.post('/', async (c) => {
   const user = c.get('user');
   assertCanPost(user);
   const { convId, conv, member } = await ctx(c);
+  const out = await sendMessage(c, { user, convId, conv, member, input, origin: new URL(c.req.url).origin });
+  return c.json(out.json, out.status);
+});
+
+// ---- schedule ---- The send pipeline, shared by POST / and scheduled delivery (schedule.ts). Throws HttpError.
+export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: any; member: any; input: z.infer<typeof postSchema>; origin: string }) {
+  const { user, convId, conv, member, input } = p;
   const db = c.env.DB;
   const me = user.id;
   const { body: text, replyToId, attachment } = input;
@@ -207,7 +218,7 @@ r.post('/', async (c) => {
     const dup = await first<{ id: number }>(db,
       'SELECT id FROM messages WHERE user_id = ? AND client_id = ? AND conversation_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1',
       me, clientId, convId, now() - DEDUPE_MS);
-    if (dup) return c.json({ message: await serializeMessage(c.env, dup.id, user, presence) }, 200);
+    if (dup) return { status: 200 as const, json: { message: await serializeMessage(c.env, dup.id, user, presence) } };
   }
 
   await enforceSlowMode(c, conv, member);
@@ -249,11 +260,19 @@ r.post('/', async (c) => {
     await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:new', null, built.copies);
     await recordBlocklistFlags(c.env, hits, mid, me, convId, text);
   });
+  if (!hidden) {
+    const origin = p.origin;
+    after(c, () => notifyNewMessage(c.env, {
+      id: mid, conversationId: convId, senderId: me, senderName: user.display_name, convType: conv.type, convName: conv.name ?? null,
+      body: text, attachmentUrl: attachment?.url ?? null, moderationStatus: status, hidden, mentionedIds: ids, onlineIds: presence,
+    }, origin));
+  }
   if (!hidden && ids.length) after(c, () => emitMentions(c.env, mid, convId, { id: me, display_name: user.display_name }, ids));
   if (mode === 'async') after(c, () => queueModeration(c.env, mid));
 
-  return c.json({ message: built.copies[me] }, 201);
-});
+  return { status: 201 as const, json: { message: built.copies[me] } };
+}
+// ---- /schedule ----
 
 // --- edit (author only) ---
 r.patch('/:messageId', async (c) => {

@@ -210,6 +210,21 @@ CREATE TABLE IF NOT EXISTS invites (
 );
 `);
 
+// ---- emoji ---- custom server emoji + quiz polls
+{
+  db.exec(`CREATE TABLE IF NOT EXISTS custom_emoji (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shortcode TEXT NOT NULL UNIQUE,
+    url TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  const pollCols = db.prepare('PRAGMA table_info(polls)').all().map((c) => c.name);
+  addCol('polls', pollCols, 'quiz_correct', 'quiz_correct INTEGER');       // index of the correct option; NULL = not a quiz
+  addCol('polls', pollCols, 'quiz_explanation', 'quiz_explanation TEXT');
+}
+// ---- end emoji ----
+
 // Guarantee a staff account: the first account ever created (lowest id) is admin if no owner or admin exists.
 if (!db.prepare("SELECT 1 FROM users WHERE role IN ('owner', 'admin')").get()) {
   db.exec("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users)");
@@ -220,6 +235,21 @@ if (!db.prepare("SELECT 1 FROM users WHERE role IN ('owner', 'admin')").get()) {
 db.exec(`UPDATE users SET role = 'owner'
   WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin')
     AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner')`);
+
+// Web Push subscriptions (one row per browser endpoint).
+db.exec(`
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  previews INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER,
+  last_used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+`);
 
 export const now = () => Date.now();
 
@@ -232,3 +262,4 @@ export function tx(fn) {
   catch (e) { db.exec('ROLLBACK'); throw e; }
   finally { depth--; }
 }
+
