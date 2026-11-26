@@ -5,7 +5,7 @@ import { db } from '../src/db.js';
 const app = createApp();
 
 const list = async (u) => (await u.agent.get('/api/conversations')).body.conversations;
-const boxOf = async (u) => (await list(u)).find((c) => c.isGlobal);
+const boxOf = async (u) => (await list(u)).find((c) => c.globalKind === 'suggestions');
 
 describe('suggestion box', () => {
   it('exists once, with every new user already a member', async () => {
@@ -19,7 +19,7 @@ describe('suggestion box', () => {
     expect(boxA.name).toBe('Suggestion box');
     expect(boxA.type).toBe('group');
     expect(boxA.slowModeSeconds).toBe(10);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM conversations WHERE is_global = 1').get().n).toBe(1);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE global_kind = 'suggestions'").get().n).toBe(1);
     const users = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
     expect(db.prepare('SELECT COUNT(*) AS n FROM conversation_members WHERE conversation_id = ?').get(boxA.id).n).toBe(users);
   });
@@ -80,6 +80,6 @@ describe('suggestion box', () => {
   });
 
   it('survives account deletion of the last member', async () => {
-    expect(db.prepare('SELECT COUNT(*) AS n FROM conversations WHERE is_global = 1').get().n).toBe(1);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE global_kind = 'suggestions'").get().n).toBe(1);
   });
 });

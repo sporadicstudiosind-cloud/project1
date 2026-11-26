@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { db, tx, now, joinGlobalConversation } from '../db.js';
+import { db, tx, now, joinGlobalConversation, globalConversationId } from '../db.js';
+import { emitMessageToMembers } from '../serialize.js';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security.js';
 import { toMe, serializeConversation } from '../serialize.js';
 import { getRegistrationMode } from '../settings.js';
@@ -119,6 +120,15 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
     throw e;
   }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  // "👋 Welcome {name}! Say hi" in #general (a system message authored by the newcomer), pushed to every member.
+  const generalId = globalConversationId('general');
+  if (generalId) {
+    const t = now();
+    const mid = Number(db.prepare("INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')")
+      .run(generalId, id, `👋 Welcome ${user.display_name}! Say hi`, t).lastInsertRowid);
+    db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, generalId);
+    emitMessageToMembers(req.app.get('io'), generalId, 'message:new', mid);
+  }
   setSession(res, id);
   res.status(201).json({ user: toMe(user) });
 });

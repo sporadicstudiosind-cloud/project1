@@ -5,9 +5,9 @@ import type { AppEnv } from '../env';
 import type { UserRow } from '../env';
 import { first, all, batch, stmt, inList, run } from '../db';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security';
-import { toMe, perMemberConversations } from '../serialize';
+import { toMe, perMemberConversations, serializeMessageForViewers } from '../serialize';
 import { getSetting, hasOwner, permissionsFor } from '../settings';
-import { emitConversationRefresh, disconnectUser } from '../hub';
+import { emitConversationRefresh, disconnectUser, emitToUsers, conversationMemberIds } from '../hub';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 
@@ -121,9 +121,23 @@ r.post('/register', async (c) => {
     if (consumedInvite) await refundInvite(db, consumedInvite);
     throw new HttpError(500, 'Internal server error');
   }
-  // Everyone is in the global suggestion box (a no-op when it does not exist yet).
+  // Everyone is in every site-wide channel (suggestion box + #general); a no-op when they do not exist yet.
   await run(db, `INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
-    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE is_global = 1`, user.id, Date.now());
+    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE global_kind IS NOT NULL`, user.id, Date.now());
+  // "👋 Welcome {name}! Say hi" in #general: a system message authored by the newcomer, fanned out in ONE hub call.
+  const general = await first<{ id: number }>(db, "SELECT id FROM conversations WHERE global_kind = 'general'");
+  if (general) {
+    const t = Date.now();
+    const ins = await run(db, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')",
+      general.id, user.id, `👋 Welcome ${user.display_name}! Say hi`, t);
+    await run(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, general.id);
+    later(c, (async () => {
+      const row = await first<any>(db, 'SELECT * FROM messages WHERE id = ?', ins.lastInsertRowid);
+      if (!row) return;
+      const copies = await serializeMessageForViewers(c.env, row, [{ id: -1, role: 'user' }]);
+      await emitToUsers(c.env, await conversationMemberIds(c.env, general.id), 'message:new', copies[-1]);
+    })());
+  }
   if (user.role === 'user' && !(await hasOwner(c.env))) {
     // Race: two first registrations both saw zero users. Promote the oldest account so the instance has an owner.
     const promoted = await first<{ id: number }>(db, "UPDATE users SET role = 'owner' WHERE id = (SELECT MIN(id) FROM users) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner') RETURNING id");

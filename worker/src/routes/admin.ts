@@ -81,7 +81,7 @@ const daysField = (def: number, max: number) => z.coerce.number().int().min(1).m
 
 const userRow = (db: D1Database, id: number) => first<UserRow>(db, 'SELECT * FROM users WHERE id = ?', id);
 const msgRow = (db: D1Database, id: number) => first<any>(db, 'SELECT * FROM messages WHERE id = ?', id);
-const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
   FROM users u WHERE u.id = ?`, id);
 
 /** AdminUser: the public user plus moderation/account fields. */
@@ -488,7 +488,7 @@ r.get('/users', requirePerm('view_users'), async (c) => {
     // Account fields only: password hashes and tokens are never selected.
     const rows = await all<any>(db, `SELECT u.id, u.username, u.display_name, u.role, u.created_at, u.banned_at, u.ban_reason,
         u.suspended_until, u.strikes, u.last_seen, COALESCE(mc.n, 0) AS message_count
-      FROM users u LEFT JOIN (SELECT user_id, COUNT(*) AS n FROM messages GROUP BY user_id) mc ON mc.user_id = u.id
+      FROM users u LEFT JOIN (SELECT user_id, COUNT(*) AS n FROM messages WHERE kind = 'user' GROUP BY user_id) mc ON mc.user_id = u.id
       ${whereSql} ORDER BY u.id DESC LIMIT ?`, ...params, CSV_MAX);
     const text = csvText(['id', 'username', 'displayName', 'role', 'createdAt', 'bannedAt', 'banReason', 'suspendedUntil',
       'strikes', 'messageCount', 'lastSeen'], rows.map((u) => [
@@ -500,7 +500,7 @@ r.get('/users', requirePerm('view_users'), async (c) => {
 
   const [tot, rows, on] = await Promise.all([
     first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM users u ${whereSql}`, ...params),
-    all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+    all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
       FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ? OFFSET ?`, ...params, PAGE_SIZE, offsetOf(page)),
     online(c),
   ]);
@@ -539,7 +539,7 @@ const STATS_SQL = `SELECT u.created_at, u.last_seen, u.role, u.strikes,
   (SELECT COUNT(*) FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.user_id = ?1 AND c.type = 'dm') AS dms,
   (SELECT COUNT(*) FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.user_id = ?1 AND c.type = 'group' AND c.is_global = 0) AS groups_in,
   (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_started,
-  (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1 AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1)) AS people,
+  (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1 AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1 AND kind = 'user')) AS people,
   (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1) AS flags_total,
   (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1 AND status = 'open') AS flags_open,
   (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1 AND status = 'upheld') AS flags_upheld
@@ -577,20 +577,50 @@ r.get('/users/:id', requirePerm('view_users'), async (c) => {
   const uid = idParam(c, 'id');
   const [row, on] = await Promise.all([userWithCount(db, uid), online(c)]);
   if (!row) throw new HttpError(404, 'User not found');
-  const [flagRows, convRows, noteRows] = await Promise.all([
+  const [flagRows, convRows, noteRows, general] = await Promise.all([
     all<any>(db, `${flagSelect} WHERE f.user_id = ? ORDER BY f.id DESC LIMIT 100`, uid),
     all<any>(db, `SELECT c.id, c.type, c.name,
         (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id) AS member_count
       FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
       WHERE cm.user_id = ? ORDER BY c.updated_at DESC`, uid),
     notesOf(db, uid),
+    generalState(db, uid),
   ]);
   return c.json({
+    general,
     user: adminUser(row, on),
     flags: await serializeFlags(c.env, flagRows),
     conversations: convRows.map((cv) => ({ id: cv.id, type: cv.type, name: cv.name, memberCount: cv.member_count })),
     notes: noteRows.map(noteOut),
   });
+});
+
+/** The user's own #general state: hidden from their sidebar (archived) and their notification level. */
+async function generalState(db: D1Database, uid: number) {
+  const m = await first<{ archived: number; notify: string | null }>(db,
+    `SELECT cm.archived, cm.notify FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+     WHERE c.global_kind = 'general' AND cm.user_id = ?`, uid);
+  return { hidden: !!m?.archived, notify: m?.notify ?? 'mentions' };
+}
+
+// POST /users/:id/general/reset -> {general}: unhide #general and put its notifications back to 'mentions'.
+r.post('/users/:id/general/reset', requirePerm('edit_users'), async (c) => {
+  const env = c.env;
+  const db = env.DB;
+  const actor = c.get('user');
+  const uid = idParam(c, 'id');
+  const target = await userRow(db, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid === actor.id) { if (actor.role !== 'owner') throw new HttpError(403, 'You cannot act on this account'); } else actOnOrThrow(actor, target);
+  const gen = await first<{ id: number }>(db, "SELECT id FROM conversations WHERE global_kind = 'general'");
+  if (!gen) throw new HttpError(404, '#general does not exist');
+  await batch(db, [
+    stmt(db, `INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify) VALUES (?, ?, 'member', ?, 'mentions')`, gen.id, uid, now()),
+    stmt(db, "UPDATE conversation_members SET archived = 0, notify = 'mentions', muted = 0 WHERE conversation_id = ? AND user_id = ?", gen.id, uid),
+    auditStmt(env, actor.id, 'user.general_reset', 'user', uid, {}),
+  ]);
+  await emitToUser(env, uid, 'conversation:updated', { id: gen.id });
+  return c.json({ general: await generalState(db, uid) });
 });
 
 // PATCH /users/:id. Each field is checked against its permission; the hierarchy and self rules apply to the target.
@@ -775,7 +805,7 @@ r.post('/users/bulk', async (c) => {
       actor.id, auditAction, JSON.stringify(details), t, J),
   ]);
 
-  const rows = await all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+  const rows = await all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
     FROM users u WHERE u.id IN ${IN}`, J);
   const on = await online(c);
   const byId = new Map(rows.map((u) => [u.id, u]));

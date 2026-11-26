@@ -4,7 +4,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { all, batch, first, now, run, stmt } from '../db';
+import { all, batch, first, globalLabel, now, run, stmt } from '../db';
 import { assertCanPost, body, query, requireAuth, requireMember, later, online, HttpError, isBlockedBetween, type Ctx } from '../http';
 import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, serializeMessageForViewers, toPublicUser } from '../serialize';
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
@@ -175,7 +175,7 @@ r.patch('/:id', async (c) => {
   if (slowModeSeconds !== undefined && conv.type !== 'group') throw new HttpError(400, 'Only group conversations can use slow mode');
   if (editsText) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
-    if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');
+    if (conv.is_global && !siteAdmin) throw new HttpError(403, `Only staff can edit ${globalLabel(conv)}`);
     if (!groupMod) throw new HttpError(403, 'Owner or admin only');
   }
   if (slowModeSeconds !== undefined && !siteAdmin && !groupMod) throw new HttpError(403, 'Owner or admin only');
@@ -183,7 +183,7 @@ r.patch('/:id', async (c) => {
   let staffTheme = 0; // ---- chatfx ---- 1 when staff set a theme that not every member has unlocked
   if (theme !== undefined) {
     if (!member) throw new HttpError(403, 'Not a member of this conversation');
-    if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');
+    if (conv.is_global && !siteAdmin) throw new HttpError(403, `Only staff can edit ${globalLabel(conv)}`);
     if (theme !== null) {
       if (!THEME_IDS.includes(theme)) throw new HttpError(400, 'Unknown theme');
       // Owner/admin override: staff may set any theme, unlocked or not.
@@ -247,7 +247,7 @@ r.post('/:id/members', async (c) => {
   const input = await body(c, addMembersSchema);
   const convId = parseId(c.req.param('id'));
   const { conv, member } = await requireMember(c, convId);
-  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
+  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
   if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
 
@@ -290,7 +290,7 @@ r.delete('/:id/members/:userId', async (c) => {
   const convId = parseId(c.req.param('id'));
   const targetId = parseId(c.req.param('userId'));
   const { conv, member } = await requireMember(c, convId);
-  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
+  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
 
   if (targetId !== me) {
     if (conv.type !== 'group') throw new HttpError(400, 'Cannot remove others from a direct message');
@@ -349,7 +349,7 @@ r.patch('/:id/members/:userId', async (c) => {
   const convId = parseId(c.req.param('id'));
   const targetId = parseId(c.req.param('userId'));
   const { conv } = await requireMember(c, convId);
-  if (conv.is_global) throw new HttpError(403, 'Nicknames are not available in the suggestion box');
+  if (conv.is_global) throw new HttpError(403, `Nicknames are not available in ${globalLabel(conv)}`);
   const target = await first<any>(db, 'SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, targetId);
   if (!target) throw new HttpError(404, 'Member not found');
   if (targetId !== me && await isBlockedBetween(c, me, targetId)) throw new HttpError(403, "You cannot change this user's nickname");

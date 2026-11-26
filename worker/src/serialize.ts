@@ -167,7 +167,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
         AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),
     all<any>(db, `SELECT m.* FROM messages m JOIN (SELECT conversation_id, MAX(id) AS id FROM messages WHERE conversation_id IN ${L} GROUP BY conversation_id) x ON x.id = m.id`, J),
     all<any>(db, `SELECT m.conversation_id, COUNT(*) AS n FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-      WHERE m.conversation_id IN ${L} AND m.id > cm.last_read_message_id AND m.user_id != ? AND m.deleted_at IS NULL GROUP BY m.conversation_id`, viewerId, J, viewerId),
+      WHERE m.conversation_id IN ${L} AND m.id > cm.last_read_message_id AND m.user_id != ? AND m.deleted_at IS NULL AND m.kind = 'user' GROUP BY m.conversation_id`, viewerId, J, viewerId),
     all<any>(db, `SELECT * FROM messages WHERE conversation_id IN ${L} AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC`, J),
     first<any>(db, 'SELECT id, role, read_receipts FROM users WHERE id = ?', viewerId),
   ]);
@@ -188,7 +188,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
     const me = ms.find((m) => m.id === viewerId);
     return {
       id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
-      isGlobal: !!c.is_global, theme: c.theme ?? null,
+      isGlobal: !!c.is_global, globalKind: c.global_kind ?? null, theme: c.theme ?? null,
       // The suggestion box has every user in it: its payload carries no member list.
       members: (c.is_global ? [] : ms).map((m) => ({
         ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role, nickname: m.nickname ?? null,
@@ -216,7 +216,7 @@ export async function perMemberConversations(env: Env, convId: number, memberIds
   if (!base) return out;
   const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.notify, cm.pinned, cm.archived, u.read_receipts, u.role AS user_role,
       (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
-         AND m.user_id != cm.user_id AND m.deleted_at IS NULL) AS unread
+         AND m.user_id != cm.user_id AND m.deleted_at IS NULL AND m.kind = 'user') AS unread
     FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
   const readsRaw = new Map((await all<any>(env.DB, 'SELECT user_id, last_read_message_id, (SELECT read_receipts FROM users WHERE id = user_id) AS rr FROM conversation_members WHERE conversation_id = ?', convId))
     .map((r) => [r.user_id, r]));

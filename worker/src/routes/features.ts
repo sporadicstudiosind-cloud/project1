@@ -294,7 +294,7 @@ r.post('/api/messages/:messageId/forward', requireAuth, async (c) => {
     }
     rest.push(stmt(env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, conv.id));
     rest.push(stmt(env.DB, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', nid, conv.id, me));
-    rest.push(stmt(env.DB, 'UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?', conv.id, me));
+    rest.push(stmt(env.DB, "UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ? AND conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind = 'general')", conv.id, me));
   });
   if (rest.length) await batch(env.DB, rest);
 

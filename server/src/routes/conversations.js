@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { db, tx, now } from '../db.js';
+import { db, tx, now, globalLabel } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
 import { serializeConversation, serializeMessageRow, toPublicUser, emitMessageToMembers } from '../serialize.js';
 import { isSiteAdmin } from '../permissions.js';
@@ -174,12 +174,12 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   }
   if (name !== undefined || topic !== undefined || avatarUrl !== undefined) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
-    if (conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
+    if (conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, `Only staff can edit ${globalLabel(conv)}`);
     if (!isGroupMod) throw new HttpError(403, 'Owner or admin only');
   }
 
   if (theme !== undefined && !member) throw new HttpError(403, 'Not a member of this conversation');
-  if (theme !== undefined && conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
+  if (theme !== undefined && conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, `Only staff can edit ${globalLabel(conv)}`);
   const themeNotice = theme !== undefined ? chatThemeNotice(conv, convId, me, theme, isSiteAdmin(req.user)) : null;
   // ---- chatfx ---- 1 when staff set a theme that not every member has unlocked (exempt from the re-check on join)
   const staffThemeFlag = theme != null && isSiteAdmin(req.user) && !chatThemeAvailability(conv, convId).has(theme) ? 1 : 0;
@@ -206,7 +206,7 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
   const { conv, member } = requireMember(convId, me);
-  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
+  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
   if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
 
@@ -239,7 +239,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   const convId = parseId(req.params.id);
   const targetId = parseId(req.params.userId);
   const { conv, member } = requireMember(convId, me);
-  if (conv.is_global) throw new HttpError(403, 'Everyone is in the suggestion box');
+  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
 
   if (targetId !== me) {
     if (conv.type !== 'group') throw new HttpError(400, 'Cannot remove others from a direct message');
@@ -293,7 +293,7 @@ router.patch('/:id/members/:userId', validate(nicknameSchema), (req, res) => {
   const convId = parseId(req.params.id);
   const targetId = parseId(req.params.userId);
   const { conv } = requireMember(convId, me);
-  if (conv.is_global) throw new HttpError(403, 'Nicknames are not available in the suggestion box');
+  if (conv.is_global) throw new HttpError(403, `Nicknames are not available in ${globalLabel(conv)}`);
   const target = memberRow.get(convId, targetId);
   if (!target) throw new HttpError(404, 'Member not found');
   if (targetId !== me && isBlockedBetween(me, targetId)) throw new HttpError(403, 'You cannot change this user\'s nickname');

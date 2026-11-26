@@ -27,7 +27,7 @@ export async function saveMentions(env: Env, messageId: number, conversationId: 
       first<{ type: string; is_global: number }>(env.DB, 'SELECT type, is_global FROM conversations WHERE id = ?', cid),
       first<{ user_id: number | null }>(env.DB, 'SELECT user_id FROM messages WHERE id = ?', mid),
     ]);
-    const isGroup = conv?.type === 'group' && !conv?.is_global; // no @everyone in the suggestion box
+    const isGroup = conv?.type === 'group' && !conv?.is_global; // no @everyone in the site-wide channels
     const names = [...new Set([...text.matchAll(MENTION_RE)].map((m) => m[2].toLowerCase()))];
     const wantsAll = isGroup && names.some((n) => EVERYONE_WORDS.has(n));
     // Only load the members that are actually named (the suggestion box has every user in it).

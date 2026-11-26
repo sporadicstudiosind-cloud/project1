@@ -197,7 +197,11 @@ CREATE TABLE IF NOT EXISTS blocks (
   addCol('conversation_members', nickMem, 'nickname', 'nickname TEXT');
   const nickConv = db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name);
   addCol('conversations', nickConv, 'is_global', 'is_global INTEGER NOT NULL DEFAULT 0');
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_global ON conversations(is_global) WHERE is_global = 1');
+  // Several site-wide channels now exist: 'suggestions' and 'general' (one row per global_kind).
+  addCol('conversations', nickConv, 'global_kind', 'global_kind TEXT');
+  db.exec("UPDATE conversations SET global_kind = 'suggestions' WHERE is_global = 1 AND global_kind IS NULL");
+  db.exec('DROP INDEX IF EXISTS idx_conv_global');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_global_kind ON conversations(global_kind) WHERE global_kind IS NOT NULL');
 }
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_messages_client ON messages(user_id, client_id);
@@ -273,24 +277,37 @@ CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 export const now = () => Date.now();
 
 export const SUGGESTION_BOX_NAME = 'Suggestion box';
-/** Creates the global "Suggestion box" conversation if missing and makes every user a member (idempotent). Returns its id. */
-export function ensureGlobalConversation() {
-  let row = db.prepare('SELECT id FROM conversations WHERE is_global = 1').get();
-  const t = Date.now();
-  if (!row) {
-    const r = db.prepare(`INSERT INTO conversations (type, name, topic, created_by, created_at, updated_at, slow_mode_seconds, is_global)
-      VALUES ('group', ?, 'Ideas, feedback and feature requests for everyone', NULL, ?, ?, 10, 1)`).run(SUGGESTION_BOX_NAME, t, t);
-    row = { id: Number(r.lastInsertRowid) };
-  }
-  db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
-    SELECT ?, id, 'member', ?, 'mentions' FROM users`).run(row.id, t);
-  return row.id;
+export const GENERAL_NAME = 'general';
+const GLOBALS = [
+  { kind: 'suggestions', name: SUGGESTION_BOX_NAME, topic: 'Ideas, feedback and feature requests for everyone', slow: 10 },
+  { kind: 'general', name: GENERAL_NAME, topic: 'Hang out and say hi 👋', slow: 5 },
+];
+/** Id of the site-wide conversation of this kind ('suggestions' | 'general'), or null. */
+export function globalConversationId(kind) {
+  return db.prepare('SELECT id FROM conversations WHERE global_kind = ?').get(kind)?.id ?? null;
 }
-/** Adds one user to the suggestion box (no-op when it does not exist yet or they are already in). */
+/** Creates the site-wide conversations ("Suggestion box", "#general") if missing and makes every user a member (idempotent). Returns the suggestion box id. */
+export function ensureGlobalConversation() {
+  const t = Date.now();
+  for (const g of GLOBALS) {
+    let id = globalConversationId(g.kind);
+    if (!id) {
+      const r = db.prepare(`INSERT INTO conversations (type, name, topic, created_by, created_at, updated_at, slow_mode_seconds, is_global, global_kind)
+        VALUES ('group', ?, ?, NULL, ?, ?, ?, 1, ?)`).run(g.name, g.topic, t, t, g.slow, g.kind);
+      id = Number(r.lastInsertRowid);
+    }
+    db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
+      SELECT ?, id, 'member', ?, 'mentions' FROM users`).run(id, t);
+  }
+  return globalConversationId('suggestions');
+}
+/** Adds one user to every site-wide conversation (no-op when they are already in). */
 export function joinGlobalConversation(userId) {
   db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
-    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE is_global = 1`).run(userId, Date.now());
+    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE global_kind IS NOT NULL`).run(userId, Date.now());
 }
+/** Human label of a site-wide conversation for error messages. */
+export const globalLabel = (conv) => (conv?.global_kind === 'general' ? '#general' : 'the suggestion box');
 ensureGlobalConversation();
 
 // ---- chatfx ---- fun commands, edit history, staff-set chat themes

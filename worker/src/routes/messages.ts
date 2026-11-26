@@ -111,7 +111,7 @@ async function enforceSlowMode(c: Ctx, conv: any, member: any) {
   if (exempt) return;
   const t = now();
   const last = await first<{ t: number | null }>(c.env.DB,
-    'SELECT MAX(created_at) AS t FROM messages WHERE conversation_id = ? AND user_id = ? AND created_at > ?', conv.id, user.id, t - slow * 1000);
+    'SELECT MAX(created_at) AS t FROM messages WHERE conversation_id = ? AND user_id = ? AND kind = \'user\' AND created_at > ?', conv.id, user.id, t - slow * 1000);
   if (last?.t != null) {
     const retryAfter = Math.max(1, Math.ceil((last.t + slow * 1000 - t) / 1000));
     throw new HttpError(429, `Slow mode is on: wait ${retryAfter}s`, { retryAfter });
@@ -254,12 +254,18 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
     // A new message un-archives the chat for everyone else.
-    stmt(db, 'UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?', convId, me),
+    stmt(db, "UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ? AND conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind = 'general')", convId, me),
   ]);
 
   if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
 
   const ids = await saveMentions(c.env, mid, convId, text);
+  // A hidden #general comes back for the people @mentioned in it (one statement; the client refetches them).
+  if (ids.length && conv.global_kind === 'general') {
+    const un = await run(db, `UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND archived = 1
+      AND user_id IN (SELECT value FROM json_each(?))`, convId, JSON.stringify(ids));
+    if (un.changes) after(c, () => emitToUsers(c.env, ids, 'conversation:updated', { id: convId }));
+  }
   const built = await viewerCopies(c.env, convId, mid, presence);
   if (!built) throw new HttpError(500, 'Message could not be read back');
   const hidden = built.copies[me]?.moderation?.hidden === true;

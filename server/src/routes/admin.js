@@ -4,7 +4,7 @@ import { wakeModeration } from '../moderation.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { db, tx, now } from '../db.js';
+import { db, tx, now, globalConversationId } from '../db.js';
 import { requireAuth, requireStaff, requirePerm, assertPerm, validate, HttpError } from '../middleware.js';
 import { hashPassword, verifyPassword } from '../security.js';
 import { recomputeStrikes, serializeFlag, blocklistEntries } from '../moderation.js';
@@ -83,7 +83,7 @@ function parseJson(text, fallback) {
 const count = (sql, ...params) => db.prepare(sql).get(...params).n;
 const userRow = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
 const msgRow = (id) => db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
-const userWithCount = (id) => db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+const userWithCount = (id) => db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
   FROM users u WHERE u.id = ?`).get(id);
 
 /** AdminUser: the public user plus moderation/account fields. */
@@ -679,7 +679,7 @@ router.get('/users', requirePerm('view_users'), (req, res) => {
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   if (format === 'csv') {
-    const rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+    const rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
       FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ?`).all(...params, EXPORT_CAP).map(adminUser);
     audit(req.user.id, 'users.export', null, null, { count: rows.length, filter });
     return sendCsv(res, `users-${dateStamp()}.csv`,
@@ -691,7 +691,7 @@ router.get('/users', requirePerm('view_users'), (req, res) => {
   }
 
   const total = count(`SELECT COUNT(*) AS n FROM users u ${whereSql}`, ...params);
-  const rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id) AS message_count
+  const rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
     FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ? OFFSET ?`).all(...params, PAGE_SIZE, offsetOf(page));
   res.json({ users: rows.map(adminUser), total });
 });
@@ -769,7 +769,7 @@ const STATS_SQL = `SELECT u.created_at, u.last_seen, u.role, u.strikes,
   (SELECT COUNT(*) FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.user_id = ?1 AND c.type = 'dm') AS dms,
   (SELECT COUNT(*) FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.user_id = ?1 AND c.type = 'group' AND c.is_global = 0) AS groups_in,
   (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_started,
-  (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1 AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1)) AS people,
+  (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1 AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1 AND kind = 'user')) AS people,
   (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1) AS flags_total,
   (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1 AND status = 'open') AS flags_open,
   (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1 AND status = 'upheld') AS flags_upheld
@@ -810,7 +810,32 @@ router.get('/users/:id', requirePerm('view_users'), (req, res) => {
     FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
     WHERE cm.user_id = ? ORDER BY c.updated_at DESC`).all(uid)
     .map((c) => ({ id: c.id, type: c.type, name: c.name, memberCount: c.member_count }));
-  res.json({ user: adminUser(row), flags, conversations, notes: notesOf(uid) });
+  res.json({ user: adminUser(row), flags, conversations, notes: notesOf(uid), general: generalState(uid) });
+});
+
+/** The user's own #general state: hidden from their sidebar (archived) and their notification level. */
+function generalState(uid) {
+  const gid = globalConversationId('general');
+  const m = gid ? db.prepare('SELECT archived, notify FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(gid, uid) : null;
+  return { hidden: !!m?.archived, notify: m?.notify ?? 'mentions' };
+}
+
+// POST /users/:id/general/reset -> {general}: unhide #general and put its notifications back to 'mentions'.
+router.post('/users/:id/general/reset', requirePerm('edit_users'), (req, res) => {
+  const uid = parseId(req.params.id);
+  const actor = req.user;
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid === actor.id) { if (!isOwner(actor)) throw new HttpError(403, 'You cannot act on this user'); } else assertCanActOn(actor, target);
+  const gid = globalConversationId('general');
+  if (!gid) throw new HttpError(404, '#general does not exist');
+  tx(() => {
+    db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify) VALUES (?, ?, 'member', ?, 'mentions')`).run(gid, uid, now());
+    db.prepare("UPDATE conversation_members SET archived = 0, notify = 'mentions', muted = 0 WHERE conversation_id = ? AND user_id = ?").run(gid, uid);
+    audit(actor.id, 'user.general_reset', 'user', uid, {});
+  });
+  emitToUser(ioOf(req), uid, 'conversation:updated', serializeConversation(gid, uid));
+  res.json({ general: generalState(uid) });
 });
 
 // PATCH /users/:id

@@ -101,6 +101,7 @@ export function ConvMenu({
   const swallowClose = useRef(false)
   const level = notifyLevel(conv)
   const isGroup = conv.type === 'group' && !conv.isGlobal
+  const general = conv.globalKind === 'general'
   const other = conv.type === 'dm' ? otherMember(conv, meId) : undefined
   const blocked = other ? state.blockedIds.includes(other.id) : false
   const staff = state.me?.role === 'owner' || state.me?.role === 'admin'
@@ -141,10 +142,10 @@ export function ConvMenu({
       onSelect: () => switchView('notify'),
     },
     {
-      label: conv.archived ? 'Unarchive' : 'Archive',
+      label: general ? (conv.archived ? 'Show #general' : 'Hide #general') : conv.archived ? 'Unarchive' : 'Archive',
       icon: <FIcon name="archive" size={16} />,
-      testid: 'conv-archive',
-      hidden: !!conv.isGlobal,
+      testid: general ? 'conv-hide-general' : 'conv-archive',
+      hidden: !!conv.isGlobal && !general,
       onSelect: () => void setConversationPrefs(conv.id, { archived: !conv.archived }).catch(fail),
     },
     { separator: true },

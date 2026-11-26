@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween } from '../middleware.js';
-import { serializeMessage, serializeMessageRow, emitMessageToMembers } from '../serialize.js';
+import { serializeMessage, serializeMessageRow, serializeConversation, emitMessageToMembers } from '../serialize.js';
+import { emitToUser } from '../socket.js';
 import { getSetting, audit } from '../settings.js';
 import { isSiteAdmin, can } from '../permissions.js';
 import { applyCommand } from '../commands.js'; // ---- chatfx ----
@@ -40,7 +41,7 @@ const otherDmMember = db.prepare('SELECT user_id FROM conversation_members WHERE
 const existingReport = db.prepare("SELECT 1 FROM moderation_flags WHERE message_id = ? AND reporter_id = ? AND source = 'report'");
 const findClientDup = db.prepare(`SELECT id FROM messages WHERE user_id = ? AND conversation_id = ? AND client_id = ? AND created_at >= ?
   ORDER BY id DESC LIMIT 1`);
-const lastByUser = db.prepare('SELECT created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1');
+const lastByUser = db.prepare('SELECT created_at FROM messages WHERE conversation_id = ? AND user_id = ? AND kind = \'user\' ORDER BY id DESC LIMIT 1');
 
 // Returns { convId, conv, member } and throws 403/404 via requireMember.
 function ctx(req) {
@@ -226,8 +227,8 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     const mid = Number(info.lastInsertRowid);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, convId);
     db.prepare('UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?').run(mid, convId, me);
-    // A new message un-archives the chat for everyone else.
-    db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?').run(convId, me);
+    // A new message un-archives the chat for everyone else (#general: only for people it @mentions, below).
+    db.prepare("UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ? AND conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind = 'general')").run(convId, me);
     return { id: mid, duplicate: false };
   });
   if (result.duplicate) return { status: 200, json: { message: serializeMessage(result.id, user) } };
@@ -244,6 +245,11 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
 
   const hidden = isHidden(id);
   const ids = saveMentions(id, convId, body);
+  // A hidden #general comes back for the people @mentioned in it.
+  if (ids.length && conv.global_kind === 'general') {
+    const un = db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id = ? AND archived = 1');
+    for (const uid of ids) if (un.run(convId, uid).changes) emitToUser(io, uid, 'conversation:updated', serializeConversation(convId, uid));
+  }
   emitMessageToMembers(io, convId, 'message:new', id);
   if (replyToId) emitMessageToMembers(io, convId, 'message:updated', replyToId); // parent's replyCount changed
   if (!hidden && ids.length && io) emitMentions(io, id, convId, me, ids);

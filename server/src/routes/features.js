@@ -51,7 +51,7 @@ const pinnedOthers = db.prepare(`SELECT id FROM messages WHERE conversation_id =
 const setPin = db.prepare('UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?');
 const clearPin = db.prepare('UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = ?');
 const dmOtherMembers = db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?');
-const unarchiveOthers = db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?');
+const unarchiveOthers = db.prepare('UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ? AND conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind = \'general\')');
 
 /** Fire-and-forget AI moderation; never blocks or fails the request. */
 function scheduleModeration(messageId) {

@@ -100,6 +100,7 @@ function ChatSettings({ conv }: { conv: Conversation }) {
         ))}
 
       <div className="sp-toggles">
+        {conv.globalKind !== 'general' && (
         <button
           type="button"
           className="btn ghost small"
@@ -109,6 +110,7 @@ function ChatSettings({ conv }: { conv: Conversation }) {
         >
           {conv.pinned ? 'Unpin chat' : 'Pin chat'}
         </button>
+        )}
         <button
           type="button"
           className="btn ghost small"
@@ -116,7 +118,7 @@ function ChatSettings({ conv }: { conv: Conversation }) {
           data-testid="panel-archive"
           onClick={() => void setArchivedChat(conv, !conv.archived)}
         >
-          {conv.archived ? 'Unarchive' : 'Archive'}
+          {conv.globalKind === 'general' ? (conv.archived ? 'Show #general' : 'Hide #general') : conv.archived ? 'Unarchive' : 'Archive'}
         </button>
         <button
           type="button"

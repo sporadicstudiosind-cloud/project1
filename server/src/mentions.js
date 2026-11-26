@@ -33,7 +33,7 @@ export function saveMentions(messageId, conversationId, body) {
       const members = membersOf.all(cid);
       const byName = new Map(members.map((m) => [String(m.username).toLowerCase(), m.id]));
       const info = convType.get(cid);
-      const isGroup = info?.type === 'group' && !info?.is_global; // no @everyone in the suggestion box
+      const isGroup = info?.type === 'group' && !info?.is_global; // no @everyone in the site-wide channels
       const author = messageAuthor.get(mid)?.user_id ?? null;
 
       const ids = new Set();

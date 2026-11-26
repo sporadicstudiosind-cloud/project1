@@ -1,0 +1,19 @@
+/* #general: site-wide channel row, "Show #general" link, admin drawer row. Existing tokens only. */
+.conv-list .suggestion-box-row.general-row { margin: -4px 8px 12px; width: calc(100% - 16px); }
+.general-row .general-hash { display: inline-flex; align-items: center; color: var(--text-2); }
+.general-row .general-muted { font-size: 12px; opacity: 0.7; }
+.show-general-link {
+  display: block;
+  margin: 0 auto 12px;
+  padding: 4px 10px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.show-general-link:hover { color: var(--text-1); }
+.admin-general { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.admin-general .ag-state { font-size: 13px; color: var(--text-2); }

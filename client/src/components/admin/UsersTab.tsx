@@ -20,6 +20,7 @@ import {
 import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, reportError, SeverityChip, useLoader, useNotice } from './shared'
 import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSections'
 import { AdminThemeGrants } from './AdminThemeGrants'
+import { GeneralReset } from './GeneralReset'
 import { AdminUserStats } from './AdminUserStats'
 import './ux2/ux2.css'
 
@@ -880,6 +881,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
 
       <AdminUserStats me={me} userId={user.id} onOpenFull={onOpenAnalytics ? () => { onClose(); onOpenAnalytics(user.id) } : undefined} />
       <AdminThemeGrants me={me} user={user} />
+      <GeneralReset me={me} user={user} />
 
       <NotesSection
         userId={userId}

@@ -10,6 +10,7 @@ import { useFlip } from '../motion/useFlip'
 import { ConversationRow } from './sidebar/ConversationRow'
 import { FolderTabs } from './sidebar/FolderTabs'
 import { MeCard } from './sidebar/MeCard'
+import { GeneralRow, ShowGeneralLink } from './sidebar/GeneralRow'
 import { readStoredTab, storeTab } from './sidebar/sidebarPrefs'
 import { Icon, IconButton } from './Icon'
 import { FIcon } from './featureIcons'
@@ -42,7 +43,9 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
 
   const everything = useMemo(() => Object.values(state.conversations), [state.conversations])
   // The global suggestion box is pinned below the list, never part of the sorted list or the folder counts.
-  const box = everything.find((c) => c.isGlobal)
+  const box = everything.find((c) => c.isGlobal && c.globalKind !== 'general')
+  // #general sits right below it; hiding it is the per-user "archived" flag (it returns when they are @mentioned).
+  const general = everything.find((c) => c.globalKind === 'general')
   const all = useMemo(() => sortConversations(everything.filter((c) => !c.isGlobal)), [everything])
   const q = filter.trim().toLowerCase()
   const mentioned = (c: Conversation) => !!state.mentioned[c.id]
@@ -64,9 +67,10 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const archivedCount = all.filter((c) => c.archived).length
 
   // Marks every live conversation with unread messages as read, up to its newest message.
-  const unreadTotal = [...live, ...(box ? [box] : [])].reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
+  const globals = [...(box ? [box] : []), ...(general && !general.archived ? [general] : [])]
+  const unreadTotal = [...live, ...globals].reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
   const markAllRead = () => {
-    for (const c of box ? [...live, box] : live) {
+    for (const c of [...live, ...globals]) {
       if (c.unreadCount > 0 && c.lastMessage) actions.markRead(c.id, c.lastMessage.id)
     }
   }
@@ -269,6 +273,8 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
             )}
           </button>
         )}
+        {general && !general.archived && <GeneralRow conv={general} active={general.id === state.activeId} />}
+        {general?.archived && <ShowGeneralLink conv={general} />}
       </div>
 
 

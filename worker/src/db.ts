@@ -25,3 +25,6 @@ export async function batch(db: D1Database, statements: D1PreparedStatement[]) {
 /** `IN (?,?,?)` placeholder list for an array (returns '(NULL)' for empty so SQL stays valid). */
 export const inList = (n: number) => (n ? `(${Array(n).fill('?').join(',')})` : '(NULL)');
 export const now = () => Date.now();
+/** Human label of a site-wide conversation for error messages. */
+export const globalLabel = (conv: { global_kind?: string | null } | null | undefined) =>
+  (conv?.global_kind === 'general' ? '#general' : 'the suggestion box');

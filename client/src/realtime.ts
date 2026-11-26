@@ -50,7 +50,7 @@ export function startRealtime(): () => void {
     if (!conv) void actions.fetchConversation(m.conversationId)
     if (m.userId !== me.id) reportDelivered(m.conversationId, m.id)
 
-    store.dispatch({ type: 'messageArrived', message: m, myId: me.id, countUnread: !(isActive && s.focused) })
+    store.dispatch({ type: 'messageArrived', message: m, myId: me.id, countUnread: !(isActive && s.focused) && m.kind !== 'system' })
 
     // ---- v3:NOTIF ----
     if (m.userId !== me.id) {

@@ -87,7 +87,7 @@ describe('per-chat themes', () => {
   });
 
   it('the suggestion box: only staff can theme it, and staff can override locks', async () => {
-    const box = db.prepare('SELECT id FROM conversations WHERE is_global = 1').get();
+    const box = db.prepare("SELECT id FROM conversations WHERE global_kind = 'suggestions'").get();
     expect(box).toBeTruthy();
     const plain = await makeUser(app, { prefix: 'cm' });
     expect((await setTheme(plain, box.id, 'ocean')).status).toBe(403);
