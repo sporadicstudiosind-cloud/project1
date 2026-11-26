@@ -496,3 +496,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* Toolbar hugs the bubble (set by placeToolbar on hover/focus): overlaps its top corner like other chat apps. */
+.message:not(.mine) .msg-actions { right: auto; left: var(--tb-left, 48px); }
+.message.mine .msg-actions { left: auto; right: var(--tb-right, 4px); }

@@ -79,6 +79,19 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  /** Pin the hover toolbar to the bubble's outer corner instead of the far edge of the row. */
+  const placeToolbar = () => {
+    const row = rootRef.current
+    const bubble = row?.querySelector<HTMLElement>('.bubble, .msg-body, .attach-image, .poll-card')
+    if (!row || !bubble) return
+    const r = row.getBoundingClientRect()
+    const b = bubble.getBoundingClientRect()
+    // Others' messages: the toolbar sits just past the bubble's right edge; your own: just past its left edge.
+    const tw = row.querySelector<HTMLElement>('.msg-actions')?.offsetWidth ?? 240
+    const room = Math.max(0, r.width - tw - 4) // never past the chat's edges
+    row.style.setProperty('--tb-left', `${Math.min(room, Math.max(0, b.right - r.left - 40))}px`)
+    row.style.setProperty('--tb-right', `${Math.min(room, Math.max(0, r.right - b.left - 40))}px`)
+  }
   const reactBtnRef = useRef<HTMLButtonElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
@@ -368,6 +381,8 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       data-new={isNew ? '' : undefined}
       data-bump={goneBump || undefined}
       onContextMenu={onContextMenu}
+      onPointerEnter={placeToolbar}
+      onFocus={placeToolbar}
       {...longPress}
     >
       {hasActions && (
