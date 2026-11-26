@@ -227,7 +227,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
   const id = result.id;
 
   const v = screen?.verdict;
-  if (v?.violation) {
+  if (v?.violation && v.severity !== 'low') {
     flagMessage({
       messageId: id, userId: me, conversationId: convId, body, categories: v.categories, severity: v.severity,
       reason: v.reason, source: 'ai', model: getSetting('moderation_model'), silent: true,
@@ -270,7 +270,7 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
   db.prepare('UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?')
     .run(body, now(), status, mid);
   const v = screen?.verdict;
-  if (v?.violation) {
+  if (v?.violation && v.severity !== 'low') {
     flagMessage({
       messageId: mid, userId: req.user.id, conversationId: convId, body, categories: v.categories, severity: v.severity,
       reason: v.reason, source: 'ai', model: getSetting('moderation_model'), silent: true,

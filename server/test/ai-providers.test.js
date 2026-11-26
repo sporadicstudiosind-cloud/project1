@@ -243,13 +243,13 @@ describe('batching', () => {
     await waitForStatus(ids[1], 'clean');
     await waitForStatus(ids[2], 'flagged');
     await waitForStatus(ids[3], 'clean');
-    await waitForStatus(ids[4], 'flagged');
+    await waitForStatus(ids[4], 'clean'); // low severity counts as fine
 
     expect(reqs('openrouter')).toHaveLength(1);
     expect(reqs('openrouter')[0].blocks.map((b) => b.id).sort((x, y) => x - y)).toEqual([...ids].sort((x, y) => x - y));
     expect(flagsFor(ids[0])[0].severity).toBe('high');
     expect(flagsFor(ids[2])[0].severity).toBe('medium');
-    expect(flagsFor(ids[4])[0].severity).toBe('low');
+    expect(flagsFor(ids[4])).toHaveLength(0); // low severity counts as fine
     expect(hiddenOf(ids[4])).toBe(false);
   }, 20000);
 

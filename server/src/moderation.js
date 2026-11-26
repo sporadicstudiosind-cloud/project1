@@ -226,7 +226,7 @@ export async function sweep() {
         if (!current || current.deleted_at != null || current.body !== r.body) continue;
         if (!verdict) { bumpAttempt(r.id); continue; }
         attempts.delete(r.id);
-        if (!verdict.violation) { setStatus(r.id, 'clean'); continue; }
+        if (!verdict.violation || verdict.severity === 'low') { setStatus(r.id, 'clean'); continue; } // light stuff is fine
         flagMessage({
           messageId: r.id, userId: r.user_id, conversationId: r.conversation_id, body: r.body,
           categories: verdict.categories, severity: verdict.severity, reason: verdict.reason,

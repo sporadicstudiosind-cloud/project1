@@ -372,7 +372,7 @@ export async function sweep(env: Env): Promise<number | null> {
           continue;
         }
         delete ai.st.attempts[String(r.id)];
-        if (!verdict.violation) { clean.push(r.id); continue; }
+        if (!verdict.violation || verdict.severity === 'low') { clean.push(r.id); continue; } // light stuff is fine
         await flagMessage(env, {
           messageId: r.id, userId: r.user_id, conversationId: r.conversation_id, body: r.body,
           categories: verdict.categories, severity: verdict.severity as 'low' | 'medium' | 'high', reason: verdict.reason,

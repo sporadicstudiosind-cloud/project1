@@ -250,7 +250,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     stmt(db, 'UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ?', convId, me),
   ]);
 
-  if (screen?.verdict?.violation) await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
+  if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
 
   const ids = await saveMentions(c.env, mid, convId, text);
   const built = await viewerCopies(c.env, convId, mid, presence);
@@ -297,7 +297,7 @@ r.patch('/:messageId', async (c) => {
 
   await run(c.env.DB, 'UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?',
     text, now(), status, mid);
-  if (screen?.verdict?.violation) await flagBlockViolation(c, screen.verdict, mid, user.id, convId, text);
+  if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, user.id, convId, text);
 
   const presence = await online(c);
   await saveMentions(c.env, mid, convId, text);

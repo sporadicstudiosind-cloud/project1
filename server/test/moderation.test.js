@@ -247,12 +247,10 @@ describe('async moderation', () => {
     expect(forAdmin.moderation.flagId).toBe(flags[0].id);
   });
 
-  it('a low-severity violation is recorded but does not hide the message or add a strike', async () => {
+  it('a low-severity verdict counts as fine: no flag, no strike, not hidden', async () => {
     const { a, b, base } = await pair('low');
-    const id = await sendAndAwaitFlag(a, base, 'MILDWORD ok');
-    const flags = flagsFor(id);
-    expect(flags).toHaveLength(1);
-    expect(flags[0].severity).toBe('low');
+    const id = await sendAndAwaitFlag(a, base, 'MILDWORD ok', 'clean');
+    expect(flagsFor(id)).toHaveLength(0); // light stuff is fine
     expect(strikesOf(a.user.id)).toBe(0);
     expect(hiddenOf(id)).toBe(false);
     expect((await listed(b, base, id)).body).toBe('MILDWORD ok');
