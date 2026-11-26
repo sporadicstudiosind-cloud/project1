@@ -22,7 +22,6 @@ import emojiRoutes from './routes/emoji'; // ---- emoji ----
 import { EMBEDDED } from './embedded-assets';
 import { THEME_IDS } from './themes';
 import themeRoutes from './routes/themes';
-import leaderboardRoutes from './routes/leaderboard'; // ---- prefs ----
 
 export { ChatHub } from './hub';
 
@@ -100,7 +99,6 @@ app.get('/api/meta', async (c) => {
 
 app.route('/api/auth', authRoutes);
 app.route('/api/themes', themeRoutes);
-app.route('/api/leaderboard', leaderboardRoutes); // ---- prefs ----
 app.route('/api/users', userRoutes);
 app.route('/api/conversations/:id/messages', messageRoutes);
 app.route('/api/conversations', conversationRoutes);

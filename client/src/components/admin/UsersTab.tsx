@@ -20,6 +20,7 @@ import {
 import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, reportError, SeverityChip, useLoader, useNotice } from './shared'
 import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSections'
 import { AdminThemeGrants } from './AdminThemeGrants'
+import { AdminUserStats } from './AdminUserStats'
 import './ux2/ux2.css'
 
 const PAGE_SIZE = 50
@@ -876,6 +877,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged }: { userId: number
 
       <StrikesTimeline flags={flags} strikes={user.strikes} />
 
+      <AdminUserStats me={me} userId={user.id} />
       <AdminThemeGrants me={me} user={user} />
 
       <NotesSection

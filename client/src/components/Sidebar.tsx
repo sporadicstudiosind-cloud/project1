@@ -168,9 +168,6 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
             <Icon name="sparkles" />
           </IconButton>
           {/* ---- prefs ---- */}
-          <IconButton label="Leaderboard" testid="leaderboard-button" onClick={() => onDialog({ kind: 'leaderboard' })}>
-            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>🏆</span>
-          </IconButton>
           <IconButton label="New direct message" testid="new-dm-button" onClick={() => onDialog({ kind: 'newDm' })}>
             <Icon name="chat" />
           </IconButton>

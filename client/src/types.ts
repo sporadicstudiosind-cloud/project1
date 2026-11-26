@@ -105,7 +105,6 @@ export type Dialog =
   | { kind: 'group'; conversationId: number }
   | { kind: 'admin' }
   | { kind: 'discover' }
-  | { kind: 'leaderboard' } // ---- prefs ----
 
 // ---- admin & moderation ----
 // ---- v4:CLIENT-ADMIN ----
@@ -427,17 +426,5 @@ export interface PublicUser {
 
 export interface Me {
   prefs?: AccountPrefs
-}
-
-export interface LeaderboardEntry {
-  user: PublicUser
-  achievements: number
-  badges: string[]
-  messages: number
-}
-
-export interface LeaderboardResponse {
-  entries: LeaderboardEntry[]
-  me: { rank: number | null; achievements: number }
 }
 // ---- end prefs ----

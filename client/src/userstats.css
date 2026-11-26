@@ -1,0 +1,16 @@
+.us-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-top: 6px; }
+.us-tile { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; border-radius: 14px; background: var(--surface-inset); border: 1px solid var(--border); min-width: 0; }
+.us-value { font-family: var(--font-display); font-size: 22px; font-weight: 800; line-height: 1.1; color: var(--text-1); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.us-label { font-size: 12.5px; font-weight: 700; color: var(--text-2); }
+.us-sub { font-size: 11.5px; color: var(--text-3); line-height: 1.3; }
+.us-chart { margin: 14px 0 0; }
+.us-chart-title { font-size: 12.5px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
+.us-chart-wrap { position: relative; }
+.us-axis { stroke: var(--border); stroke-width: 1; }
+.us-bar { fill: var(--accent-solid); opacity: .85; }
+.us-bar.is-hover { opacity: 1; }
+.us-tip { position: absolute; bottom: calc(100% + 4px); white-space: nowrap; font-size: 12px; padding: 4px 8px; border-radius: 8px; background: var(--surface); color: var(--text-1); border: 1px solid var(--border); box-shadow: var(--shadow-2); pointer-events: none; }
+.us-dates { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0 0; font-size: 12.5px; }
+.us-dates dt { color: var(--text-3); }
+.us-dates dd { margin: 0; color: var(--text-1); font-weight: 600; }
+.us-skel { height: 160px; border-radius: 14px; background: var(--surface-inset); }

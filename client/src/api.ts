@@ -1,6 +1,5 @@
 import type {
   AccountPrefs,
-  LeaderboardResponse,
   Attachment,
   Conversation,
   CustomStatus,
@@ -112,9 +111,6 @@ export const api = {
   getUser: (id: number) => req<{ user: PublicUser }>('GET', `/users/${id}`),
   updateMe: (patch: ProfilePatch) => req<{ user: Me }>('PATCH', '/users/me', patch),
   // ---- prefs ----
-  leaderboard: () => req<LeaderboardResponse>('GET', '/leaderboard'),
-  setLeaderboardHidden: (userId: number, hidden: boolean) =>
-    req<{ hidden: boolean }>('POST', `/admin/users/${userId}/leaderboard`, { hidden }),
   // ---- end prefs ----
   // ---- v3:PROFILE ----
   /** Sets (or with null, clears) the viewer's custom status. */

@@ -1,3 +1,4 @@
+import { earnedBadges } from '../themes.js';
 import { sweepVoiceRetention } from '../voice-retention.js'; // ---- media ----
 import { wakeModeration } from '../moderation.js';
 import crypto from 'node:crypto';
@@ -744,6 +745,55 @@ router.post('/users/bulk', validate(bulkUsersSchema), (req, res) => {
 });
 
 // GET /users/:id
+// ---- stats ---- GET /users/:id/stats: owner-only per-user statistics (one statement + one 14-day histogram).
+const STATS_SQL = `SELECT u.created_at, u.last_seen, u.role, u.strikes,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND kind = 'user' AND deleted_at IS NULL) AS messages,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at > ?2) AS messages7,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at > ?3) AS messages30,
+  (SELECT MIN(created_at) FROM messages WHERE user_id = ?1 AND kind = 'user') AS first_message,
+  (SELECT MAX(created_at) FROM messages WHERE user_id = ?1 AND kind = 'user') AS last_message,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NOT NULL) AS deleted,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND attachment_type LIKE 'image/%' AND attachment_url NOT LIKE 'https://static.klipy.com/%') AS photos,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND attachment_url LIKE 'https://static.klipy.com/%') AS gifs,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND attachment_type LIKE 'audio/%') AS voice,
+  (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND command IS NOT NULL) AS commands,
+  (SELECT COUNT(*) FROM message_edits WHERE editor_id = ?1) AS edits,
+  (SELECT COUNT(*) FROM reactions WHERE user_id = ?1) AS reactions_given,
+  (SELECT COUNT(*) FROM reactions r JOIN messages m ON m.id = r.message_id WHERE m.user_id = ?1 AND r.user_id != ?1) AS reactions_received,
+  (SELECT COUNT(*) FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.user_id = ?1 AND c.type = 'dm') AS dms,
+  (SELECT COUNT(*) FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id WHERE cm.user_id = ?1 AND c.type = 'group' AND c.is_global = 0) AS groups_in,
+  (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_started,
+  (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1 AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1)) AS people,
+  (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1) AS flags_total,
+  (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1 AND status = 'open') AS flags_open,
+  (SELECT COUNT(*) FROM moderation_flags WHERE user_id = ?1 AND status = 'upheld') AS flags_upheld
+FROM users u WHERE u.id = ?1`;
+const DAILY_SQL = `SELECT CAST(created_at / 86400000 AS INTEGER) AS day, COUNT(*) AS n FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at > ?2 GROUP BY day`;
+router.get('/users/:id/stats', (req, res) => {
+  if (!isOwner(req.user)) throw new HttpError(403, 'Only the owner can see user statistics');
+  const uid = parseId(req.params.id);
+  const now = Date.now();
+  const r0 = db.prepare(STATS_SQL.replace('FROM users u WHERE', ', u.id AS id FROM users u WHERE')).get(uid, now - 7 * 86400000, now - 30 * 86400000);
+  if (!r0) throw new HttpError(404, 'User not found');
+  const row = r0;
+  const since = now - 14 * 86400000;
+  const counts = new Map(db.prepare(DAILY_SQL).all(uid, since).map((d) => [d.day, d.n]));
+  const today = Math.floor(now / 86400000);
+  const days = Array.from({ length: 14 }, (_, i) => { const d = today - 13 + i; return { day: d * 86400000, count: counts.get(d) ?? 0 }; });
+  const badges = earnedBadges(uid);
+  res.json({
+    user: { id: row.id, createdAt: row.created_at, lastSeen: row.last_seen ?? null, role: row.role, strikes: row.strikes ?? 0 },
+    messages: { total: row.messages, last7: row.messages7, last30: row.messages30, firstAt: row.first_message ?? null, lastAt: row.last_message ?? null, deleted: row.deleted, edits: row.edits, commands: row.commands },
+    media: { photos: row.photos, gifs: row.gifs, voice: row.voice },
+    reactions: { given: row.reactions_given, received: row.reactions_received },
+    social: { people: row.people, dms: row.dms, groups: row.groups_in, groupsStarted: row.groups_started },
+    moderation: { flags: row.flags_total, open: row.flags_open, upheld: row.flags_upheld },
+    badges,
+    daily: days,
+  });
+});
+// ---- end stats ----
+
 router.get('/users/:id', requirePerm('view_users'), (req, res) => {
   const uid = parseId(req.params.id);
   const row = userWithCount(uid);
@@ -882,18 +932,6 @@ router.post('/users/:id/themes', validate(themeGrantSchema), (req, res) => {
   res.json({ grantedThemes: list });
 });
 
-// ---- prefs ---- POST /users/:id/leaderboard {hidden} -> {hidden}. Any staff (mod+) may hide/unhide users ranked below them.
-router.post('/users/:id/leaderboard', validate(z.object({ hidden: z.boolean() })), (req, res) => {
-  const uid = parseId(req.params.id);
-  const actor = req.user;
-  const target = userRow(uid);
-  if (!target) throw new HttpError(404, 'User not found');
-  assertCanActOn(actor, target);
-  db.prepare('UPDATE users SET leaderboard_hidden = ? WHERE id = ?').run(req.body.hidden ? 1 : 0, uid);
-  audit(actor.id, 'user.leaderboard_hide', 'user', uid, { hidden: req.body.hidden });
-  res.json({ hidden: req.body.hidden });
-});
-// ---- end prefs ----
 
 // DELETE /users/:id {reason}. Owner only while safety_owner_only_delete is on (otherwise delete_users + hierarchy).
 router.delete('/users/:id', requirePerm('delete_users'), validate(deleteUserSchema), (req, res) => {
