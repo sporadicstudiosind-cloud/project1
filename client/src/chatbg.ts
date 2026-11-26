@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { queuePrefsSync } from './prefsQueue' // ---- prefs ----
 
 // Chat backgrounds are CSS patterns tinted from the current theme: no images, so they cost no storage.
 export const CHAT_BGS = [
@@ -25,11 +26,13 @@ function apply(id: ChatBg) {
   if (id === 'none') delete document.documentElement.dataset.chatBg
   else document.documentElement.dataset.chatBg = id
 }
+export const getChatBg = read // ---- prefs ----
 export function initChatBg() { apply(read()) }
 export function setChatBg(id: ChatBg) {
   try { localStorage.setItem(KEY, id) } catch { /* storage blocked */ }
   apply(id)
   listeners.forEach((l) => l())
+  queuePrefsSync({ chatBg: id }) // ---- prefs ----
 }
 export function useChatBg(): ChatBg {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, read)

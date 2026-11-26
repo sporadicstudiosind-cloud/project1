@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { isOnline, emitToUser } from './socket.js';
 import { effectivePermissions, isSiteAdmin } from './permissions.js';
+import { parsePrefs } from './prefs.js'; // ---- prefs ----
 
 /** Custom status, or null when unset or expired. */
 export function customStatusOf(u, nowMs = Date.now()) {
@@ -19,6 +20,7 @@ export function toPublicUser(u) {
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
     role: u.role ?? 'user', customStatus: customStatusOf(u),
+    bannerColor: u.banner_color ?? null, // ---- prefs ----
   };
 }
 export const toMe = (u) => ({
@@ -26,6 +28,7 @@ export const toMe = (u) => ({
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions: effectivePermissions(u),
+  prefs: parsePrefs(u.prefs), // ---- prefs ----
 });
 /** Owner or admin: sees hidden message bodies and the flag id on messages. */
 export const isAdmin = (viewer) => isSiteAdmin(viewer);
@@ -102,6 +105,7 @@ export function serializeMessageRow(m, viewer = null) {
     createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
     reactions: [...map].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
     kind: m.kind ?? 'user',
+    command: m.command ?? null, // ---- chatfx ----
     moderation: {
       status: m.moderation_status ?? null, hidden,
       ...(admin ? { flagId: db.prepare('SELECT id FROM moderation_flags WHERE message_id = ? ORDER BY id DESC LIMIT 1').get(m.id)?.id ?? null } : {}),

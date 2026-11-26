@@ -181,10 +181,13 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   if (theme !== undefined && !member) throw new HttpError(403, 'Not a member of this conversation');
   if (theme !== undefined && conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, 'Only staff can edit the suggestion box');
   const themeNotice = theme !== undefined ? chatThemeNotice(conv, convId, me, theme, isSiteAdmin(req.user)) : null;
+  // ---- chatfx ---- 1 when staff set a theme that not every member has unlocked (exempt from the re-check on join)
+  const staffThemeFlag = theme != null && isSiteAdmin(req.user) && !chatThemeAvailability(conv, convId).has(theme) ? 1 : 0;
+  // ---- /chatfx ----
   let themeMsgId = null;
   tx(() => {
     if (theme !== undefined) {
-      db.prepare('UPDATE conversations SET theme = ? WHERE id = ?').run(theme, convId);
+      db.prepare('UPDATE conversations SET theme = ?, theme_by_staff = ? WHERE id = ?').run(theme, staffThemeFlag, convId);
       themeMsgId = Number(insertSystemMsg.run(convId, me, themeNotice, now()).lastInsertRowid);
     }
     if (name !== undefined) db.prepare('UPDATE conversations SET name = ? WHERE id = ?').run(name, convId);
@@ -219,6 +222,10 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
       for (const uid of added) insertMember.run(convId, uid, 'member', t);
       touchConv.run(t, convId);
     });
+    // ---- chatfx ---- re-check the chat theme against the new members (staff-set themes are exempt)
+    const resetMsgId = resetThemeIfUnavailable(conv, convId, me);
+    if (resetMsgId) emitMessageToMembers(req.app.get('io'), convId, 'message:new', resetMsgId);
+    // ---- /chatfx ----
     joinRoom(req, added, convId);
     notifyMembers(req, convId, 'conversation:new', added);
     notifyMembers(req, convId, 'conversation:updated', [...before]);
@@ -330,6 +337,20 @@ router.get('/:id/themes', (req, res) => {
   const ok = chatThemeAvailability(conv, convId);
   res.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(req.user) });
 });
+
+// ---- chatfx ----
+/** After members join: when the theme is no longer unlocked for everyone (and not set by staff), clears it and posts a system message. */
+function resetThemeIfUnavailable(conv, convId, me) {
+  const row = db.prepare('SELECT theme, theme_by_staff FROM conversations WHERE id = ?').get(convId);
+  if (!row?.theme || row.theme_by_staff) return null;
+  if (chatThemeAvailability(conv, convId).has(row.theme)) return null;
+  const name = THEMES.find((t) => t.id === row.theme)?.name ?? row.theme;
+  return tx(() => {
+    db.prepare('UPDATE conversations SET theme = NULL, theme_by_staff = 0 WHERE id = ?').run(convId);
+    return Number(insertSystemMsg.run(convId, me, `Chat theme reset: not everyone has ${name}`, now()).lastInsertRowid);
+  });
+}
+// ---- /chatfx ----
 
 /** Validates a new chat theme and returns the system message text announcing it. */
 function chatThemeNotice(conv, convId, me, theme, override = false) {

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { queuePrefsSync } from './prefsQueue' // ---- prefs ----
 
 /** The theme on screen. */
 export type Theme = 'light' | 'dark'
@@ -85,6 +86,7 @@ export function setThemeSetting(setting: ThemeSetting): void {
   markThemeSwitch()
   applyToDocument(setting)
   emit()
+  queuePrefsSync({ mode: setting }) // ---- prefs ----
 }
 
 let switchTimer: number | undefined

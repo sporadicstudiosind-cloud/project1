@@ -164,12 +164,13 @@ function notifyOwner(c: Ctx, s: Settings, actor: UserRow, action: string,
 
 /** Which permission guards one settings key. PATCH /settings checks every key it receives. */
 function keyPermission(k: string): string {
-  if (k.startsWith('safety_')) return 'manage_safety';
+  if (k.startsWith('safety_') || k === 'edit_history_visibility') return 'manage_safety'; // ---- chatfx ----
   if (k === 'role_permissions') return 'manage_permissions';
   if (AI_KEYS.has(k)) return 'manage_ai';
   if (k === 'announcement' || k === 'announcement_starts_at' || k === 'announcement_ends_at') return 'broadcast';
   if (k === 'registration_open' || k === 'registration_mode') return 'manage_invites';
   if (k === 'blocklist' || k === 'severe_filter') return 'manage_blocklist';
+  if (k === 'voice_retention_hours') return 'delete_messages'; // ---- media ----
   return 'manage_settings';
 }
 
@@ -341,9 +342,11 @@ const settingsSchema = z.strictObject({
   safety_transcript_reason: z.boolean().optional(),        // owner only
   safety_notify_owner: z.boolean().optional(),             // owner only
   allow_username_change: z.boolean().optional(),
+  edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
   severe_filter: z.boolean().optional(),
   default_theme: z.enum(THEME_IDS as [string, ...string[]]).optional(),
   themes_unlock_all: z.boolean().optional(),
+  voice_retention_hours: z.number().int().min(0).max(8760).optional(), // ---- media ----
 });
 
 // ---------- stats ----------
@@ -764,6 +767,24 @@ r.post('/users/:id/themes', async (c) => {
   if (updated) await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions)));
   return c.json({ grantedThemes: list });
 });
+
+// ---- prefs ---- POST /users/:id/leaderboard {hidden}: any staff (mod+) may hide/unhide users ranked below them.
+r.post('/users/:id/leaderboard', async (c) => {
+  const env = c.env;
+  const actor = c.get('user');
+  const b = await body(c, z.object({ hidden: z.boolean() }));
+  const uid = idParam(c, 'id');
+  const target = await userRow(env.DB, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid === actor.id) throw new HttpError(403, 'You cannot act on this account');
+  actOnOrThrow(actor, target);
+  await batch(env.DB, [
+    stmt(env.DB, 'UPDATE users SET leaderboard_hidden = ? WHERE id = ?', b.hidden ? 1 : 0, uid),
+    auditStmt(env, actor.id, 'user.leaderboard_hide', 'user', uid, { hidden: b.hidden }),
+  ]);
+  return c.json({ hidden: b.hidden });
+});
+// ---- end prefs ----
 
 r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   const env = c.env;
@@ -1301,6 +1322,10 @@ r.patch('/settings', async (c) => {
   // A new AI key / provider change may unblock the moderation backlog: run it now instead of waiting for a reset.
   if (keys.some((k) => AI_KEYS.has(k as string))) {
     try { await hub(env).scheduleModeration(0); } catch (err) { console.warn('[admin] could not wake moderation', (err as Error)?.message); }
+  }
+  // ---- media ---- retention changed: wake the hub alarm so the voice sweeper runs now
+  if (keys.includes('voice_retention_hours' as any)) {
+    try { await hub(env).wakeVoice(true); } catch (err) { console.warn('[admin] could not wake voice sweeper', (err as Error)?.message); }
   }
   return c.json(await getPublicSettings(env, s));
 });

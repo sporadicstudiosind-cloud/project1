@@ -35,6 +35,8 @@ import {
   type MessageAction,
 } from './chat/MessageMenu'
 import './chat/message.css'
+import { EditedButton } from './chat/EditHistory' // ---- chatfx ----
+import '../chatfx.css'
 // ---- v4:CLIENT-ADMIN imports ----
 import { isStaff } from './admin/access'
 import { RoleBadge } from './RoleBadge'
@@ -426,7 +428,8 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
           </div>
         ) : (
           <div
-            className={`bubble${msg.attachment?.type.startsWith('image/') && !msg.body && !msg.replyTo && !msg.poll && !msg.deleted && !hiddenForMe ? ' bubble-media' : ''}${msg.replyTo ? ' has-quote' : ''}`}
+            className={`bubble${msg.attachment?.type.startsWith('image/') && !msg.body && !msg.replyTo && !msg.poll && !msg.deleted && !hiddenForMe ? ' bubble-media' : ''}${msg.replyTo ? ' has-quote' : ''}${msg.command && !msg.deleted && !hiddenForMe ? ` fx-card fx-${msg.command}` : ''}`}
+            data-command={msg.command && !msg.deleted && !hiddenForMe ? msg.command : undefined}
           >
             {msg.replyTo && (
               <button
@@ -460,7 +463,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
                 )}
                 {msg.body && !msg.poll && (
                   <div className="msg-body" data-testid="message-body">
-                    {renderMarkdown(msg.body, me.username)}
+                    {msg.command === 'shrug' ? msg.body : renderMarkdown(msg.body, me.username)}
                   </div>
                 )}
               </>
@@ -470,11 +473,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
               <AttachmentView attachment={msg.attachment} onOpenImage={() => setLightboxOpen(true)} />
             )}
             {msg.editedAt && !msg.deleted && (
-              <Tooltip label={`Edited ${fullTime(msg.editedAt)}`}>
-                <span className="edited" data-testid="edited-label">
-                  edited
-                </span>
-              </Tooltip>
+              <EditedButton msg={msg} me={me} />
             )}
           </div>
         )}

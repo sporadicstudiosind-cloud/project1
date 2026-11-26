@@ -14,7 +14,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Prom
 
 /** Center-crops the image to a square and downscales it to SIDE_PX, as webp (png if webp is unsupported). */
 export async function downscaleAvatar(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file)
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }) // canvas re-encode below drops all EXIF/GPS
   try {
     const side = Math.min(bitmap.width, bitmap.height)
     const sx = (bitmap.width - side) / 2

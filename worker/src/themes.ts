@@ -1,4 +1,4 @@
-import type { Env } from './env';
+import type { Env, UserRow } from './env';
 import { all, first } from './db';
 import { getAllSettings } from './settings';
 
@@ -101,4 +101,24 @@ export async function earnedBadges(env: Env, userId: number): Promise<string[]> 
   const granted = parseGranted(g?.granted_themes);
   return THEMES.filter((t) => t.req && t.achievement && (granted.includes(t.id) || stats[t.req.stat] >= t.req.count))
     .map((t) => t.achievement!.emoji).slice(0, 12);
+}
+
+// ---- prefs ---- Achievement leaderboard: stats for every non-banned user in ONE D1 statement, ranked in JS.
+export async function leaderboardRanking(env: Env) {
+  const rows = await all<any>(env.DB, `SELECT u.*,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user') AS stat_messages,
+    (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS stat_reactions,
+    (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
+       AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = u.id)) AS stat_people,
+    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS stat_groups
+    FROM users u WHERE u.banned_at IS NULL`);
+  const now = Date.now();
+  const list = rows.map((r) => {
+    const stats: Record<string, number> = { messages: r.stat_messages, reactions: r.stat_reactions, people: r.stat_people, groups: r.stat_groups, days: Math.floor((now - r.created_at) / 86400000) };
+    const granted = parseGranted(r.granted_themes);
+    const earned = THEMES.filter((t) => t.req && t.achievement && (granted.includes(t.id) || stats[t.req.stat] >= t.req.count));
+    return { row: r as UserRow, hidden: r.leaderboard_hidden === 1, achievements: earned.length, badges: earned.map((t) => t.achievement!.emoji).slice(0, 12), messages: r.stat_messages as number };
+  });
+  list.sort((a, b) => b.achievements - a.achievements || b.messages - a.messages || a.row.id - b.row.id);
+  return list;
 }

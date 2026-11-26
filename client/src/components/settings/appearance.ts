@@ -2,6 +2,8 @@
 // per-browser convenience only. Theme lives in theme.ts. Importing this module applies the stored values once,
 // so the page is styled correctly before the settings modal is ever opened.
 
+import { queuePrefsSync } from '../../prefsQueue' // ---- prefs ----
+
 export type Density = 'comfortable' | 'compact'
 export type FontSize = 'S' | 'M' | 'L'
 
@@ -72,16 +74,19 @@ export function applyAppearance(): void {
 export function setDensity(density: Density): void {
   writeStored(KEY_DENSITY, density)
   applyAppearance()
+  queuePrefsSync({ density }) // ---- prefs ----
 }
 
 export function setFontSize(size: FontSize): void {
   writeStored(KEY_FONT_SIZE, size)
   applyAppearance()
+  queuePrefsSync({ fontSize: size }) // ---- prefs ----
 }
 
 export function setReduceMotionPref(value: boolean | null): void {
   writeStored(KEY_REDUCE_MOTION, value === null ? null : value ? 'on' : 'off')
   applyAppearance()
+  queuePrefsSync({ reduceMotion: value }) // ---- prefs ----
 }
 
 let listening = false

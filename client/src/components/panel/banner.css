@@ -1,0 +1,12 @@
+/* ---- prefs ---- profile banner picker + DM hero band */
+.banner-preview { height: 44px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--text-1) 10%, transparent); }
+.banner-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.banner-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-1) 18%, transparent); cursor: pointer; padding: 0; }
+.banner-swatch.is-on { box-shadow: 0 0 0 2px var(--accent-solid); }
+.banner-swatch:focus-visible, .banner-none:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.banner-none { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--text-1) 18%, transparent); background: var(--surface-inset); color: var(--text-1); font: inherit; font-size: 13px; cursor: pointer; }
+.banner-none.is-on { box-shadow: 0 0 0 2px var(--accent-solid); }
+.banner-custom { display: inline-flex; }
+.sp-hero-banner { align-self: stretch; height: 64px; border-radius: 14px; margin-bottom: -40px; }
+.sp-hero-banner + .sp-hero-avatar { position: relative; }
+.sp-hero-banner + .sp-hero-avatar .avatar { box-shadow: 0 0 0 4px var(--surface); }

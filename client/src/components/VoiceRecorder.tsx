@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { actions } from '../actions'
-import { api, errorMessage } from '../api'
+import { api, errorMessage, req } from '../api'
 import { FIcon } from './featureIcons'
 import { Icon, IconButton } from './Icon'
 import './features.css'
+import '../media.css'
 
 const MAX_RECORD_MS = 5 * 60 * 1000
+// ---- media ---- speech-grade settings: mono Opus at 24 kbps keeps a 5 minute clip near 1 MB
+const VOICE_BITRATE = 24000
+let retentionPromise: Promise<number> | null = null
+/** Hours after which voice messages are deleted (0 = never), from /api/meta; cached for the session. */
+function loadRetentionHours(): Promise<number> {
+  retentionPromise ??= req<{ voiceRetentionHours?: number }>('GET', '/meta').then((m) => Number(m.voiceRetentionHours) || 0).catch(() => 0)
+  return retentionPromise
+}
+export function retentionHint(hours: number): string {
+  if (hours <= 0) return ''
+  if (hours < 48) return `Voice messages disappear after ${hours} hour${hours === 1 ? '' : 's'}`
+  const days = Math.round(hours / 24)
+  return `Voice messages disappear after ${days} days`
+}
 
 /** Recording needs both MediaRecorder and getUserMedia; without them the mic button is hidden. */
 export function voiceSupported(): boolean {
@@ -14,7 +29,7 @@ export function voiceSupported(): boolean {
 
 function pickMimeType(): string | undefined {
   if (typeof MediaRecorder.isTypeSupported !== 'function') return undefined
-  return ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t))
+  return ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t))
 }
 
 function formatElapsed(ms: number): string {
@@ -50,6 +65,12 @@ export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) 
   const cancelledRef = useRef(false)
   const startedAtRef = useRef(0)
   const timerRef = useRef<number | null>(null)
+  const [retention, setRetention] = useState(0) // ---- media ----
+  useEffect(() => {
+    let live = true
+    void loadRetentionHours().then((h) => live && setRetention(h))
+    return () => { live = false }
+  }, [])
 
   const releaseMedia = () => {
     if (timerRef.current !== null) {
@@ -79,7 +100,7 @@ export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) 
     setRecording(false)
     if (cancelled || chunks.length === 0) return
     const type = mimeRef.current.split(';')[0]
-    const ext = type.includes('mp4') ? 'mp4' : 'webm'
+    const ext = type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm'
     const file = new File([new Blob(chunks, { type })], `voice-${Date.now()}.${ext}`, { type })
     setSending(true)
     try {
@@ -111,10 +132,14 @@ export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) 
     setError(null)
     cancelledRef.current = false
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, sampleRate: { ideal: 24000 } },
+      })
       streamRef.current = stream
       const mimeType = pickMimeType()
-      const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      const rec = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: VOICE_BITRATE })
+        : new MediaRecorder(stream, { audioBitsPerSecond: VOICE_BITRATE })
       mimeRef.current = rec.mimeType || mimeType || 'audio/webm'
       chunksRef.current = []
       rec.ondataavailable = (e) => {
@@ -146,6 +171,7 @@ export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) 
           <>
             <span className="voice-dot" aria-hidden="true" />
             <span className="voice-timer" data-testid="voice-timer">{formatElapsed(elapsed)}</span>
+            {retention > 0 && <span className="media-voice-hint" data-testid="voice-retention-hint">{retentionHint(retention)}</span>}
             <span className="voice-spacer" />
             <button type="button" className="btn small ghost" data-testid="voice-cancel" onClick={cancel}>
               Cancel
@@ -170,7 +196,7 @@ export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) 
   }
 
   return (
-    <IconButton label="Record voice message" testid="voice-record" disabled={disabled} onClick={() => void start()}>
+    <IconButton label={retention > 0 ? `Record voice message. ${retentionHint(retention)}` : 'Record voice message'} testid="voice-record" disabled={disabled} onClick={() => void start()}>
       <FIcon name="mic" size={18} />
     </IconButton>
   )

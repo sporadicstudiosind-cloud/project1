@@ -22,6 +22,7 @@ import emojiRoutes from './routes/emoji'; // ---- emoji ----
 import { EMBEDDED } from './embedded-assets';
 import { THEME_IDS } from './themes';
 import themeRoutes from './routes/themes';
+import leaderboardRoutes from './routes/leaderboard'; // ---- prefs ----
 
 export { ChatHub } from './hub';
 
@@ -83,6 +84,7 @@ app.get('/api/meta', async (c) => {
     registrationMode: s.registration_mode,
     allowUsernameChange: s.allow_username_change !== false,
     defaultTheme: THEME_IDS.includes(s.default_theme) ? s.default_theme : 'bubblegum',
+    voiceRetentionHours: Number(s.voice_retention_hours) || 0, // ---- media ----
     moderationEnabled: !!s.moderation_enabled,
     aiProviders: s.moderation_enabled ? configuredProviderLabels(c.env, s) : [],
     // GIFs need the feature on AND a KLIPY key (admin-set or the KLIPY_API_KEY secret).
@@ -98,6 +100,7 @@ app.get('/api/meta', async (c) => {
 
 app.route('/api/auth', authRoutes);
 app.route('/api/themes', themeRoutes);
+app.route('/api/leaderboard', leaderboardRoutes); // ---- prefs ----
 app.route('/api/users', userRoutes);
 app.route('/api/conversations/:id/messages', messageRoutes);
 app.route('/api/conversations', conversationRoutes);

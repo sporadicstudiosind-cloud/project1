@@ -9,6 +9,8 @@ import { Avatar, PresenceDot } from '../Avatar'
 import { PROFILE_EVENT, type ProfileDetail } from './panelEvents'
 import { setBlockedUser } from './panelActions'
 import { useEscapeAndOutside } from './useDismiss'
+import { bannerStyle } from './banner'
+import { useMyLeaderboardRank } from '../leaderboardRank' // ---- prefs ----
 import './panel.css'
 
 type Anchor = { x: number; y: number } | HTMLElement
@@ -38,6 +40,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const point = anchorPoint(anchor)
+  const rank = useMyLeaderboardRank(userId === me?.id) // ---- prefs ----
 
   useEffect(() => {
     let cancelled = false
@@ -112,7 +115,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
       data-testid="profile-card"
       style={{ left: pos?.left ?? point.x, top: pos?.top ?? point.y, visibility: pos ? 'visible' : 'hidden' }}
     >
-      <div className="pc-banner" style={{ background: user?.avatarColor ?? 'var(--accent)' }} aria-hidden="true" />
+      <div className="pc-banner" style={user?.bannerColor ? { ...bannerStyle(user.bannerColor), opacity: 1 } : { background: user?.avatarColor ?? 'var(--accent)' }} aria-hidden="true" />
       <div className="pc-body">
         <div className="pc-avatar">
           {user ? (
@@ -144,6 +147,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
                 {data.badges.map((b, i) => <span key={i}>{b}</span>)}
               </div>
             )}
+            {rank != null && <div className="pc-meta" data-testid="profile-rank">#{rank} on the leaderboard</div>}
             {user.bio && <p className="pc-bio">{user.bio}</p>}
             <div className="pc-meta">
               Joined {new Date(user.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}

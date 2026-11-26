@@ -4,6 +4,8 @@ import { loadBlocks } from './featureActions'
 import { reportDeliveredFor } from './receipts'
 import { socket } from './socket'
 import { store } from './store'
+import { applyAccountPrefs, stopPrefsSync } from './prefsSync' // ---- prefs ----
+import { flushPrefsSync } from './prefsQueue'
 import type { Attachment, Conversation, Me, Message, PublicUser } from './types'
 // ---- v3:COMPOSER ----
 import { describeSendError, isPolicyRejection } from './composerErrors'
@@ -67,6 +69,7 @@ function markRead(conversationId: number, messageId?: number): void {
 }
 
 async function afterAuth(): Promise<void> {
+  applyAccountPrefs(store.getState().me?.prefs) // ---- prefs ----
   void loadBlocks().catch(() => {})
   try {
     await refreshConversations()
@@ -344,16 +347,19 @@ export const actions = {
   },
 
   async logout(): Promise<void> {
+    await flushPrefsSync() // ---- prefs ----
     try {
       await api.logout()
     } catch {
       // Clear local state regardless.
     }
+    stopPrefsSync() // ---- prefs ----
     store.dispatch({ type: 'me', me: null })
   },
 
   /** Drops the session locally (used after deleting the account). */
   clearSession(): void {
+    stopPrefsSync() // ---- prefs ----
     store.dispatch({ type: 'me', me: null })
   },
 

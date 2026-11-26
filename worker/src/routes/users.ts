@@ -9,6 +9,7 @@ import { requireAuth, query, body, online, later, HttpError, type Ctx } from '..
 import { usernameSchema } from '../validation';
 import { isStaff } from '../permissions';
 import { canUseTheme, earnedBadges } from '../themes';
+import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs'; // ---- prefs ----
 
 const r = new Hono<AppEnv>();
 r.use('*', requireAuth);
@@ -32,6 +33,8 @@ const patchMeSchema = z.object({
   readReceipts: z.boolean().optional(),
   discoverable: z.boolean().optional(),
   theme: z.string().max(32).nullable().optional(), // palette id or null (Auto); must be unlocked
+  prefs: prefsSchema.optional(), // ---- prefs ---- partial; merged into the stored prefs
+  bannerColor: bannerColorSchema.nullable().optional(), // ---- prefs ----
   customStatus: z.object({
     text: z.string().trim().max(80).default(''),
     emoji: z.string().trim().max(16).default(''),
@@ -48,6 +51,7 @@ const PATCH_COLUMNS = {
   readReceipts: 'read_receipts',
   discoverable: 'discoverable',
   theme: 'theme',
+  bannerColor: 'banner_color', // ---- prefs ----
 } as const;
 
 // GET /api/users/search?q=  (declared before /:id so "search" is not treated as an id)
@@ -148,6 +152,13 @@ r.patch('/me', async (c) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     }
+  }
+  // ---- prefs ----
+  if (input.prefs !== undefined) {
+    const merged = mergePrefs(me.prefs, input.prefs);
+    if (merged === null) throw new HttpError(400, 'prefs: too large');
+    sets.push('prefs = ?');
+    vals.push(merged);
   }
   // Custom status: null or an empty status clears all three columns; expired statuses are hidden by the serializer.
   if (input.customStatus !== undefined) {

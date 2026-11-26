@@ -1,3 +1,4 @@
+import { compressImageForUpload } from '../../media/compressImage' // ---- media ----
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
@@ -10,6 +11,8 @@ import { UserResults } from '../UserResults'
 import { IconButton } from '../Icon'
 import { FIcon } from '../featureIcons'
 import { dispatchProfile } from './panelEvents'
+import { bannerStyle } from './banner' // ---- prefs ----
+import './banner.css'
 import {
   changeNotifyLevel,
   changeSlowMode,
@@ -179,6 +182,9 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
   return (
     <div className="info-tab">
       <section className="sp-hero">
+        {(profile?.user.bannerColor ?? other.bannerColor) && (
+          <div className="sp-hero-banner" data-testid="panel-banner" style={bannerStyle(profile?.user.bannerColor ?? other.bannerColor)} aria-hidden="true" />
+        )}
         <div className="avatar-wrap sp-hero-avatar">
           <Avatar name={other.displayName} color={other.avatarColor} url={other.avatarUrl} size={84} />
           <PresenceDot user={other} />
@@ -265,7 +271,7 @@ function GroupPhotoControls({ conv }: { conv: Conversation }) {
     if (file.size > 2 * 1024 * 1024) { toast.error('Images can be up to 2 MB'); return }
     setBusy(true)
     try {
-      const up = await api.upload(file)
+      const up = await api.upload(await compressImageForUpload(file, { maxSide: 512 })) // ---- media ---- strips metadata
       await set(up.url)
     } catch (e) {
       toast.error(errorMessage(e))

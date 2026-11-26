@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { applyTheme, currentTheme } from '../../theme'
+import { currentTheme, setThemeSetting } from '../../theme'
 import { ThemeGallery } from './ThemeGallery'
 import { ChatBackgroundPicker } from './ChatBackgroundPicker'
 import type { Me } from '../../types'
@@ -31,16 +31,7 @@ function storedThemeChoice(): ThemeChoice {
 }
 
 function chooseTheme(choice: ThemeChoice): void {
-  if (choice === 'system') {
-    document.documentElement.removeAttribute('data-theme')
-    try {
-      localStorage.removeItem(THEME_KEY)
-    } catch {
-      // Not persisted.
-    }
-    return
-  }
-  applyTheme(choice)
+  setThemeSetting(choice) // ---- prefs ---- also syncs to the account
 }
 
 const DENSITY_OPTIONS: { value: Density; label: string; hint: string }[] = [

@@ -1,6 +1,7 @@
 import type { Env, UserRow } from './env';
 import { all, first, inList } from './db';
 import { isStaff, effectivePermissions } from './permissions';
+import { parsePrefs } from './prefs'; // ---- prefs ----
 
 // Port of server/src/serialize.js. D1 allows ~50 queries per Worker invocation on the free plan, so everything is
 // BULK: serializing 1 or 50 messages costs the same fixed handful of queries.
@@ -24,6 +25,7 @@ export function toPublicUser(u: any, online: Set<number> = new Set()) {
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && online.has(u.id),
     role: u.role ?? 'user', customStatus: customStatusOf(u),
+    bannerColor: u.banner_color ?? null, // ---- prefs ----
   };
 }
 /**
@@ -35,6 +37,7 @@ export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: s
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions,
+  prefs: parsePrefs(u.prefs), // ---- prefs ----
 });
 
 const group = <T, K>(rows: T[], key: (r: T) => K) => {
@@ -130,6 +133,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
       createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
       reactions: [...rx].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
       kind: m.kind ?? 'user',
+      command: m.command ?? null, // ---- chatfx ----
       moderation: { status: m.moderation_status ?? null, hidden, ...(admin ? { flagId: flagMap.get(m.id) ?? null } : {}) },
       mentions: (mentionBy.get(m.id) ?? []).map((x) => x.user_id),
       poll,

@@ -72,6 +72,7 @@ export interface Message {
   deleted: boolean
   reactions: Reaction[]
   kind?: 'user' | 'system'
+  command?: 'roll' | 'flip' | '8ball' | 'shrug' | null // ---- chatfx ----
   moderation?: MessageModeration | null
 }
 
@@ -104,6 +105,7 @@ export type Dialog =
   | { kind: 'group'; conversationId: number }
   | { kind: 'admin' }
   | { kind: 'discover' }
+  | { kind: 'leaderboard' } // ---- prefs ----
 
 // ---- admin & moderation ----
 // ---- v4:CLIENT-ADMIN ----
@@ -407,3 +409,35 @@ export interface Me {
   permissions?: string[]
 }
 // ---- end v4:CLIENT-ADMIN ----
+
+// ---- prefs ----
+export interface AccountPrefs {
+  mode?: 'system' | 'light' | 'dark'
+  chatBg?: 'none' | 'dots' | 'grid' | 'waves' | 'confetti' | 'glow' | 'stripes'
+  density?: 'comfortable' | 'compact'
+  fontSize?: 'S' | 'M' | 'L'
+  /** null = follow the operating system. */
+  reduceMotion?: boolean | null
+}
+
+export interface PublicUser {
+  /** Profile banner color (#rrggbb), or null for none. */
+  bannerColor?: string | null
+}
+
+export interface Me {
+  prefs?: AccountPrefs
+}
+
+export interface LeaderboardEntry {
+  user: PublicUser
+  achievements: number
+  badges: string[]
+  messages: number
+}
+
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[]
+  me: { rank: number | null; achievements: number }
+}
+// ---- end prefs ----

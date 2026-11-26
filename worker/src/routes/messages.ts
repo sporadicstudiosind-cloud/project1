@@ -11,12 +11,13 @@ import {
 } from '../http';
 import { serializeMessage, serializeMessageForViewers, serializeMessages } from '../serialize';
 import { emitToUsers } from '../hub';
-import { getSetting } from '../settings';
+import { getSetting, audit, permissionsFor } from '../settings';
+import { applyCommand } from '../commands'; // ---- chatfx ----
 import { isModerationActive, queueModeration, classifyNow, flagMessage } from '../moderation';
 import { saveMentions, emitMentions } from '../mentions';
 import { screenBlocklist, recordBlocklistFlags, type BlocklistMatch } from '../blocklist';
 import { searchMessagesHandler } from './conversations';
-import { isSiteAdmin } from '../permissions';
+import { isSiteAdmin, isStaff } from '../permissions';
 import { GIF_URL_RE } from '../gifs';
 import { notifyNewMessage } from '../push';
 
@@ -41,8 +42,8 @@ function parseId(value: string | undefined) {
   return n;
 }
 
-const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id, command)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** Parses :id and checks membership (404 / 403). */
 async function ctx(c: Ctx) {
@@ -208,8 +209,14 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
   const { user, convId, conv, member, input } = p;
   const db = c.env.DB;
   const me = user.id;
-  const { body: text, replyToId, attachment } = input;
+  const { replyToId, attachment } = input;
+  let text = input.body;
   const clientId = input.clientId || null;
+  // ---- chatfx ---- /roll /flip /8ball /shrug: the body becomes the result (randomness is server-side); it then goes through
+  // the blocklist and moderation like any message. Unknown /commands stay normal text.
+  const fun = text ? applyCommand(text) : null;
+  if (fun) text = fun.body;
+  // ---- /chatfx ----
   if (!text && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
   const presence = await online(c);
 
@@ -242,7 +249,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
 
   const t = now();
   const mid = (await run(db, insertMsgSql, convId, me, text, replyToId ?? null,
-    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId)).lastInsertRowid;
+    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId, fun?.command ?? null)).lastInsertRowid;
   await batch(db, [
     stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
@@ -284,6 +291,7 @@ r.patch('/:messageId', async (c) => {
   const row = await loadMessage(c, convId, mid);
   if (row.user_id !== user.id) throw new HttpError(403, 'Only the author can edit this message');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
+  if (['roll', 'flip', '8ball'].includes(row.command)) throw new HttpError(400, 'Command results cannot be edited'); // ---- chatfx ----
   const text = input.body;
   const hits = await screenBlocklist(c.env, text);
 
@@ -295,8 +303,13 @@ r.patch('/:messageId', async (c) => {
     status = screen.status;
   }
 
-  await run(c.env.DB, 'UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?',
-    text, now(), status, mid);
+  const editedAt = now();
+  await batch(c.env.DB, [
+    // ---- chatfx ---- keep the previous body in the edit history
+    stmt(c.env.DB, 'INSERT INTO message_edits (message_id, body, edited_at, editor_id) VALUES (?, ?, ?, ?)', mid, row.body, editedAt, user.id),
+    stmt(c.env.DB, 'UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?',
+      text, editedAt, status, mid),
+  ]);
   if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, user.id, convId, text);
 
   const presence = await online(c);
@@ -324,11 +337,45 @@ r.delete('/:messageId', async (c) => {
     await batch(c.env.DB, [
       stmt(c.env.DB, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`, now(), mid),
       stmt(c.env.DB, 'DELETE FROM reactions WHERE message_id = ?', mid),
+      stmt(c.env.DB, 'DELETE FROM message_edits WHERE message_id = ?', mid), // ---- chatfx ----
     ]);
     emitMessage(c, convId, 'message:updated', mid, await online(c));
   }
   return c.body(null, 204);
 });
+
+// ---- chatfx ---- edit history. Visibility: setting edit_history_visibility ('everyone' | 'staff' | 'off'). The author always
+// sees their own history. A hidden (moderated) message follows the message's own rule (staff viewers and the author).
+async function isEditStaff(c: Ctx, user: any) {
+  return isSiteAdmin(user.role) || (await permissionsFor(c.env, user.role)).includes('delete_messages');
+}
+r.get('/:messageId/edits', async (c) => {
+  const { convId } = await ctx(c);
+  const user = c.get('user');
+  const mid = parseId(c.req.param('messageId'));
+  const row = await loadMessage(c, convId, mid);
+  if (row.user_id !== user.id) {
+    const mode = (await getSetting(c.env, 'edit_history_visibility')) ?? 'everyone';
+    if (mode === 'off') throw new HttpError(403, 'Edit history is turned off');
+    if (mode === 'staff' && !(await isEditStaff(c, user))) throw new HttpError(403, 'Edit history is only visible to staff');
+    if (row.hidden_at != null && !isStaff(user.role)) throw new HttpError(403, 'Not allowed to view this message');
+  }
+  if (row.deleted_at != null) return c.json({ edits: [] });
+  const rows = await all<{ body: string; edited_at: number }>(c.env.DB, 'SELECT body, edited_at FROM message_edits WHERE message_id = ? ORDER BY id ASC', mid);
+  return c.json({ edits: rows.map((e) => ({ body: e.body, editedAt: e.edited_at })) });
+});
+r.delete('/:messageId/edits', async (c) => {
+  const { convId } = await ctx(c);
+  const user = c.get('user');
+  const mid = parseId(c.req.param('messageId'));
+  await loadMessage(c, convId, mid);
+  if (!(await isEditStaff(c, user))) throw new HttpError(403, 'Staff only');
+  const cnt = await first<{ n: number }>(c.env.DB, 'SELECT COUNT(*) AS n FROM message_edits WHERE message_id = ?', mid);
+  await run(c.env.DB, 'DELETE FROM message_edits WHERE message_id = ?', mid);
+  await audit(c.env, user.id, 'message.edits_clear', 'message', mid, { conversationId: convId, count: cnt?.n ?? 0 });
+  return c.body(null, 204);
+});
+// ---- /chatfx ----
 
 // --- reactions (toggle) ---
 r.post('/:messageId/reactions', async (c) => {

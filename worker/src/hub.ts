@@ -27,6 +27,7 @@ export class ChatHub extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, staff ? [`user:${userId}`, 'staff'] : [`user:${userId}`]);
     server.serializeAttachment({ userId, staff } satisfies Attachment);
     if (!wasOnline) this.ctx.waitUntil(this.announcePresence(userId, true));
+    this.ctx.waitUntil(this.wakeVoice(false)); // ---- media ---- keep the voice sweeper alarm chain alive
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -224,7 +225,28 @@ export class ChatHub extends DurableObject<Env> {
       const soon = Date.now() + FLUSH_MS;
       at = at == null ? soon : Math.min(at, soon);
     }
+    // ---- media ---- voice auto-delete step (<= ~10 queries, <= 25 deletions per tick; re-armed at most 10 min out)
+    try {
+      if (Date.now() >= this.voiceDueAt) {
+        const { sweepVoice, VOICE_INTERVAL_MS } = await import('./voice-retention');
+        const v = await sweepVoice(this.env);
+        this.voiceDueAt = v.retention ? Date.now() + (v.more ? 5000 : VOICE_INTERVAL_MS) : Number.MAX_SAFE_INTEGER;
+      }
+    } catch (err) {
+      console.warn('[hub] voice sweep failed, will retry', (err as Error)?.message);
+      this.voiceDueAt = Date.now() + 60_000;
+    }
+    if (this.voiceDueAt < Number.MAX_SAFE_INTEGER) at = at == null ? this.voiceDueAt : Math.min(at, this.voiceDueAt);
     if (at != null) await this.ctx.storage.setAlarm(at);
+  }
+  // ---- media ----
+  private voiceDueAt = 0;
+  /** Settings changed (or a socket connected): make sure an alarm runs soon so the voice sweeper starts/stops. */
+  async wakeVoice(force = true) {
+    if (force) this.voiceDueAt = 0;
+    const current = await this.ctx.storage.getAlarm();
+    const at = Date.now() + (force ? 1000 : 30 * 60_000);
+    if (current == null || current > at) await this.ctx.storage.setAlarm(at);
   }
 }
 

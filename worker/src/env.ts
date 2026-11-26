@@ -38,6 +38,7 @@ export interface UserRow {
   avatar_color: string; avatar_url: string | null; status: string; last_seen: number | null; created_at: number;
   token_version: number; role: string; banned_at: number | null; ban_reason: string | null;
   suspended_until: number | null; strikes: number; read_receipts: number; discoverable?: number; theme?: string | null; granted_themes?: string | null;
+  prefs?: string | null; banner_color?: string | null; leaderboard_hidden?: number; // ---- prefs ----
 }
 
 // perms: the signed-in staff user's effective permissions (set by requireStaff on /api/admin routes).

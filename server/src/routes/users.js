@@ -7,6 +7,7 @@ import { isStaff } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
 import { canUseTheme, earnedBadges } from '../themes.js';
+import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs.js'; // ---- prefs ----
 
 const router = Router();
 router.use(requireAuth);
@@ -30,6 +31,8 @@ const patchMeSchema = z.object({
   readReceipts: z.boolean().optional(),
   discoverable: z.boolean().optional(),
   theme: z.string().max(32).nullable().optional(), // palette id or null (Auto); must be unlocked
+  prefs: prefsSchema.optional(), // ---- prefs ---- partial; merged into the stored prefs
+  bannerColor: bannerColorSchema.nullable().optional(), // ---- prefs ----
   customStatus: z.object({
     text: z.string().trim().max(80).default(''),
     emoji: z.string().trim().max(16).default(''),
@@ -46,6 +49,7 @@ const PATCH_COLUMNS = {
   readReceipts: 'read_receipts',
   discoverable: 'discoverable',
   theme: 'theme',
+  bannerColor: 'banner_color', // ---- prefs ----
 };
 
 // GET /api/users/search?q=  (registered before /:id so "search" is not treated as an id)
@@ -150,6 +154,13 @@ router.patch('/me', validate(patchMeSchema), (req, res) => {
     const clear = cs === null || (!cs.text && !cs.emoji);
     sets.push('status_text = ?', 'status_emoji = ?', 'status_expires_at = ?');
     vals.push(clear ? null : cs.text, clear ? null : cs.emoji, clear ? null : cs.expiresAt);
+  }
+  // ---- prefs ----
+  if (req.body.prefs !== undefined) {
+    const merged = mergePrefs(req.user.prefs, req.body.prefs);
+    if (merged === null) throw new HttpError(400, 'prefs: too large');
+    sets.push('prefs = ?');
+    vals.push(merged);
   }
   if (sets.length) {
     db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, req.user.id);

@@ -10,6 +10,8 @@ import { Notice, StatusChip, useLoader, useNotice } from './shared'
 import { KlipyKeyField } from './KlipyKeyField'
 import { CustomEmojiAdmin } from './CustomEmojiAdmin'
 import { ThemeAdmin } from './ThemeAdmin'
+import { VoiceRetentionAdmin } from './VoiceRetentionAdmin' // ---- media ----
+import { EditHistoryAdmin } from './EditHistoryAdmin' // ---- chatfx ----
 import '../../themegallery.css'
 
 const MAX_ANNOUNCEMENT = 500
@@ -1258,6 +1260,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
           </section>
 
           <ThemeAdmin />
+          <VoiceRetentionAdmin /> {/* ---- media ---- */}
           <CustomEmojiAdmin me={me} />
 
           <section id="settings-content" className="admin-panel settings-section" aria-labelledby="settings-content-title">
@@ -1341,6 +1344,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
                     onChange={(v) => set('allow_username_change', v)}
                   />
                 </fieldset>
+                <EditHistoryAdmin me={me} /> {/* ---- chatfx ---- */}
               </>
             ) : (
               <p className="help-text">Safety settings need a newer server version.</p>

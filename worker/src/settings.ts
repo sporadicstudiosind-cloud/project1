@@ -62,8 +62,10 @@ export const SETTING_DEFAULTS = {
   safety_transcript_reason: false,      // admin transcript views need ?reason= (>= 3 characters)
   safety_notify_owner: true,            // destructive actions by others push staff:action to the owner
   allow_username_change: true,
+  edit_history_visibility: 'everyone' as 'everyone' | 'staff' | 'off', // ---- chatfx ---- owner only
   severe_filter: true,                  // built-in pre-AI slur filter (manage_blocklist)
   default_theme: 'bubblegum',           // theme for accounts set to Auto
+  voice_retention_hours: 0,             // ---- media ---- 0 = keep voice messages forever; else auto-delete after N hours (max 8760)
   themes_unlock_all: false,             // everyone gets every theme without unlocking          // users may change their own @handle (PATCH /api/users/me {username})
   klipy_api_key: '',                    // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                   // effective only when a KLIPY key is set

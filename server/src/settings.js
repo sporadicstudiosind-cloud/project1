@@ -52,8 +52,10 @@ export const SETTING_DEFAULTS = {
   safety_transcript_reason: false,   // private transcripts need ?reason= (recorded in the audit)
   safety_notify_owner: true,         // owner gets staff:action for destructive actions by other staff
   allow_username_change: true,
+  edit_history_visibility: 'everyone', // ---- chatfx ---- 'everyone' | 'staff' | 'off' (owner only)
   severe_filter: true,              // built-in pre-AI slur filter (manage_blocklist)
   default_theme: 'bubblegum',        // theme for accounts set to Auto
+  voice_retention_hours: 0,          // ---- media ---- 0 = keep voice messages forever; else auto-delete after N hours (max 8760)
   themes_unlock_all: false,          // everyone gets every theme without unlocking       // users may change their own username (PATCH /api/users/me)
 };
 

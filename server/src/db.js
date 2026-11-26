@@ -86,6 +86,11 @@ addCol('users', userCols, 'suspended_until', 'suspended_until INTEGER');        
 addCol('users', userCols, 'theme', 'theme TEXT'); // chosen palette id; NULL = site default (Auto)
 addCol('users', userCols, 'granted_themes', 'granted_themes TEXT'); // JSON array of locked theme ids unlocked by staff; NULL = none
 addCol('users', userCols, 'discoverable', 'discoverable INTEGER NOT NULL DEFAULT 1'); // public profile: shown in Discover + search
+// ---- prefs ----
+addCol('users', userCols, 'prefs', 'prefs TEXT'); // JSON appearance prefs (whitelisted, see prefs.js); NULL = none saved
+addCol('users', userCols, 'banner_color', 'banner_color TEXT'); // #rrggbb profile banner; NULL = none
+addCol('users', userCols, 'leaderboard_hidden', 'leaderboard_hidden INTEGER NOT NULL DEFAULT 0'); // staff-hidden from the leaderboard
+// ---- end prefs ----
 addCol('users', userCols, 'strikes', 'strikes INTEGER NOT NULL DEFAULT 0');      // cached count of non-dismissed flags
 const convCols = db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name);
 addCol('conversations', convCols, 'theme', 'theme TEXT'); // per-chat palette id; NULL = each member's own theme
@@ -287,6 +292,21 @@ export function joinGlobalConversation(userId) {
 }
 ensureGlobalConversation();
 
+// ---- chatfx ---- fun commands, edit history, staff-set chat themes
+{
+  addCol('messages', db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name), 'command', 'command TEXT'); // 'roll'|'flip'|'8ball'|'shrug'
+  addCol('conversations', db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name), 'theme_by_staff', 'theme_by_staff INTEGER DEFAULT 0');
+  db.exec(`CREATE TABLE IF NOT EXISTS message_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    edited_at INTEGER NOT NULL,
+    editor_id INTEGER REFERENCES users(id) ON DELETE SET NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_message_edits_msg ON message_edits(message_id, id);`);
+}
+// ---- /chatfx ----
+
 let depth = 0;
 export function tx(fn) {
   if (depth > 0) return fn();
@@ -297,3 +317,7 @@ export function tx(fn) {
   finally { depth--; }
 }
 
+// ---- perf ---- same indexes as worker/migrations/0016_perf_indexes.sql
+db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_voice_age ON messages(created_at) WHERE deleted_at IS NULL AND attachment_type LIKE 'audio/%';
+CREATE INDEX IF NOT EXISTS idx_reactions_user ON reactions(user_id, message_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_creator ON conversations(created_by, type);`);

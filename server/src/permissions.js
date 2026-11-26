@@ -83,6 +83,7 @@ export const assignableRoles = (actor) => ROLES.filter((r) => rankOf(r) < rankOf
 // Settings key -> permission that governs changing it. Anything not listed needs manage_settings,
 // except safety_* keys (manage_safety, owner only).
 const SETTING_PERMISSION = {
+  voice_retention_hours: 'delete_messages', // ---- media ----
   openrouter_api_key: 'manage_ai',
   gemini_api_key: 'manage_ai',
   groq_api_key: 'manage_ai',
@@ -114,6 +115,7 @@ const SETTING_PERMISSION = {
   announcement_starts_at: 'broadcast',
   announcement_ends_at: 'broadcast',
   role_permissions: 'manage_permissions',
+  edit_history_visibility: 'manage_safety', // ---- chatfx ----
 };
 
 export function permissionForSetting(key) {

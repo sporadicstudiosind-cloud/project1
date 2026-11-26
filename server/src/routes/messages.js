@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween } from '../middleware.js';
 import { serializeMessage, serializeMessageRow, emitMessageToMembers } from '../serialize.js';
-import { getSetting } from '../settings.js';
-import { isSiteAdmin } from '../permissions.js';
+import { getSetting, audit } from '../settings.js';
+import { isSiteAdmin, can } from '../permissions.js';
+import { applyCommand } from '../commands.js'; // ---- chatfx ----
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
 import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
@@ -27,8 +28,8 @@ function parseId(value) {
   return n;
 }
 
-const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id, command)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 const findMsg = db.prepare('SELECT * FROM messages WHERE id = ? AND conversation_id = ?');
 const replyTarget = db.prepare('SELECT conversation_id FROM messages WHERE id = ?');
 const findReaction = db.prepare('SELECT 1 AS hit FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?');
@@ -168,7 +169,13 @@ router.post('/', validate(postSchema), async (req, res) => {
 // ---- schedule ---- The send pipeline, shared by POST / and scheduled delivery (schedule.js). Returns {status, json}; throws HttpError.
 export async function sendMessage({ io, user, convId, conv, member, input, origin = '' }) {
   const me = user.id;
-  const { body, replyToId, attachment, clientId } = input;
+  let { body } = input;
+  const { replyToId, attachment, clientId } = input;
+  // ---- chatfx ---- /roll /flip /8ball /shrug: the body becomes the result (randomness is server-side); it then goes through
+  // the blocklist and moderation like any message. Unknown /commands stay normal text.
+  const fun = body ? applyCommand(body) : null;
+  if (fun) body = fun.body;
+  // ---- /chatfx ----
   if (!body && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
 
   // Idempotent retry: same sender + conversation + clientId within 10 minutes returns the stored message.
@@ -214,7 +221,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     if (dup) return { id: dup.id, duplicate: true };
     const info = insertMsg.run(
       convId, me, body, replyToId ?? null,
-      attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId ?? null,
+      attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId ?? null, fun?.command ?? null,
     );
     const mid = Number(info.lastInsertRowid);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, convId);
@@ -255,6 +262,7 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
   const row = loadMessage(convId, mid);
   if (row.user_id !== req.user.id) throw new HttpError(403, 'Only the author can edit this message');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
+  if (['roll', 'flip', '8ball'].includes(row.command)) throw new HttpError(400, 'Command results cannot be edited'); // ---- chatfx ----
   const { body } = req.body;
 
   const flagHits = screenForBlocklist(body);
@@ -267,8 +275,13 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
     status = screen.error ? 'error' : 'clean';
   }
 
-  db.prepare('UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?')
-    .run(body, now(), status, mid);
+  const editedAt = now();
+  tx(() => {
+    // ---- chatfx ---- keep the previous body in the edit history
+    db.prepare('INSERT INTO message_edits (message_id, body, edited_at, editor_id) VALUES (?, ?, ?, ?)').run(mid, row.body, editedAt, req.user.id);
+    db.prepare('UPDATE messages SET body = ?, edited_at = ?, moderation_status = COALESCE(?, moderation_status) WHERE id = ?')
+      .run(body, editedAt, status, mid);
+  });
   const v = screen?.verdict;
   if (v?.violation && v.severity !== 'low') {
     flagMessage({
@@ -298,11 +311,42 @@ router.delete('/:messageId', (req, res) => {
       db.prepare(`UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`)
         .run(now(), mid);
       db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
+      db.prepare('DELETE FROM message_edits WHERE message_id = ?').run(mid); // ---- chatfx ----
     });
     emitMessageToMembers(req.app.get('io'), convId, 'message:updated', mid);
   }
   res.status(204).end();
 });
+
+// ---- chatfx ---- edit history. Visibility: setting edit_history_visibility ('everyone' | 'staff' | 'off'). The author always
+// sees their own history. A hidden (moderated) message follows the message's own rule: site admins and the author only.
+const isEditStaff = (user) => isSiteAdmin(user) || can(user, 'delete_messages');
+router.get('/:messageId/edits', (req, res) => {
+  const { convId } = ctx(req);
+  const mid = parseId(req.params.messageId);
+  const row = loadMessage(convId, mid);
+  const isAuthor = row.user_id === req.user.id;
+  const mode = getSetting('edit_history_visibility') ?? 'everyone';
+  if (!isAuthor) {
+    if (mode === 'off') throw new HttpError(403, 'Edit history is turned off');
+    if (mode === 'staff' && !isEditStaff(req.user)) throw new HttpError(403, 'Edit history is only visible to staff');
+    if (row.hidden_at != null && !isSiteAdmin(req.user)) throw new HttpError(403, 'Not allowed to view this message');
+  }
+  if (row.deleted_at != null) return res.json({ edits: [] });
+  const edits = db.prepare('SELECT body, edited_at FROM message_edits WHERE message_id = ? ORDER BY id ASC').all(mid)
+    .map((e) => ({ body: e.body, editedAt: e.edited_at }));
+  res.json({ edits });
+});
+router.delete('/:messageId/edits', (req, res) => {
+  const { convId } = ctx(req);
+  const mid = parseId(req.params.messageId);
+  loadMessage(convId, mid);
+  if (!isEditStaff(req.user)) throw new HttpError(403, 'Staff only');
+  const info = db.prepare('DELETE FROM message_edits WHERE message_id = ?').run(mid);
+  audit(req.user.id, 'message.edits_clear', 'message', mid, { conversationId: convId, count: Number(info.changes) });
+  res.status(204).end();
+});
+// ---- /chatfx ----
 
 // --- reactions (toggle) ---
 router.post('/:messageId/reactions', validate(reactionSchema), (req, res) => {

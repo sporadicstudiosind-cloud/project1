@@ -25,6 +25,7 @@ import scheduleRouter from './schedule.js'; // ---- schedule ----
 import { defaultTheme } from './themes.js';
 import { anyProviderConfigured, configuredProviderLabels } from './ai-providers.js';
 import themesRouter from './routes/themes.js';
+import leaderboardRouter from './routes/leaderboard.js'; // ---- prefs ----
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
@@ -68,6 +69,7 @@ export function createApp({ io } = {}) {
       registrationOpen: registrationMode !== 'closed',
       allowUsernameChange: getSetting('allow_username_change') !== false,
       defaultTheme: defaultTheme(),
+      voiceRetentionHours: Number(getSetting('voice_retention_hours')) || 0, // ---- media ----
       // Only inside the announcement's schedule window (null bounds are open-ended).
       announcement: activeAnnouncement(),
       moderationEnabled: !!getSetting('moderation_enabled') && anyProviderConfigured(),
@@ -80,6 +82,7 @@ export function createApp({ io } = {}) {
   app.use(scheduleRouter); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
   app.use('/api/auth', authRouter);
   app.use('/api/themes', themesRouter);
+  app.use('/api/leaderboard', leaderboardRouter); // ---- prefs ----
   app.use('/api/users', usersRouter);
   app.use('/api/conversations/:id/messages', messagesRouter);
   app.use('/api/conversations', conversationsRouter);

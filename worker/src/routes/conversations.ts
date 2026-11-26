@@ -180,13 +180,16 @@ r.patch('/:id', async (c) => {
   }
   if (slowModeSeconds !== undefined && !siteAdmin && !groupMod) throw new HttpError(403, 'Owner or admin only');
   let themeText: string | null = null;
+  let staffTheme = 0; // ---- chatfx ---- 1 when staff set a theme that not every member has unlocked
   if (theme !== undefined) {
     if (!member) throw new HttpError(403, 'Not a member of this conversation');
     if (conv.is_global && !siteAdmin) throw new HttpError(403, 'Only staff can edit the suggestion box');
     if (theme !== null) {
       if (!THEME_IDS.includes(theme)) throw new HttpError(400, 'Unknown theme');
       // Owner/admin override: staff may set any theme, unlocked or not.
-      if (!siteAdmin && !(await chatThemeAvailability(c, conv, convId)).has(theme)) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
+      const everyoneHasIt = (await chatThemeAvailability(c, conv, convId)).has(theme);
+      if (!siteAdmin && !everyoneHasIt) throw new HttpError(403, 'Not everyone in this chat has unlocked that theme yet');
+      if (siteAdmin && !everyoneHasIt) staffTheme = 1; // ---- chatfx ----
     }
     const actorName = c.get('user').display_name ?? 'Someone';
     themeText = theme === null ? `${actorName} reset the chat theme` : `${actorName} changed the chat theme to ${THEMES.find((t) => t.id === theme)!.name}`;
@@ -199,7 +202,7 @@ r.patch('/:id', async (c) => {
   if (slowModeSeconds !== undefined) stmts.push(stmt(c.env.DB, 'UPDATE conversations SET slow_mode_seconds = ? WHERE id = ?', slowModeSeconds, convId));
   const t = now();
   if (themeText !== null) {
-    stmts.push(stmt(c.env.DB, 'UPDATE conversations SET theme = ? WHERE id = ?', theme as string | null, convId));
+    stmts.push(stmt(c.env.DB, 'UPDATE conversations SET theme = ?, theme_by_staff = ? WHERE id = ?', theme as string | null, staffTheme, convId));
     stmts.push(stmt(c.env.DB, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", convId, me, themeText, t));
   }
   stmts.push(stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId));
@@ -262,6 +265,18 @@ r.post('/:id/members', async (c) => {
       stmt(c.env.DB, insertMembersSql, convId, t, JSON.stringify(added)),
       stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     ]);
+    // ---- chatfx ---- re-check the chat theme against the new members (staff-set themes are exempt)
+    if (conv.theme && !conv.theme_by_staff) {
+      const name = THEMES.find((x) => x.id === conv.theme)?.name ?? conv.theme;
+      if (!(await chatThemeAvailability(c, conv, convId)).has(conv.theme)) {
+        await batch(c.env.DB, [
+          stmt(c.env.DB, 'UPDATE conversations SET theme = NULL, theme_by_staff = 0 WHERE id = ?', convId),
+          stmt(c.env.DB, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", convId, me, `Chat theme reset: not everyone has ${name}`, t),
+        ]);
+        await emitThemeMessage(c, convId, me);
+      }
+    }
+    // ---- /chatfx ----
     await emitConv(c, convId, 'conversation:new', added);
     await emitConv(c, convId, 'conversation:updated', before);
   }

@@ -6,6 +6,7 @@ import type { Me, UserStatus } from '../../types'
 import { presenceState } from '../../conv'
 import { AvatarUploader } from '../AvatarUploader'
 import { CustomStatusEditor } from './CustomStatusEditor'
+import { BannerColorPicker } from './BannerColorPicker' // ---- prefs ----
 
 export const BIO_MAX = 280
 export const DISPLAY_NAME_MAX = 40
@@ -59,6 +60,7 @@ export function ProfileSection({ me }: { me: Me }) {
     <div className="settings-section-body">
       <h3 className="settings-h">Profile</h3>
       <AvatarUploader me={me} />
+      <BannerColorPicker me={me} /> {/* ---- prefs ---- */}
 
       <form className="stack" onSubmit={save} data-testid="settings-profile-form">
         <label className="field">

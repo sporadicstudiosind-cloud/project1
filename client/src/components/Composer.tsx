@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Cl
 import { createPortal } from 'react-dom'
 import { actions } from '../actions'
 import { api } from '../api'
+import { compressImageForUpload, isCompressible } from '../media/compressImage' // ---- media ----
+import '../media.css' // ---- media ----
 import { describeSendError, retryAfterSeconds } from '../composerErrors'
 import { useAppState } from '../hooks'
 import { store } from '../store'
@@ -19,6 +21,7 @@ import { VoiceRecorder } from './VoiceRecorder'
 import { GifPicker } from './chat/GifPicker'
 import { gifAttachment, useGifsEnabled, type Gif } from '../gifApi'
 import './chat/composer.css'
+import { useCommandAutocomplete } from './chat/CommandPopup' // ---- chatfx ----
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 /** Messages are limited to 4000 characters; the counter appears from COUNT_FROM. */
@@ -43,7 +46,7 @@ interface Staged {
   name: string
   size: number
   previewUrl: string | null
-  status: 'uploading' | 'ready' | 'error'
+  status: 'optimizing' | 'uploading' | 'ready' | 'error'
   attachment: Attachment | null
   error: string | null
 }
@@ -111,6 +114,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
 
   const mention = useMentionAutocomplete(conversationId, taRef, setText, caretRef)
   const shortcodes = useEmojiShortcodes(taRef, setText, caretRef)
+  const commands = useCommandAutocomplete(text, editing === null, taRef, setText, caretRef) // ---- chatfx ----
 
   // Every text change is the draft; sending clears the text, which clears the draft. While editing, the
   // text belongs to the message being edited, so the draft is left alone.
@@ -227,9 +231,14 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null
       setStaged((cur) => [
         ...cur,
-        { key, name: file.name || 'Pasted file', size: file.size, previewUrl, status: 'uploading', attachment: null, error: null },
+        { key, name: file.name || 'Pasted file', size: file.size, previewUrl, status: isCompressible(file) ? 'optimizing' : 'uploading', attachment: null, error: null },
       ])
-      api.upload(file).then(
+      // ---- media ---- strip metadata + downscale photos, then upload
+      compressImageForUpload(file).then((out) => {
+        if (out !== file) setStaged((cur) => cur.map((s) => (s.key === key ? { ...s, name: out.name, size: out.size, status: 'uploading' } : s)))
+        else setStaged((cur) => cur.map((s) => (s.key === key ? { ...s, status: 'uploading' } : s)))
+        return api.upload(out)
+      }).then(
         (attachment) => setStaged((cur) => cur.map((s) => (s.key === key ? { ...s, status: 'ready', attachment } : s))),
         (err) => setStaged((cur) => cur.map((s) => (s.key === key ? { ...s, status: 'error', error: describeSendError(err) } : s))),
       )
@@ -249,7 +258,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
     if (chip?.attachment) setStaged((cur) => [...cur, { ...chip, key: newKey(), status: 'ready', error: null }])
   }
 
-  const anyUploading = staged.some((s) => s.status === 'uploading')
+  const anyUploading = staged.some((s) => s.status === 'uploading' || s.status === 'optimizing')
   const anyFailed = staged.some((s) => s.status === 'error')
   const body = text.trim()
   const overLimit = body.length > MAX_BODY
@@ -329,7 +338,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       setWheelOpen(true)
       return
     }
-    if (mention.onKeyDown(e) || shortcodes.onKeyDown(e)) return
+    if (mention.onKeyDown(e) || shortcodes.onKeyDown(e) || commands.onKeyDown(e)) return
     const mod = e.ctrlKey || e.metaKey
     if (mod && !e.altKey && !e.shiftKey && FORMAT_KEYS[e.key.toLowerCase()]) {
       e.preventDefault()
@@ -481,7 +490,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
               )}
               <span className="attach-chip-name" title={s.name}>{s.name}</span>
               <span className="attach-chip-status">
-                {s.status === 'uploading' ? 'Uploading...' : s.status === 'error' ? s.error : formatSize(s.size)}
+                {s.status === 'optimizing' ? <span data-testid="attach-optimizing" className="media-optimizing">Optimizing…</span> : s.status === 'uploading' ? 'Uploading...' : s.status === 'error' ? s.error : formatSize(s.size)}
               </span>
               <button type="button" className="attach-remove" aria-label={`Remove ${s.name}`} onClick={() => removeStaged(s.key)}>
                 <Icon name="close" size={14} />
@@ -505,6 +514,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       )}
       {mention.popup}
       {shortcodes.popup}
+      {commands.popup}
       {gifOpen && (
         <div className="gif-anchor">
           <GifPicker onPick={sendGif} onClose={() => setGifOpen(false)} />
@@ -576,7 +586,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           placeholder="Write a message"
           aria-label="Message"
           aria-autocomplete="list"
-          aria-activedescendant={mention.activeDescendant ?? shortcodes.activeDescendant}
+          aria-activedescendant={mention.activeDescendant ?? shortcodes.activeDescendant ?? commands.activeDescendant}
           value={text}
           onChange={onChange}
           onKeyDown={onKeyDown}

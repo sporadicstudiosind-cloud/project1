@@ -1,3 +1,4 @@
+import { sweepVoiceRetention } from '../voice-retention.js'; // ---- media ----
 import { wakeModeration } from '../moderation.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
@@ -444,9 +445,11 @@ const settingsSchema = z.strictObject({
   safety_transcript_reason: z.boolean().optional(),
   safety_notify_owner: z.boolean().optional(),
   allow_username_change: z.boolean().optional(),
+  edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
   severe_filter: z.boolean().optional(),
   default_theme: z.enum(THEME_IDS).optional(),
   themes_unlock_all: z.boolean().optional(),
+  voice_retention_hours: z.number().int().min(0).max(8760).optional(), // ---- media ----
 }).superRefine((b, ctx) => {
   const { announcement_starts_at: s, announcement_ends_at: e } = b;
   if (typeof s === 'number' && typeof e === 'number' && e <= s) {
@@ -879,6 +882,19 @@ router.post('/users/:id/themes', validate(themeGrantSchema), (req, res) => {
   res.json({ grantedThemes: list });
 });
 
+// ---- prefs ---- POST /users/:id/leaderboard {hidden} -> {hidden}. Any staff (mod+) may hide/unhide users ranked below them.
+router.post('/users/:id/leaderboard', validate(z.object({ hidden: z.boolean() })), (req, res) => {
+  const uid = parseId(req.params.id);
+  const actor = req.user;
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  assertCanActOn(actor, target);
+  db.prepare('UPDATE users SET leaderboard_hidden = ? WHERE id = ?').run(req.body.hidden ? 1 : 0, uid);
+  audit(actor.id, 'user.leaderboard_hide', 'user', uid, { hidden: req.body.hidden });
+  res.json({ hidden: req.body.hidden });
+});
+// ---- end prefs ----
+
 // DELETE /users/:id {reason}. Owner only while safety_owner_only_delete is on (otherwise delete_users + hierarchy).
 router.delete('/users/:id', requirePerm('delete_users'), validate(deleteUserSchema), (req, res) => {
   const uid = parseId(req.params.id);
@@ -1281,6 +1297,7 @@ router.patch('/settings', requireSettingPerms, validate(settingsSchema), (req, r
     });
   });
   if (keys.includes('role_permissions')) syncStaffRooms(ioOf(req));
+  if (keys.includes('voice_retention_hours')) sweepVoiceRetention(ioOf(req)); // ---- media ----
   if (keys.includes('announcement') && body.announcement !== previousAnnouncement) {
     ioOf(req)?.emit('announcement', { text: body.announcement });
   }
