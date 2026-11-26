@@ -20,6 +20,7 @@ import {
 } from '../permissions';
 import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
+import analyticsRoutes from './analytics';
 
 // Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
 // user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
@@ -29,6 +30,8 @@ import { THEMES, THEME_IDS, parseGranted } from '../themes';
 
 const r = new Hono<AppEnv>();
 r.use('*', requireAuth, requireStaff);
+// Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
+r.route('/analytics', analyticsRoutes);
 
 const PAGE_SIZE = 50;
 const CSV_MAX = 5000;          // CSV exports are capped so one request stays inside the free-plan CPU budget

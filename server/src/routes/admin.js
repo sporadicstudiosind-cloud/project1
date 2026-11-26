@@ -18,11 +18,14 @@ import {
 } from '../permissions.js';
 import { usernameSchema } from './auth.js';
 import { THEMES, THEME_IDS, parseGranted } from '../themes.js';
+import analyticsRouter from './analytics.js';
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
 // then the permission named on the route (SPEC-v4 "Permissions"). Hierarchy and guardrails are enforced here too.
 const router = Router();
 router.use(requireAuth, requireStaff);
+// Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
+router.use('/analytics', analyticsRouter);
 
 const PAGE_SIZE = 50;
 // Lazy so moderation.js can be added/changed independently; handlers degrade if it is absent.

@@ -12,6 +12,7 @@ import { ModerationTab } from './ModerationTab'
 import { SettingsTab } from './SettingsTab'
 import { ShieldIcon } from './shared'
 import { UsersTab } from './UsersTab'
+import { AnalyticsTab, type AnalyticsFocus } from './analytics/AnalyticsTab'
 // ---- v4:CLIENT-ADMIN imports ----
 import { can } from './access'
 import { RolesTab } from './RolesTab'
@@ -35,6 +36,7 @@ export type AdminTab =
   // ---- end v4:CLIENT-ADMIN ----
   | 'settings'
   | 'audit'
+  | 'analytics'
   // ---- v3:ADMIN-FEAT tabs ----
   | 'insights'
   | 'blocklist'
@@ -52,6 +54,10 @@ interface TabContext {
   /** True when a section key is registered in TABS (lets a link fall back to plain text). */
   hasTab: (key: string) => boolean
   openFlags: number | null
+  /** Owner analytics: jump to a person's or conversation's analytics page. */
+  openAnalytics: (focus: AnalyticsFocus) => void
+  analyticsFocus: AnalyticsFocus | null
+  consumeAnalyticsFocus: () => void
 }
 
 interface TabDef {
@@ -73,7 +79,7 @@ interface TabDef {
 const SETTINGS_PERMISSIONS = ['manage_settings', 'manage_ai', 'manage_invites', 'manage_blocklist', 'broadcast']
 const TABS: TabDef[] = [
   { key: 'dashboard', label: 'Dashboard', visible: (me) => can(me, 'view_dashboard'), render: (c) => <DashboardTab onTab={c.openTab} /> },
-  { key: 'users', label: 'Users', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} /> },
+  { key: 'users', label: 'Users', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} /> },
   {
     key: 'conversations',
     label: 'Conversations',
@@ -106,6 +112,13 @@ const TABS: TabDef[] = [
     render: (c) => <SettingsTab me={c.me} onDirtyChange={c.setSettingsDirty} openTab={c.openTab} hasTab={c.hasTab} />,
   },
   { key: 'audit', label: 'Audit', visible: (me) => can(me, 'view_audit'), render: (c) => <AuditTab me={c.me} /> },
+  // Safety and review statistics. Owner only (the server enforces it too).
+  {
+    key: 'analytics',
+    label: 'Analytics',
+    visible: (me) => me.role === 'owner',
+    render: (c) => <AnalyticsTab me={c.me} focus={c.analyticsFocus} onFocusConsumed={c.consumeAnalyticsFocus} />,
+  },
 ]
 
 /** Sections this account may open, in tab-bar order. */
@@ -137,6 +150,7 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
   // ---- end v4:CLIENT-ADMIN ----
   const [focusConversation, setFocusConversation] = useState<number | null>(null)
   const [openFlags, setOpenFlags] = useState<number | null>(null)
+  const [analyticsFocus, setAnalyticsFocus] = useState<AnalyticsFocus | null>(null)
   // Mirrors of state for handlers that must read the latest value without re-binding.
   const dirtyRef = useRef(false)
   const confirmOpenRef = useRef(false)
@@ -243,6 +257,13 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     [navigate],
   )
   const consumeFocus = useCallback(() => setFocusConversation(null), [])
+  const consumeAnalyticsFocus = useCallback(() => setAnalyticsFocus(null), [])
+  const openAnalytics = useCallback(
+    (focus: AnalyticsFocus) => {
+      void navigate('analytics', () => setAnalyticsFocus(focus))
+    },
+    [navigate],
+  )
   // ---- v4:CLIENT-ADMIN ----
   const hasTab = useCallback((key: string) => tabKeys.split(',').includes(key), [tabKeys])
   /** Unknown or hidden keys are ignored, so a link to a section this account cannot open is harmless. */
@@ -312,6 +333,9 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     setSettingsDirty,
     hasTab,
     openFlags,
+    openAnalytics,
+    analyticsFocus,
+    consumeAnalyticsFocus,
   }
   const active = tabs.find((t) => t.key === tab) ?? tabs[0]
 

@@ -58,6 +58,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
         <ul>
           <li><strong>People in your chats</strong> see what you send there.</li>
           <li><strong>Site staff</strong> (owner, admins and moderators) can review reported and flagged messages. Staff with permission can open a conversation to investigate abuse; every view is logged.</li>
+          <li>The <strong>owner</strong> can see activity statistics for accounts and conversations (counts, charts and moderation history, not message contents) for safety review. Flagged messages show a short excerpt saved when they were flagged.</li>
           <li>Chats are not end-to-end encrypted. The owner can technically access stored data.</li>
         </ul>
 

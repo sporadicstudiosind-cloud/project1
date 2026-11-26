@@ -56,7 +56,7 @@ function plural(n: number, word: string): string {
 /** First explanation that applies, or null when every check passes. */
 const firstReason = (...reasons: (string | null | undefined | false)[]): string | null => reasons.find((r): r is string => !!r) ?? null
 
-export function UsersTab({ me }: { me: Me }) {
+export function UsersTab({ me, onOpenAnalytics }: { me: Me; onOpenAnalytics?: (userId: number) => void }) {
   const meId = me.id
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
@@ -316,6 +316,7 @@ export function UsersTab({ me }: { me: Me }) {
           policy={policy}
           onClose={() => setSelected(null)}
           onChanged={() => users.reload()}
+          onOpenAnalytics={onOpenAnalytics}
         />
       )}
     </div>
@@ -411,7 +412,7 @@ const SUSPEND_PRESETS: { label: string; ms: number }[] = [
 
 const MIN_HANDLE_HINT = 'Use 3–24 letters, numbers or underscores.'
 
-function UserDrawer({ userId, me, policy, onClose, onChanged }: { userId: number; me: Me; policy: SafetyPolicy; onClose: () => void; onChanged: () => void }) {
+function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }: { userId: number; me: Me; policy: SafetyPolicy; onClose: () => void; onChanged: () => void; onOpenAnalytics?: (userId: number) => void }) {
   const detail = useLoader(() => adminApi.user(userId), [userId])
   const [user, setUser] = useState<AdminUser | null>(null)
   const [flags, setFlags] = useState<Flag[] | null>(null)
@@ -877,7 +878,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged }: { userId: number
 
       <StrikesTimeline flags={flags} strikes={user.strikes} />
 
-      <AdminUserStats me={me} userId={user.id} />
+      <AdminUserStats me={me} userId={user.id} onOpenFull={onOpenAnalytics ? () => { onClose(); onOpenAnalytics(user.id) } : undefined} />
       <AdminThemeGrants me={me} user={user} />
 
       <NotesSection

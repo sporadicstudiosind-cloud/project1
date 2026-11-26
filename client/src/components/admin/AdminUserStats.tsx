@@ -82,7 +82,7 @@ function Activity({ days }: { days: Stats['daily'] }) {
 }
 
 /** Admin user drawer: owner-only statistics for one account. */
-export function AdminUserStats({ me, userId }: { me: Me; userId: number }) {
+export function AdminUserStats({ me, userId, onOpenFull }: { me: Me; userId: number; onOpenFull?: () => void }) {
   const [s, setS] = useState<Stats | null>(null)
   const [error, setError] = useState<string | null>(null)
   const owner = me.role === 'owner'
@@ -117,6 +117,11 @@ export function AdminUserStats({ me, userId }: { me: Me; userId: number }) {
             <div><dt>First message</dt><dd>{fmtDate(s.messages.firstAt)}</dd></div>
             <div><dt>Last message</dt><dd>{fmtDate(s.messages.lastAt)}</dd></div>
           </dl>
+          {onOpenFull && (
+            <button type="button" className="btn small" data-testid="open-full-analytics" onClick={onOpenFull}>
+              Open full analytics
+            </button>
+          )}
         </>
       )}
     </section>
