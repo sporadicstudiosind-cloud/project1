@@ -343,9 +343,11 @@ export interface SettingsTabProps {
   openTab?: (key: string) => void
   /** Whether a section key is registered in the console. Links to missing sections are hidden. */
   hasTab?: (key: string) => boolean
+  /** Show only one group of sections (the console splits settings into focused pages). */
+  page?: 'ai' | 'rules' | 'signups' | 'announce' | 'look' | 'media' | string
 }
 
-export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabProps) {
+export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: SettingsTabProps) {
   const settings = useLoader(() => adminApi.settings(), [])
   const live = useAnnouncement()
   const [snap, setSnap] = useState<Snapshot | null>(null)
@@ -549,7 +551,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
   // ---- end v4:CLIENT-ADMIN ----
 
   return (
-    <form className="admin-settings" onSubmit={save} data-testid="admin-settings" aria-busy={saving || undefined}>
+    <form className="admin-settings" onSubmit={save} data-testid="admin-settings" data-page={page} aria-busy={saving || undefined}>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {SECTIONS.map((s) => (
@@ -569,7 +571,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab }: SettingsTabP
           <section id="settings-ai" className="admin-panel settings-section" aria-labelledby="settings-ai-title">
             <h3 id="settings-ai-title">AI moderation</h3>
             {lockNote(lock.ai, 'admin-lock-ai')}
-            <KlipyKeyField />
+            <div className="klipy-in-ai"><KlipyKeyField /></div>
             <fieldset className="perm-fieldset" disabled={!!lock.ai}>
             <Toggle
               label="Moderation enabled"

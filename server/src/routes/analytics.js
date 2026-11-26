@@ -1,3 +1,4 @@
+import { can as canPerm } from '../permissions.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,8 @@ import { earnedBadges } from '../themes.js';
 const router = Router();
 router.use(requireAuth, requireStaff);
 router.use((req, _res, next) => {
-  if (!isOwner(req.user)) return next(new HttpError(403, 'Only the owner can see analytics'));
+  // Owner always; admins/mods only if the owner grants view_analytics in Roles & permissions.
+  if (!canPerm(req.user, 'view_analytics')) return next(new HttpError(403, 'Only the owner can see analytics'));
   next();
 });
 

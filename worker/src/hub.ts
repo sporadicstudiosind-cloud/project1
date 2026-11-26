@@ -62,6 +62,24 @@ export class ChatHub extends DurableObject<Env> {
     }
     return [...ids];
   }
+  private startedAt = Date.now();
+  /** Admin system view: socket counts, pending receipts, the next alarm and when this hub instance started (no user data). */
+  async stats() {
+    await this.loadPending();
+    const users = new Set<number>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (a?.userId) users.add(a.userId);
+    }
+    return {
+      connections: this.ctx.getWebSockets().length,
+      onlineUsers: users.size,
+      staffSockets: this.ctx.getWebSockets('staff').length,
+      pendingReceipts: Object.keys(this.pending).length,
+      nextAlarmAt: (await this.ctx.storage.getAlarm()) ?? null,
+      hubStartedAt: this.startedAt,
+    };
+  }
   /** Close every socket of a user (ban, password change, account deletion). */
   async disconnect(userId: number, reason = 'session ended') {
     for (const ws of this.socketsOf(userId)) { try { ws.close(4001, reason); } catch { /* ignore */ } }

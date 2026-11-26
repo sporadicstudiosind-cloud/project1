@@ -30,6 +30,8 @@ export const PERMISSION_LABEL: Record<string, string> = {
   broadcast: 'Broadcast announcements',
   view_audit: 'View audit log',
   export_data: 'Export data',
+  view_system: 'See storage & system status',
+  view_analytics: 'See analytics',
   manage_permissions: 'Manage role permissions (owner only)',
   manage_safety: 'Manage safety settings (owner only)',
   transfer_ownership: 'Transfer ownership (owner only)',

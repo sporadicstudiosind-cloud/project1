@@ -382,3 +382,22 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-solid);
   html:not([data-reduce-motion='true']) .composer-extras.open { animation: rd-tray 220ms var(--spring, ease-out) both; transform-origin: bottom left; }
 }
 @keyframes rd-tray { from { opacity: 0; transform: translateY(6px) scale(.9); } }
+
+/* ---------- Personal settings: each tab says what lives there ---------- */
+.settings-tab { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px 12px; border-radius: 14px; }
+.settings-tab-icon { font-size: 18px; width: 24px; text-align: center; flex-shrink: 0; }
+.settings-tab-text { display: flex; flex-direction: column; min-width: 0; }
+.settings-tab-label { font-family: var(--font-display); font-weight: 700; font-size: 14.5px; }
+.settings-tab-hint { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-tab.selected .settings-tab-hint { color: var(--text-2); }
+@media (max-width: 640px) {
+  .settings-tab { padding: 7px 12px; }
+  .settings-tab-hint { display: none; }
+}
+.settings-details { border: 1px solid var(--border); border-radius: 14px; padding: 0 14px; background: var(--surface-inset); }
+.settings-details > summary { cursor: pointer; padding: 12px 0; font-family: var(--font-display); font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+.settings-details > summary::-webkit-details-marker { display: none; }
+.settings-details > summary::after { content: '▾'; color: var(--text-3); transition: transform 200ms; }
+.settings-details[open] > summary::after { transform: rotate(180deg); }
+.settings-details[open] { padding-bottom: 12px; }
+.settings-tab-hint { white-space: normal; overflow: visible; line-height: 1.3; }

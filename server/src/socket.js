@@ -9,6 +9,9 @@ export function isOnline(userId) {
   return (connections.get(Number(userId)) || 0) > 0;
 }
 
+/** Users with at least one live socket. */
+export const onlineUserCount = () => [...connections.values()].filter((n) => n > 0).length;
+
 export function emitToUser(io, userId, event, payload) {
   io?.to('user:' + userId).emit(event, payload);
 }

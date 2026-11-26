@@ -1,3 +1,4 @@
+import { can } from './access'
 import { useEffect, useState } from 'react'
 import { req } from '../../api'
 import type { Me } from '../../types'
@@ -85,7 +86,7 @@ function Activity({ days }: { days: Stats['daily'] }) {
 export function AdminUserStats({ me, userId, onOpenFull }: { me: Me; userId: number; onOpenFull?: () => void }) {
   const [s, setS] = useState<Stats | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const owner = me.role === 'owner'
+  const owner = can(me, 'view_analytics') // owner always; others if granted in Roles & permissions
   useEffect(() => {
     if (!owner) return
     let live = true

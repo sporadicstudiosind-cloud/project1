@@ -84,7 +84,11 @@ export function SettingsModal({
                 onClick={() => setTab(t.id)}
                 onKeyDown={(e) => onTabKeyDown(e, index)}
               >
-                {t.label}
+                <span className="settings-tab-icon" aria-hidden="true">{t.icon}</span>
+                <span className="settings-tab-text">
+                  <span className="settings-tab-label">{t.label}</span>
+                  <span className="settings-tab-hint">{t.hint}</span>
+                </span>
               </button>
             )
           })}

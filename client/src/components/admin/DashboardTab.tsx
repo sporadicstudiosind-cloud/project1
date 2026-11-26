@@ -60,12 +60,11 @@ const CHARTS: { key: MetricKey; title: string; unit: string; tone: 'accent' | 'o
 
 const QUICK_LINKS: { tab: AdminTab; label: string }[] = [
   { tab: 'moderation', label: 'Review queue' },
-  { tab: 'insights', label: 'Moderation insights' },
-  { tab: 'blocklist', label: 'Blocklist' },
-  { tab: 'invites', label: 'Invites' },
+  { tab: 'rules', label: 'Rules & filters' },
+  { tab: 'signups', label: 'Sign-ups & invites' },
   { tab: 'users', label: 'Manage users' },
   { tab: 'conversations', label: 'Browse conversations' },
-  { tab: 'settings', label: 'Moderation settings' },
+  { tab: 'ai', label: 'AI moderation' },
   { tab: 'audit', label: 'Audit log' },
 ]
 
@@ -181,7 +180,7 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
         ))}
       </div>
 
-      <ModerationStatusPanel status={status} onSettings={() => onTab('settings')} />
+      <ModerationStatusPanel status={status} onSettings={() => onTab('ai')} />
 
       <div className="admin-grid-2">
         <section className="admin-panel">

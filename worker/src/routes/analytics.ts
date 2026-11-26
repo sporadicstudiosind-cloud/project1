@@ -1,3 +1,4 @@
+import { permissionsFor } from '../settings';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env } from '../env';
@@ -15,7 +16,8 @@ import { storageDriver } from '../storage';
 const r = new Hono<AppEnv>();
 r.use('*', requireAuth, requireStaff);
 r.use('*', async (c, next) => {
-  if (c.get('user').role !== 'owner') throw new HttpError(403, 'Only the owner can see analytics');
+  // Owner always; admins/mods only if the owner grants view_analytics in Roles & permissions.
+  if (!(await permissionsFor(c.env, c.get('user').role)).includes('view_analytics')) throw new HttpError(403, 'Only the owner can see analytics');
   await next();
 });
 

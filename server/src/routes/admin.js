@@ -13,16 +13,19 @@ import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeM
 import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js';
 import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms } from '../socket.js';
 import {
-  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions,
+  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
   mergeRolePermissions,
 } from '../permissions.js';
 import { usernameSchema } from './auth.js';
 import { THEMES, THEME_IDS, parseGranted } from '../themes.js';
 import analyticsRouter from './analytics.js';
+import systemRouter from './system.js';
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
 // then the permission named on the route (SPEC-v4 "Permissions"). Hierarchy and guardrails are enforced here too.
 const router = Router();
+// Storage + system status (admin and owner only, its own 403 'Admins only' for everyone else): /api/admin/system/*
+router.use('/system', systemRouter);
 router.use(requireAuth, requireStaff);
 // Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
 router.use('/analytics', analyticsRouter);
@@ -773,7 +776,7 @@ const STATS_SQL = `SELECT u.created_at, u.last_seen, u.role, u.strikes,
 FROM users u WHERE u.id = ?1`;
 const DAILY_SQL = `SELECT CAST(created_at / 86400000 AS INTEGER) AS day, COUNT(*) AS n FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at > ?2 GROUP BY day`;
 router.get('/users/:id/stats', (req, res) => {
-  if (!isOwner(req.user)) throw new HttpError(403, 'Only the owner can see user statistics');
+  if (!can(req.user, 'view_analytics')) throw new HttpError(403, 'Only the owner can see user statistics');
   const uid = parseId(req.params.id);
   const now = Date.now();
   const r0 = db.prepare(STATS_SQL.replace('FROM users u WHERE', ', u.id AS id FROM users u WHERE')).get(uid, now - 7 * 86400000, now - 30 * 86400000);

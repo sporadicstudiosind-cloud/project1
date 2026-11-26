@@ -4,7 +4,6 @@ import { api, errorMessage } from '../../api'
 import type { Me } from '../../types'
 import { confirmDialog, toast } from '../../ui'
 import { Icon } from '../Icon'
-import { HandleForm } from './ProfileSection'
 
 export const MIN_PASSWORD = 8
 
@@ -187,10 +186,6 @@ export function AccountSection({ me, onClose }: { me: Me; onClose: () => void })
   return (
     <div className="settings-section-body">
       <h3 className="settings-h">Account</h3>
-
-      <div className="settings-block">
-        <HandleForm me={me} />
-      </div>
 
       <div className="settings-block">
         <h4 className="settings-h2">Change password</h4>

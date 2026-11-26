@@ -39,7 +39,7 @@ export function inviteStatus(invite: Invite, now = Date.now()): InviteStatus {
 
 const STATUS_LABEL: Record<InviteStatus, string> = { active: 'Active', used: 'Used up', expired: 'Expired' }
 
-export function InvitesTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
+export function InvitesTab(_props: { onTab?: (tab: AdminTab) => void }) {
   const settings: Loader<{ registration_mode: RegistrationMode }> = useLoader(() => adminApi.settingsV3(), [])
   const invites: Loader<{ invites: Invite[] }> = useLoader(() => adminApi.invites(), [])
   const [created, setCreated] = useState<Invite | null>(null)
@@ -80,8 +80,12 @@ export function InvitesTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
               </p>
             )}
           </div>
-          <button type="button" className="btn small" onClick={() => onTab('settings')}>
-            Change in Settings
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => document.getElementById('settings-registration')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            Change sign-up mode
           </button>
         </div>
       </section>

@@ -21,6 +21,7 @@ import {
 import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
+import systemRoutes from './system';
 
 // Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
 // user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
@@ -29,6 +30,8 @@ import analyticsRoutes from './analytics';
 // from the hub snapshot. Realtime fan-out runs after the response (later()).
 
 const r = new Hono<AppEnv>();
+// Storage + system status (admin and owner only, its own 403 'Admins only' for everyone else): /api/admin/system/*
+r.route('/system', systemRoutes);
 r.use('*', requireAuth, requireStaff);
 // Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
 r.route('/analytics', analyticsRoutes);
@@ -543,7 +546,7 @@ const STATS_SQL = `SELECT u.created_at, u.last_seen, u.role, u.strikes,
 , u.id AS id FROM users u WHERE u.id = ?1`;
 const DAILY_SQL = `SELECT CAST(created_at / 86400000 AS INTEGER) AS day, COUNT(*) AS n FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at > ?2 GROUP BY day`;
 r.get('/users/:id/stats', async (c) => {
-  if (c.get('user').role !== 'owner') throw new HttpError(403, 'Only the owner can see user statistics');
+  if (!(await permissionsFor(c.env, c.get('user').role)).includes('view_analytics')) throw new HttpError(403, 'Only the owner can see user statistics');
   const uid = idParam(c, 'id');
   const now = Date.now();
   const since = now - 14 * 86400000;

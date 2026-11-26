@@ -5,6 +5,7 @@ export interface Env {
   HUB: DurableObjectNamespace<ChatHub>;
   ASSETS?: Fetcher;              // Workers Static Assets (absent in embedded deploys)
   AI?: Ai;                       // Workers AI binding (free daily allocation)
+  CF_VERSION_METADATA?: WorkerVersionMetadata; // version_metadata binding: deploy id / tag / time
   UPLOADS?: R2Bucket;            // optional R2 binding (STORAGE_DRIVER=r2)
   // vars / secrets
   JWT_SECRET?: string;

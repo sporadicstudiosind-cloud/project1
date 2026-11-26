@@ -7,6 +7,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = process.env.DB_PATH || (process.env.NODE_ENV === 'test' ? ':memory:' : path.join(here, '..', 'data', 'sillychat.db'));
 if (DB_PATH !== ':memory:') fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
+export const DB_FILE = DB_PATH;
 export const db = new DatabaseSync(DB_PATH);
 db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`);
 
@@ -336,3 +337,8 @@ CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at);
 CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id);
 CREATE INDEX IF NOT EXISTS idx_mentions_user ON message_mentions(user_id);
 CREATE INDEX IF NOT EXISTS idx_message_edits_editor ON message_edits(editor_id);`);
+
+// ---- perms ---- same as worker/migrations/0018_view_system_default.sql (idempotent)
+db.exec(`UPDATE settings SET value = json_insert(value, '$.admin[#]', 'view_system')
+  WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
+    AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'view_system');`);

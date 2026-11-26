@@ -60,8 +60,6 @@ export function ProfileSection({ me }: { me: Me }) {
     <div className="settings-section-body">
       <h3 className="settings-h">Profile</h3>
       <AvatarUploader me={me} />
-      <BannerColorPicker me={me} /> {/* ---- prefs ---- */}
-
       <form className="stack" onSubmit={save} data-testid="settings-profile-form">
         <label className="field">
           <span className="label">Display name</span>
@@ -143,8 +141,13 @@ export function ProfileSection({ me }: { me: Me }) {
         </div>
       </form>
 
-      {/* ---- v4:CLIENT-ADMIN ---- own @handle, when the owner allows it */}
-      {/* ---- end v4:CLIENT-ADMIN ---- */}
+      <div className="settings-block">
+        <HandleForm me={me} />
+      </div>
+
+      <div className="settings-block">
+        <BannerColorPicker me={me} />
+      </div>
 
       <h4 className="settings-h2">Custom status</h4>
       <p className="muted-text">A short message and emoji shown next to your name. It clears itself when it expires.</p>

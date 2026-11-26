@@ -1,0 +1,29 @@
+/* Admin → System. One hue (--accent-solid) for data; amber and red only for the meter state, always with an icon and text. */
+.sy .sy-meter { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+.sy-meter-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px; }
+.sy-meter-big { font-family: var(--font-display); font-size: 32px; font-weight: 800; line-height: 1.1; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.sy-meter-of { font-size: 14px; font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sy-track { position: relative; height: 16px; border-radius: 8px; background: var(--surface-inset); border: 1px solid var(--border); overflow: hidden; }
+.sy-fill { display: block; height: 100%; background: var(--accent-solid); border-radius: 8px 0 0 8px; }
+.sy-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--border-strong); }
+.sy-meter.is-warn .sy-fill { background: var(--warning-text); }
+.sy-meter.is-crit .sy-fill { background: var(--danger-solid); }
+.sy-meter-state { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13.5px; font-weight: 700; color: var(--text-1); }
+.sy-meter.is-warn .sy-meter-state { color: var(--warning-text); }
+.sy-meter.is-crit .sy-meter-state { color: var(--danger-text); }
+.sy-kinds .an-hrow { grid-template-columns: minmax(80px, 34%) 1fr auto; }
+.sy-file { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-services { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 6px; }
+.sy-services li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px; border-radius: 12px; background: var(--surface-inset); border: 1px solid var(--border); min-width: 0; }
+.sy-svc-name { font-size: 13.5px; font-weight: 700; color: var(--text-1); flex: 1 1 140px; }
+.sy-ok { font-size: 13px; font-weight: 700; color: var(--text-2); }
+.sy-ok.is-on { color: var(--success-text); }
+.sy-ok.is-off { color: var(--text-2); }
+.sy-ok.is-warn { color: var(--warning-text); }
+.sy-link { margin: 12px 0 0; }
+.sy-link .btn { text-decoration: none; }
+.sy .an-table .btn { min-height: 32px; }
+@media (max-width: 520px) {
+  .sy-meter-big { font-size: 26px; }
+  .sy-file { max-width: 140px; }
+}

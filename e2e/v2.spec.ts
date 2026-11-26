@@ -216,7 +216,7 @@ test.describe('v2: admin, moderation, receipts and popular features', () => {
     const bob = await people.user('bob');
 
     const text = `Maintenance window ${s}`;
-    await openAdminTab(admin.page, 'settings');
+    await openAdminTab(admin.page, 'announce');
     await admin.page.getByTestId('admin-announcement').fill(text);
     await admin.page.getByTestId('admin-broadcast').click();
 

@@ -11,6 +11,7 @@ export const ALL_KEYS = [
   'view_dashboard', 'view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords',
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
+  'view_system', 'view_analytics',
 ] as const;
 export type PermKey = (typeof ALL_KEYS)[number];
 
@@ -23,7 +24,8 @@ export const MOD_DEFAULTS: readonly PermKey[] = [
 
 export interface RolePermissions { admin: string[]; mod: string[] }
 
-export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: [...ALL_KEYS], mod: [...MOD_DEFAULTS] };
+// Analytics is owner-only unless the owner grants it; everything else defaults on for admins.
+export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => k !== 'view_analytics'), mod: [...MOD_DEFAULTS] };
 
 const GRANTABLE = new Set<string>(ALL_KEYS);
 const KNOWN = new Set<string>([...ALL_KEYS, ...OWNER_ONLY]);

@@ -1,3 +1,5 @@
+import { SevereFilterAdmin } from './SevereFilterAdmin'
+import { KlipyKeyField } from './KlipyKeyField'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ErrorBoundary } from '../ErrorBoundary'
 import { markFlagsSeen, onFlagEvent } from '../../modstate'
@@ -13,6 +15,7 @@ import { SettingsTab } from './SettingsTab'
 import { ShieldIcon } from './shared'
 import { UsersTab } from './UsersTab'
 import { AnalyticsTab, type AnalyticsFocus } from './analytics/AnalyticsTab'
+import { SystemTab } from './system/SystemTab'
 // ---- v4:CLIENT-ADMIN imports ----
 import { can } from './access'
 import { RolesTab } from './RolesTab'
@@ -27,21 +30,23 @@ import { Icon, IconButton } from '../Icon'
 
 /** Core sections. ADMIN-FEAT adds its keys inside the marked block. */
 export type AdminTab =
-  | 'dashboard'
-  | 'users'
-  | 'conversations'
-  | 'moderation'
-  // ---- v4:CLIENT-ADMIN ----
-  | 'roles'
-  // ---- end v4:CLIENT-ADMIN ----
-  | 'settings'
-  | 'audit'
-  | 'analytics'
-  // ---- v3:ADMIN-FEAT tabs ----
-  | 'insights'
-  | 'blocklist'
-  | 'invites'
-  // ---- end v3:ADMIN-FEAT tabs ----
+  | 'dashboard' | 'analytics'
+  | 'users' | 'roles' | 'signups'
+  | 'moderation' | 'ai' | 'rules'
+  | 'conversations' | 'announce' | 'look' | 'media'
+  | 'system' | 'audit'
+
+/** Menu groups, in order. Each page has one job; related settings live next to the thing they control. */
+export const ADMIN_GROUPS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'people', label: 'People' },
+  { id: 'safety', label: 'Safety' },
+  { id: 'community', label: 'Community' },
+  { id: 'system', label: 'System' },
+] as const
+type GroupId = (typeof ADMIN_GROUPS)[number]['id']
+/** Old section keys still work (links, bookmarks, other components). */
+const TAB_ALIASES: Record<string, AdminTab> = { settings: 'ai', insights: 'dashboard', invites: 'signups', blocklist: 'rules' }
 
 interface TabContext {
   me: Me
@@ -63,6 +68,9 @@ interface TabContext {
 interface TabDef {
   key: AdminTab
   label: string
+  group: GroupId
+  /** One line under the page title saying what it's for. */
+  hint?: string
   /** Optional count shown as a badge on the tab. */
   count?: (ctx: TabContext) => number | null
   /** v4: a tab is listed only when this returns true (default: always). Based on `me.permissions`. */
@@ -76,49 +84,54 @@ interface TabDef {
 // ---- end v3:ADMIN-FEAT tabs ----
 // ---- v4:CLIENT-ADMIN ----
 // Each section lists only when the account holds the matching permission (the owner holds all of them).
-const SETTINGS_PERMISSIONS = ['manage_settings', 'manage_ai', 'manage_invites', 'manage_blocklist', 'broadcast']
+const SETTINGS_PAGE = (page: string) => (c: TabContext) => (
+  <SettingsTab me={c.me} onDirtyChange={c.setSettingsDirty} openTab={c.openTab} hasTab={c.hasTab} page={page} />
+)
 const TABS: TabDef[] = [
-  { key: 'dashboard', label: 'Dashboard', visible: (me) => can(me, 'view_dashboard'), render: (c) => <DashboardTab onTab={c.openTab} /> },
-  { key: 'users', label: 'Users', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} /> },
+  // Overview
   {
-    key: 'conversations',
-    label: 'Conversations',
-    visible: (me) => can(me, 'view_conversations'),
-    render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} />,
+    key: 'dashboard', label: 'Dashboard', group: 'overview', hint: 'Health at a glance, trends and insights',
+    visible: (me) => can(me, 'view_dashboard'),
+    render: (c) => (<><DashboardTab onTab={c.openTab} /><div className="admin-page-gap" /><InsightsTab /></>),
   },
   {
-    key: 'moderation',
-    label: 'Moderation',
-    count: (c) => c.openFlags,
-    visible: (me) => can(me, 'review_flags'),
-    render: (c) => <ModerationTab onOpenConversation={c.openConversation} />,
+    key: 'analytics', label: 'Analytics', group: 'overview', hint: 'In-depth activity for people, chats and the site',
+    visible: (me) => can(me, 'view_analytics'),
+    render: (c) => <AnalyticsTab me={c.me} focus={c.analyticsFocus} onFocusConsumed={c.consumeAnalyticsFocus} />,
   },
-  // ---- v3:ADMIN-FEAT tabs ----
-  { key: 'insights', label: 'Insights', visible: (me) => can(me, 'view_dashboard'), render: () => <InsightsTab /> },
-  { key: 'blocklist', label: 'Blocklist', visible: (me) => can(me, 'manage_blocklist'), render: () => <BlocklistTab /> },
-  { key: 'invites', label: 'Invites', visible: (me) => can(me, 'manage_invites'), render: (c) => <InvitesTab onTab={c.openTab} /> },
-  // ---- end v3:ADMIN-FEAT tabs ----
+  // People
+  { key: 'users', label: 'Users', group: 'people', hint: 'Find, edit, suspend or ban accounts', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} /> },
   {
-    key: 'roles',
-    label: 'Roles & permissions',
+    key: 'roles', label: 'Roles & permissions', group: 'people', hint: 'Who can do what',
     // Owner and admins only: mods never see the permission matrix.
     visible: (me) => (me.role === 'owner' || me.role === 'admin') && can(me, 'view_users'),
     render: (c) => <RolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
   },
   {
-    key: 'settings',
-    label: 'Settings',
-    visible: (me) => me.role === 'owner' || SETTINGS_PERMISSIONS.some((k) => can(me, k)),
-    render: (c) => <SettingsTab me={c.me} onDirtyChange={c.setSettingsDirty} openTab={c.openTab} hasTab={c.hasTab} />,
+    key: 'signups', label: 'Sign-ups & invites', group: 'people', hint: 'Who can join, and invite codes',
+    visible: (me) => can(me, 'manage_invites'),
+    render: (c) => (<>{SETTINGS_PAGE('signups')(c)}<div className="admin-page-gap" /><InvitesTab onTab={c.openTab} /></>),
   },
-  { key: 'audit', label: 'Audit', visible: (me) => can(me, 'view_audit'), render: (c) => <AuditTab me={c.me} /> },
-  // Safety and review statistics. Owner only (the server enforces it too).
+  // Safety
+  { key: 'moderation', label: 'Moderation queue', group: 'safety', hint: 'Flagged and reported messages', count: (c) => c.openFlags, visible: (me) => can(me, 'review_flags'), render: (c) => <ModerationTab onOpenConversation={c.openConversation} /> },
+  { key: 'ai', label: 'AI moderation', group: 'safety', hint: 'Providers, keys, batching and enforcement', visible: (me) => can(me, 'manage_ai'), render: SETTINGS_PAGE('ai') },
   {
-    key: 'analytics',
-    label: 'Analytics',
-    visible: (me) => me.role === 'owner',
-    render: (c) => <AnalyticsTab me={c.me} focus={c.analyticsFocus} onFocusConsumed={c.consumeAnalyticsFocus} />,
+    key: 'rules', label: 'Rules & filters', group: 'safety', hint: 'Blocklist, built-in filter, safety limits, edit history',
+    visible: (me) => me.role === 'owner' || can(me, 'manage_blocklist') || can(me, 'manage_settings'),
+    render: (c) => (<><SevereFilterAdmin me={c.me} /><div className="admin-page-gap" />{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<><div className="admin-page-gap" /><BlocklistTab /></>)}</>),
   },
+  // Community
+  { key: 'conversations', label: 'Conversations', group: 'community', hint: 'Look up chats and transcripts (logged)', visible: (me) => can(me, 'view_conversations'), render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} /> },
+  { key: 'announce', label: 'Announcements', group: 'community', hint: 'Site-wide announcement and maintenance mode', visible: (me) => can(me, 'broadcast') || can(me, 'manage_settings'), render: SETTINGS_PAGE('announce') },
+  { key: 'look', label: 'Look & feel', group: 'community', hint: 'Name, colours, themes and custom emoji', visible: (me) => can(me, 'manage_settings'), render: SETTINGS_PAGE('look') },
+  {
+    key: 'media', label: 'Media', group: 'community', hint: 'GIF search and voice message clean-up',
+    visible: (me) => can(me, 'manage_ai') || can(me, 'delete_messages'),
+    render: (c) => (<>{can(c.me, 'manage_ai') && <section className="admin-panel settings-section"><KlipyKeyField /></section>}{SETTINGS_PAGE('media')(c)}</>),
+  },
+  // System
+  { key: 'system', label: 'Storage & status', group: 'system', hint: 'Database use, background jobs, services', visible: (me) => can(me, 'view_system'), render: (c) => <SystemTab me={c.me} /> },
+  { key: 'audit', label: 'Audit log', group: 'system', hint: 'Every staff action, with reasons', visible: (me) => can(me, 'view_audit'), render: (c) => <AuditTab me={c.me} /> },
 ]
 
 /** Sections this account may open, in tab-bar order. */
@@ -127,15 +140,6 @@ function visibleTabsFor(me: Me): TabDef[] {
 }
 // ---- end v4:CLIENT-ADMIN ----
 
-const SCROLL_STEP = 0.7
-
-function ChevronIcon({ direction }: { direction: 'left' | 'right' }) {
-  return (
-    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d={direction === 'left' ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'} />
-    </svg>
-  )
-}
 
 interface AdminConsoleProps {
   me: Me
@@ -156,7 +160,6 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
   const confirmOpenRef = useRef(false)
   const tabRefs = useRef<Partial<Record<AdminTab, HTMLButtonElement | null>>>({})
   const barRef = useRef<HTMLDivElement>(null)
-  const [overflow, setOverflow] = useState({ left: false, right: false })
 
   // Opening the console clears the shield badge ("new since last opened").
   useEffect(() => {
@@ -265,10 +268,11 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     [navigate],
   )
   // ---- v4:CLIENT-ADMIN ----
-  const hasTab = useCallback((key: string) => tabKeys.split(',').includes(key), [tabKeys])
+  const hasTab = useCallback((key: string) => tabKeys.split(',').includes(TAB_ALIASES[key] ?? key), [tabKeys])
   /** Unknown or hidden keys are ignored, so a link to a section this account cannot open is harmless. */
   const openTab = useCallback(
     (key: string) => {
+      key = TAB_ALIASES[key] ?? key
       const def = tabs.find((t) => t.key === key)
       if (def) void navigate(def.key)
     },
@@ -282,40 +286,11 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     tabRefs.current[tab]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab])
 
-  // Overflow affordance: arrows and edge fades appear only while tabs are cut off.
-  const updateOverflow = useCallback(() => {
-    const el = barRef.current
-    if (!el) return
-    const max = el.scrollWidth - el.clientWidth
-    setOverflow({ left: el.scrollLeft > 2, right: max > 2 && el.scrollLeft < max - 2 })
-  }, [])
-  useEffect(() => {
-    const el = barRef.current
-    if (!el) return
-    updateOverflow()
-    el.addEventListener('scroll', updateOverflow, { passive: true })
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateOverflow) : null
-    observer?.observe(el)
-    if (!observer) window.addEventListener('resize', updateOverflow)
-    return () => {
-      el.removeEventListener('scroll', updateOverflow)
-      observer?.disconnect()
-      window.removeEventListener('resize', updateOverflow)
-    }
-  }, [updateOverflow])
-
-  const scrollTabs = (direction: -1 | 1) => {
-    const el = barRef.current
-    if (!el) return
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    el.scrollBy({ left: direction * el.clientWidth * SCROLL_STEP, behavior: reduce ? 'auto' : 'smooth' })
-  }
-
   /** Arrow keys, Home and End move between tabs (roving focus); focus follows the selection. */
   const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = -1
-    if (e.key === 'ArrowRight') next = (index + 1) % tabs.length
-    else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (index + 1) % tabs.length
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (index - 1 + tabs.length) % tabs.length
     else if (e.key === 'Home') next = 0
     else if (e.key === 'End') next = tabs.length - 1
     if (next < 0) return
@@ -358,68 +333,64 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
         </IconButton>
       </header>
 
-      <div className={`admin-tabs-wrap${overflow.left ? ' fade-left' : ''}${overflow.right ? ' fade-right' : ''}`}>
-        <button
-          type="button"
-          className="admin-tabs-arrow"
-          aria-label="Scroll sections left"
-          data-testid="admin-tabs-left"
-          hidden={!overflow.left}
-          onClick={() => scrollTabs(-1)}
-        >
-          <ChevronIcon direction="left" />
-        </button>
-        <nav className="admin-tabs" role="tablist" aria-label="Admin sections" ref={barRef}>
-          {tabs.map((t, index) => {
-            const selected = tab === t.key
-            const count = t.count?.(ctx) ?? null
+      <div className="admin-shell">
+        <nav className="admin-sidenav" role="tablist" aria-label="Admin sections" aria-orientation="vertical" ref={barRef}>
+          {ADMIN_GROUPS.map((g) => {
+            const items = tabs.filter((t) => t.group === g.id)
+            if (!items.length) return null
             return (
-              <button
-                key={t.key}
-                ref={(el) => {
-                  tabRefs.current[t.key] = el
-                }}
-                id={`admin-tabbtn-${t.key}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-controls="admin-panel"
-                tabIndex={selected ? 0 : -1}
-                className={`admin-tab${selected ? ' active' : ''}`}
-                data-testid={`admin-tab-${t.key}`}
-                onClick={() => void navigate(t.key)}
-                onKeyDown={(e) => onTabKeyDown(e, index)}
-              >
-                {t.label}
-                {count !== null && count > 0 && (
-                  <span className="tab-count" aria-label={`${count} open`}>
-                    {count > 99 ? '99+' : count}
-                  </span>
-                )}
-              </button>
+              <div key={g.id} className="admin-navgroup" role="presentation">
+                <div className="admin-navgroup-label" aria-hidden="true">{g.label}</div>
+                {items.map((t) => {
+                  const index = tabs.indexOf(t)
+                  const selected = tab === t.key
+                  const count = t.count?.(ctx) ?? null
+                  return (
+                    <button
+                      key={t.key}
+                      ref={(el) => {
+                        tabRefs.current[t.key] = el
+                      }}
+                      id={`admin-tabbtn-${t.key}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-controls="admin-panel"
+                      tabIndex={selected ? 0 : -1}
+                      className={`admin-tab${selected ? ' active' : ''}`}
+                      data-testid={`admin-tab-${t.key}`}
+                      onClick={() => void navigate(t.key)}
+                      onKeyDown={(e) => onTabKeyDown(e, index)}
+                    >
+                      <span className="admin-tab-label">{t.label}</span>
+                      {count !== null && count > 0 && (
+                        <span className="tab-count" aria-label={`${count} open`}>
+                          {count > 99 ? '99+' : count}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
             )
           })}
         </nav>
-        <button
-          type="button"
-          className="admin-tabs-arrow"
-          aria-label="Scroll sections right"
-          data-testid="admin-tabs-right"
-          hidden={!overflow.right}
-          onClick={() => scrollTabs(1)}
-        >
-          <ChevronIcon direction="right" />
-        </button>
-      </div>
 
-      <div className="admin-body" role="tabpanel" id="admin-panel" aria-labelledby={`admin-tabbtn-${tab}`} tabIndex={-1}>
-        {active ? (
-          <ErrorBoundary label={`The ${active.label} tab`} resetKey={tab}>
-            {active.render(ctx)}
-          </ErrorBoundary>
-        ) : (
-          <p className="muted-text">No sections are open to your role yet. Ask the owner for the permissions you need.</p>
-        )}
+        <div className="admin-body" role="tabpanel" id="admin-panel" aria-labelledby={`admin-tabbtn-${tab}`} tabIndex={-1}>
+          {active ? (
+            <>
+              <header className="admin-page-head">
+                <h2 className="admin-page-title">{active.label}</h2>
+                {active.hint && <p className="admin-page-hint">{active.hint}</p>}
+              </header>
+              <ErrorBoundary label={`The ${active.label} page`} resetKey={tab}>
+                {active.render(ctx)}
+              </ErrorBoundary>
+            </>
+          ) : (
+            <p className="muted-text">No sections are open to your role yet. Ask the owner for the permissions you need.</p>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -19,6 +19,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatHub"] }],
   // Workers AI (free daily allocation). Remove if you don't want Cloudflare-hosted moderation.
   "ai": { "binding": "AI" },
+  // Deploy metadata (version id / tag / timestamp) for Admin → System → Status.
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // Optional file storage via R2 binding (if your account can enable R2 without a card):
   // "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "sillychat-uploads" }],
   "vars": { "STORAGE_DRIVER": "d1", "PUBLIC_URL": "" } // d1 = files stored in the database (≤1.5 MB each). Switch to "s3" (Backblaze B2) or "r2" later.

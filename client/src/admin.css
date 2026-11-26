@@ -1634,3 +1634,49 @@
   }
 }
 /* ---- end v4:CLIENT-ADMIN ---- */
+
+/* ===== Admin console: grouped side menu + one job per page ===== */
+.admin-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+.admin-sidenav { overflow-y: auto; padding: 14px 10px 24px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 14px; background: var(--bg); }
+.admin-navgroup { display: flex; flex-direction: column; gap: 2px; }
+.admin-navgroup-label { font-size: 11.5px; font-weight: 700; color: var(--text-3); padding: 0 10px 4px; }
+.admin-sidenav .admin-tab { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 12px; background: none; color: var(--text-2); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
+.admin-sidenav .admin-tab:hover { background: var(--surface-hover); color: var(--text-1); }
+.admin-sidenav .admin-tab.active { background: var(--accent-tint); color: var(--accent-text); }
+.admin-sidenav .admin-tab.active::after { display: none; }
+.admin-shell .admin-body { overflow-y: auto; min-width: 0; padding: 18px 24px 40px; }
+.admin-page-head { margin: 0 0 14px; }
+.admin-page-title { font-family: var(--font-display); font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+.admin-page-hint { margin: 2px 0 0; color: var(--text-2); font-size: 14px; }
+.admin-page-gap { height: 18px; }
+@media (max-width: 760px) {
+  .admin-shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .admin-sidenav { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px; gap: 10px; border-right: 0; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+  .admin-navgroup { flex-direction: row; align-items: center; flex-shrink: 0; }
+  .admin-navgroup-label { padding: 0 2px 0 4px; }
+  .admin-sidenav .admin-tab { width: auto; white-space: nowrap; padding: 7px 12px; }
+  .admin-shell .admin-body { padding: 14px 12px 32px; }
+}
+
+/* Settings pages: only the sections for this page, and no nested menu. */
+.admin-settings[data-page] .settings-nav { display: none; }
+.admin-settings[data-page] .settings-layout { display: block; }
+.admin-settings[data-page] .settings-sections > * { display: none; }
+.admin-settings[data-page='ai'] #settings-ai,
+.admin-settings[data-page='rules'] #settings-content,
+.admin-settings[data-page='rules'] #settings-safety,
+.admin-settings[data-page='signups'] #settings-registration,
+.admin-settings[data-page='announce'] #settings-announcement,
+.admin-settings[data-page='announce'] #settings-maintenance,
+.admin-settings[data-page='look'] #settings-branding,
+.admin-settings[data-page='look'] [data-testid='admin-themes'],
+.admin-settings[data-page='look'] #settings-emoji,
+.admin-settings[data-page='media'] [data-testid='admin-voice-retention'] { display: block; }
+/* KLIPY lives on the Media page now. */
+.admin-settings[data-page] .klipy-in-ai { display: none; }
+.admin-settings[data-page] .settings-section > h3:first-child { font-size: 17px; }
+/* Rules page: the blocklist is right below, so the "Manage blocklist" pointer card would be a loop. */
+.admin-settings[data-page='rules'] #settings-content { display: none !important; }
+/* Give each safety option room to breathe. */
+#settings-safety .toggle-row, #settings-safety .field, #settings-safety label { margin-top: 14px; }
+#settings-safety > p + * { margin-top: 6px; }

@@ -11,6 +11,7 @@ export const ALL_KEYS = Object.freeze([
   'view_dashboard', 'view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords',
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
+  'view_system', 'view_analytics',
 ]);
 /** Never grantable: the owner has them implicitly and nobody else can hold them. */
 export const OWNER_ONLY = Object.freeze(['manage_permissions', 'manage_safety', 'transfer_ownership']);
@@ -19,7 +20,8 @@ const MOD_DEFAULTS = Object.freeze([
   'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
 ]);
 
-export const defaultRolePermissions = () => ({ admin: [...ALL_KEYS], mod: [...MOD_DEFAULTS] });
+// Analytics is owner-only unless the owner grants it; everything else defaults on for admins.
+export const defaultRolePermissions = () => ({ admin: ALL_KEYS.filter((k) => k !== 'view_analytics'), mod: [...MOD_DEFAULTS] });
 
 export const rankOf = (role) => RANK[role] ?? 0;
 export const isStaff = (role) => rankOf(role) >= 1;

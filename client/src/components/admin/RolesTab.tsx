@@ -20,7 +20,7 @@ const AREAS: Area[] = [
   { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'manage_blocklist'] },
   { id: 'content', title: 'Content', blurb: 'Reading private conversations and sending announcements.', keys: ['view_conversations', 'broadcast'] },
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
-  { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data'] },
+  { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_system'] },
 ]
 
 const DESCRIPTIONS: Record<string, string> = {
@@ -44,6 +44,8 @@ const DESCRIPTIONS: Record<string, string> = {
   view_dashboard: 'Statistics, activity charts and moderation insights.',
   view_audit: 'The audit log of every admin action.',
   export_data: 'Download CSV exports of users and the audit log.',
+  view_analytics: 'In-depth activity analytics for people, conversations and the whole site (counts and flagged excerpts).',
+  view_system: 'Storage use, background jobs, live connections and service status, with "Run now" buttons.',
   manage_permissions: 'Choose what admins and mods may do. Owner only.',
   manage_safety: 'Reason rules, action limits and the other safety switches. Owner only.',
   transfer_ownership: 'Hand the owner role to another account. Owner only.',
