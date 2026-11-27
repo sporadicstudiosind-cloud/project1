@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 import {
-  gifsEnabled, searchGifs, trendingGifs, takeGifRequest, GIF_QUERY_MAX, GifUnavailableError,
+  GIF_URL_RE, gifsEnabled, searchGifs, trendingGifs, takeGifRequest, GIF_QUERY_MAX, GifUnavailableError,
 } from '../gifs.js';
 
 // Mounted at the app root (full /api/gifs paths). Auth is applied per route.
@@ -54,6 +54,32 @@ router.get('/api/gifs/trending', requireAuth, validate(trendingQuery, 'query'), 
   } catch (err) { return next(err); }
   const { page, locale } = req.query;
   return respond(res, () => trendingGifs({ page, locale, userId: req.user.id })).catch(next);
+});
+
+// Same-origin GIF fallback (mirrors worker/src/routes/gifs.ts): for networks whose filter blocks static.klipy.com.
+const MEDIA_MAX_BYTES = 15 * 1024 * 1024;
+router.get('/api/gifs/media', requireAuth, async (req, res) => {
+  const u = typeof req.query.u === 'string' ? req.query.u : '';
+  if (!GIF_URL_RE.test(u)) throw new HttpError(400, 'Not a KLIPY GIF URL');
+  let up;
+  try {
+    up = await fetch(u, { signal: AbortSignal.timeout(10_000) });
+  } catch {
+    return res.status(502).json({ error: 'GIF could not be loaded' });
+  }
+  const type = (up.headers.get('content-type') ?? '').split(';')[0].trim();
+  const len = Number(up.headers.get('content-length') ?? 0);
+  if (!up.ok || !/^image\/(gif|webp)$/.test(type) || len > MEDIA_MAX_BYTES) {
+    return res.status(502).json({ error: 'GIF could not be loaded' });
+  }
+  const buf = Buffer.from(await up.arrayBuffer());
+  if (buf.length > MEDIA_MAX_BYTES) return res.status(502).json({ error: 'GIF could not be loaded' });
+  res.set({
+    'Content-Type': type,
+    'Cache-Control': 'private, max-age=604800, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'",
+  }).send(buf);
 });
 
 export default router;

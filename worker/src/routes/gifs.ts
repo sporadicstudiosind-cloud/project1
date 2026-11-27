@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { HttpError, requireAuth, query, type Ctx } from '../http';
-import { gifConfig, searchGifs, trendingGifs, takeGifRequest, GIF_QUERY_MAX, GifUnavailableError } from '../gifs';
+import { GIF_URL_RE, gifConfig, searchGifs, trendingGifs, takeGifRequest, GIF_QUERY_MAX, GifUnavailableError } from '../gifs';
 
 // Full /api/gifs paths (mounted at the app root, like the feature routes).
 const r = new Hono<AppEnv>();
@@ -44,6 +44,35 @@ r.get('/api/gifs/trending', requireAuth, async (c) => {
   if (!cfg.enabled) throw new HttpError(404, 'GIFs are not enabled');
   if (!takeGifRequest(user.id)) throw new HttpError(429, 'Too many GIF requests, slow down');
   return respond(c, () => trendingGifs(c.env, cfg, { page: p.page, locale: p.locale, userId: user.id }));
+});
+
+/**
+ * Same-origin GIF fallback: school web filters (e.g. on Chromebooks) often block or stall static.klipy.com while
+ * allowing this site. Only KLIPY-hosted .gif/.webp URLs are fetched; nothing is stored. Signed-in users only.
+ */
+const MEDIA_MAX_BYTES = 15 * 1024 * 1024;
+r.get('/api/gifs/media', requireAuth, async (c) => {
+  const u = c.req.query('u') ?? '';
+  if (!GIF_URL_RE.test(u)) throw new HttpError(400, 'Not a KLIPY GIF URL');
+  let up: Response;
+  try {
+    up = await fetch(u, { signal: AbortSignal.timeout(10_000), cf: { cacheEverything: true, cacheTtl: 86_400 } } as RequestInit);
+  } catch {
+    return c.json({ error: 'GIF could not be loaded' }, 502);
+  }
+  const type = (up.headers.get('content-type') ?? '').split(';')[0].trim();
+  const len = Number(up.headers.get('content-length') ?? 0);
+  if (!up.ok || !up.body || !/^image\/(gif|webp)$/.test(type) || len > MEDIA_MAX_BYTES) {
+    return c.json({ error: 'GIF could not be loaded' }, 502);
+  }
+  return new Response(up.body, {
+    headers: {
+      'content-type': type,
+      'cache-control': 'private, max-age=604800, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'",
+    },
+  });
 });
 
 export default r;

@@ -64,3 +64,33 @@ export function useGifsEnabled(): boolean {
   }, [])
   return on
 }
+
+// ---- Loading GIF images when a network filter blocks static.klipy.com (common on school Chromebooks) ----
+const PROXY_KEY = 'sillychat-gif-proxy'
+let proxyFirst = (() => { try { return localStorage.getItem(PROXY_KEY) === '1' } catch { return false } })()
+const isKlipy = (url: string) => url.startsWith('https://static.klipy.com/')
+const proxied = (url: string) => `/api/gifs/media?u=${encodeURIComponent(url)}`
+
+/** The src to try first: our same-origin proxy once this device has seen KLIPY blocked, else KLIPY directly. */
+export function gifSrc(url: string): string {
+  return proxyFirst && isKlipy(url) ? proxied(url) : url
+}
+
+/**
+ * onError helper for a KLIPY <img>: retries once through the other route (direct ↔ proxy).
+ * Returns false when both routes failed, so the caller can show its own fallback.
+ */
+export function retryGif(img: HTMLImageElement, url: string): boolean {
+  if (!isKlipy(url) || img.dataset.gifRetried === '1') return false
+  img.dataset.gifRetried = '1'
+  const viaProxy = !img.src.includes('/api/gifs/media')
+  if (viaProxy) {
+    img.addEventListener('load', () => {
+      // The proxy worked where KLIPY didn't: go proxy-first on this device from now on.
+      proxyFirst = true
+      try { localStorage.setItem(PROXY_KEY, '1') } catch { /* storage blocked */ }
+    }, { once: true })
+  }
+  img.src = viaProxy ? proxied(url) : url
+  return true
+}

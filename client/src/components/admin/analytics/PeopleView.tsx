@@ -87,7 +87,7 @@ function UserPage({ id, onBack, onOpenConversation, onOpenUser }: { id: number; 
               {a.topConversations.length === 0 ? <p className="an-empty">No messages yet.</p> : (
                 <ol className="an-rank">
                   {a.topConversations.map((c) => (
-                    <li key={c.id}><button type="button" className="an-link" onClick={() => onOpenConversation(c.id)}>{c.name}</button> <span className="an-dim">{c.isSuggestionBox ? 'suggestion box' : c.type === 'dm' ? 'DM' : 'group'}</span><span className="an-rank-n">{nf(c.count)}</span></li>
+                    <li key={c.id}><button type="button" className="an-link" onClick={() => onOpenConversation(c.id)}>{c.name}</button> <span className="an-dim">{c.isGeneral ? '#general' : c.isSuggestionBox ? 'suggestion box' : c.type === 'dm' ? 'DM' : 'group'}</span><span className="an-rank-n">{nf(c.count)}</span></li>
                   ))}
                 </ol>
               )}

@@ -1,3 +1,4 @@
+import { gifSrc, retryGif } from '../gifApi'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
@@ -745,7 +746,7 @@ function AttachmentView({ attachment, onOpenImage }: { attachment: Attachment; o
           // GIFs carry their size in the name ("GIF 480x270"), so the bubble keeps its shape while it loads.
           const m = /^GIF (\d{1,4})x(\d{1,4})$/.exec(attachment.name)
           return m
-            ? <img src={attachment.url} alt="GIF" loading="lazy" decoding="async" referrerPolicy="no-referrer" width={+m[1]} height={+m[2]} className="attach-gif" style={{ aspectRatio: `${m[1]} / ${m[2]}` }} />
+            ? <img src={gifSrc(attachment.url)} onError={(e) => { retryGif(e.currentTarget, attachment.url) }} alt="GIF" loading="lazy" decoding="async" referrerPolicy="no-referrer" width={+m[1]} height={+m[2]} className="attach-gif" style={{ aspectRatio: `${m[1]} / ${m[2]}` }} />
             : <img src={attachment.url} alt={attachment.name} loading="lazy" decoding="async" />
         })()}
       </button>

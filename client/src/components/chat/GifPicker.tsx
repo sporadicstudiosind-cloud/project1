@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { gifApi, type Gif } from '../../gifApi'
+import { gifApi, gifSrc, retryGif, type Gif } from '../../gifApi'
 import { Icon } from '../Icon'
 import './gif.css'
 
@@ -175,7 +175,7 @@ export function GifPicker({ onPick, onClose }: Props) {
             }}
           >
             <img
-              src={gif.preview.url}
+              src={gifSrc(gif.preview.url)}
               alt={gif.title || 'GIF'}
               width={gif.preview.width || undefined}
               height={gif.preview.height || undefined}
@@ -185,9 +185,14 @@ export function GifPicker({ onPick, onClose }: Props) {
               onError={(e) => {
                 // Preview failed (blocked network, missing size): try the full GIF once, then hide the tile.
                 const img = e.currentTarget
+                if (img.dataset.fallback !== '1' && retryGif(img, img.dataset.cur ?? gif.preview.url)) return
                 if (img.dataset.fallback !== '1' && gif.full.url !== gif.preview.url) {
                   img.dataset.fallback = '1'
-                  img.src = gif.full.url
+                  img.dataset.cur = gif.full.url
+                  delete img.dataset.gifRetried
+                  img.src = gifSrc(gif.full.url)
+                } else if (retryGif(img, img.dataset.cur ?? gif.preview.url)) {
+                  return
                 } else {
                   const tile = img.closest('.gif-tile') as HTMLElement | null
                   if (tile) tile.style.display = 'none'

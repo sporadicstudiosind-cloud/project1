@@ -75,7 +75,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
         <h2>Other services</h2>
         <ul>
           <li><strong>Hosting:</strong> {app} runs on Cloudflare, which stores the database and files.</li>
-          <li><strong>GIFs:</strong> GIF searches go to KLIPY with an anonymous ID instead of your account, and GIF images load from KLIPY's servers.</li>
+          <li><strong>GIFs:</strong> GIF searches go to KLIPY with an anonymous ID instead of your account, and GIF images load from KLIPY's servers (or through our server, if your network blocks KLIPY).</li>
           <li><strong>Push notifications</strong> (only if you turn them on) travel through your browser's push service (for example Google, Apple or Mozilla). You can hide message text in them in Settings → Notifications.</li>
         </ul>
 

@@ -131,7 +131,7 @@ FROM users u WHERE u.id = ?1`;
 const USER_DAILY_SQL = `SELECT ${DAY_OF} AS d, COUNT(*) AS n FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at >= ?2 GROUP BY d`;
 const USER_HEAT_SQL = `SELECT ${WDAY_OF} AS wd, ${HOUR_OF} AS hr, COUNT(*) AS n FROM messages
   WHERE user_id = ?1 AND kind = 'user' AND created_at >= ?2 GROUP BY wd, hr`;
-const USER_TOP_CONV_SQL = `SELECT m.conversation_id AS id, c.type, c.is_global, ${convLabel('c', '?1')} AS name, COUNT(*) AS n
+const USER_TOP_CONV_SQL = `SELECT m.conversation_id AS id, c.type, c.is_global, c.global_kind, ${convLabel('c', '?1')} AS name, COUNT(*) AS n
   FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.user_id = ?1 AND m.kind = 'user'
   GROUP BY m.conversation_id ORDER BY n DESC, m.conversation_id LIMIT 5`;
 // Mutual conversation partners: messages both of you wrote in the conversations you share (the suggestion box is left out).
@@ -202,7 +202,7 @@ async function userAnalytics({ all, first }: Q, uid: number, earned: (id: number
     badges,
     daily30: fillDays(daily, t, 30),
     heatmap: grid(heat),
-    topConversations: topConv.map((c) => ({ id: c.id, type: c.type, name: c.name, isSuggestionBox: !!c.is_global, count: num(c.n) })),
+    topConversations: topConv.map((c) => ({ id: c.id, type: c.type, name: c.name, isSuggestionBox: c.global_kind === 'suggestions', isGeneral: c.global_kind === 'general', count: num(c.n) })),
     topPeople: topPeople.map((p) => ({ id: p.id, username: p.username, displayName: p.display_name, count: num(p.n) })),
     flags: flags.map(shapeFlag),
     history: history.map(shapeHistory),
@@ -234,7 +234,7 @@ const TOP_USERS_SQL = `SELECT m.user_id AS id, u.username, u.display_name, COUNT
   (SELECT COUNT(*) FROM moderation_flags f WHERE f.user_id = m.user_id AND f.created_at >= ?1) AS flags
   FROM messages m INDEXED BY idx_messages_created JOIN users u ON u.id = m.user_id WHERE m.created_at >= ?1 AND m.kind = 'user'
   GROUP BY m.user_id ORDER BY n DESC, m.user_id LIMIT 10`;
-const TOP_CONVS_SQL = `SELECT m.conversation_id AS id, c.type, c.is_global, ${convLabel('c')} AS name, COUNT(*) AS n,
+const TOP_CONVS_SQL = `SELECT m.conversation_id AS id, c.type, c.is_global, c.global_kind, ${convLabel('c')} AS name, COUNT(*) AS n,
   (SELECT COUNT(*) FROM moderation_flags f WHERE f.conversation_id = m.conversation_id AND f.created_at >= ?1) AS flags
   FROM messages m INDEXED BY idx_messages_created JOIN conversations c ON c.id = m.conversation_id WHERE m.created_at >= ?1 AND m.kind = 'user'
   GROUP BY m.conversation_id ORDER BY n DESC, m.conversation_id LIMIT 10`;
@@ -271,7 +271,7 @@ async function overview({ all, first }: Q, days: number, extras: () => Promise<a
     auditPerDay: fillDays(auditDay, t, days),
     hourly: hourly(hours),
     topUsers: topUsers.map((u) => ({ id: u.id, username: u.username, displayName: u.display_name, count: num(u.n), flags: num(u.flags) })),
-    topConversations: topConvs.map((c) => ({ id: c.id, type: c.type, name: c.name, isSuggestionBox: !!c.is_global, count: num(c.n), flags: num(c.flags) })),
+    topConversations: topConvs.map((c) => ({ id: c.id, type: c.type, name: c.name, isSuggestionBox: c.global_kind === 'suggestions', isGeneral: c.global_kind === 'general', count: num(c.n), flags: num(c.flags) })),
     moderation: {
       total: num(mod.total), open: num(mod.open), upheld: num(mod.upheld), dismissed: num(mod.dismissed), openAllTime: num(mod.open_all),
       bySource: { ai: num(mod.s_ai), report: num(mod.s_report), admin: num(mod.s_admin) },
@@ -310,7 +310,7 @@ async function conversationList({ all, first }: Q, { sort, days, q, page }: { so
         WHERE cm.conversation_id = c.id AND (u.display_name LIKE ?2 ESCAPE '\\' OR u.username LIKE ?2 ESCAPE '\\')))`
     : 'WHERE ?2 IS NULL';
   const [rows, tot] = await Promise.all([
-    all(`SELECT c.id, c.type, c.is_global, c.created_at, ${convLabel('c')} AS name,
+    all(`SELECT c.id, c.type, c.is_global, c.global_kind, c.created_at, ${convLabel('c')} AS name,
       (SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = c.id) AS members,
       COALESCE(p.n, 0) AS period_n,
       (SELECT m.created_at FROM messages m WHERE m.conversation_id = c.id AND m.kind = 'user' ORDER BY m.id DESC LIMIT 1) AS last_at,
@@ -324,13 +324,13 @@ async function conversationList({ all, first }: Q, { sort, days, q, page }: { so
   return {
     days, sort, page, pageSize: PAGE, total: num(tot?.n),
     conversations: rows.map((r) => ({
-      id: r.id, type: r.type, name: r.name, isSuggestionBox: !!r.is_global, members: num(r.members), messages: num(r.period_n),
+      id: r.id, type: r.type, name: r.name, isSuggestionBox: r.global_kind === 'suggestions', isGeneral: r.global_kind === 'general', members: num(r.members), messages: num(r.period_n),
       lastActivity: r.last_at ?? null, flags: num(r.flags), openFlags: num(r.open_flags), createdAt: r.created_at,
     })),
   };
 }
 
-const CONV_SQL = `SELECT c.id, c.type, c.is_global, c.created_at, c.created_by, c.theme, c.theme_by_staff, c.slow_mode_seconds, ${convLabel('c')} AS name,
+const CONV_SQL = `SELECT c.id, c.type, c.is_global, c.global_kind, c.created_at, c.created_by, c.theme, c.theme_by_staff, c.slow_mode_seconds, ${convLabel('c')} AS name,
   cu.display_name AS creator_name, (SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = c.id) AS members,
   (SELECT COUNT(*) FROM moderation_flags f WHERE f.conversation_id = c.id) AS flags,
   (SELECT COUNT(*) FROM moderation_flags f WHERE f.conversation_id = c.id AND f.status = 'open') AS open_flags
@@ -363,7 +363,7 @@ async function conversationDetail({ all, first }: Q, id: number) {
   const flagN = new Map<number, number>(flagCounts.map((f) => [f.user_id, num(f.n)]));
   return {
     conversation: {
-      id: c.id, type: c.type, name: c.name, isSuggestionBox: !!c.is_global, createdAt: c.created_at,
+      id: c.id, type: c.type, name: c.name, isSuggestionBox: c.global_kind === 'suggestions', isGeneral: c.global_kind === 'general', createdAt: c.created_at,
       createdBy: c.created_by == null ? null : { id: c.created_by, name: c.creator_name ?? null },
       theme: c.theme ?? null, themeByStaff: !!c.theme_by_staff, slowModeSeconds: num(c.slow_mode_seconds), memberCount: num(c.members),
     },

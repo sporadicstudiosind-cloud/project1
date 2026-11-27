@@ -68,7 +68,7 @@ export function OverviewView({ onOpenUser, onOpenConversation }: { onOpenUser: (
                     <tbody>
                       {o.topConversations.map((c) => (
                         <tr key={c.id}>
-                          <td><button type="button" className="an-link" onClick={() => onOpenConversation(c.id)}>{c.name}</button> <span className="an-dim">{c.isSuggestionBox ? 'suggestion box' : c.type === 'dm' ? 'DM' : 'group'}</span></td>
+                          <td><button type="button" className="an-link" onClick={() => onOpenConversation(c.id)}>{c.name}</button> <span className="an-dim">{c.isGeneral ? '#general' : c.isSuggestionBox ? 'suggestion box' : c.type === 'dm' ? 'DM' : 'group'}</span></td>
                           <td className="num">{nf(c.count)}</td><td className="num">{c.flags}</td>
                         </tr>
                       ))}

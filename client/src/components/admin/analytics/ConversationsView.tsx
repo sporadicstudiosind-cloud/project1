@@ -12,7 +12,7 @@ const SORTS: { key: ConvSort; label: string }[] = [
   { key: 'flags', label: 'Most flags' },
   { key: 'created', label: 'Newest' },
 ]
-const typeLabel = (t: string, box: boolean) => (box ? 'Suggestion box' : t === 'dm' ? 'DM' : 'Group')
+const typeLabel = (t: string, box: boolean, general?: boolean) => (general ? '#general' : box ? 'Suggestion box' : t === 'dm' ? 'DM' : 'Group')
 
 function ConversationList({ onOpen }: { onOpen: (id: number) => void }) {
   const [sort, setSort] = useState<ConvSort>('active')
@@ -49,7 +49,7 @@ function ConversationList({ onOpen }: { onOpen: (id: number) => void }) {
                 {data.conversations.map((c) => (
                   <tr key={c.id}>
                     <td><button type="button" className="an-link" onClick={() => onOpen(c.id)}>{c.name}</button></td>
-                    <td>{typeLabel(c.type, c.isSuggestionBox)}</td>
+                    <td>{typeLabel(c.type, c.isSuggestionBox, c.isGeneral)}</td>
                     <td className="num">{nf(c.members)}</td>
                     <td className="num">{nf(c.messages)}</td>
                     <td className="nowrap" title={ago(c.lastActivity)}>{when(c.lastActivity)}</td>
@@ -76,7 +76,7 @@ function ConversationDetailView({ id, onBack, onOpenUser }: { id: number; onBack
         <>
           <header className="an-head">
             <h3 className="an-title">{d.conversation.name}</h3>
-            <StatusChip tone="accent">{typeLabel(d.conversation.type, d.conversation.isSuggestionBox)}</StatusChip>
+            <StatusChip tone="accent">{typeLabel(d.conversation.type, d.conversation.isSuggestionBox, d.conversation.isGeneral)}</StatusChip>
             {d.conversation.slowModeSeconds > 0 && <StatusChip tone="warning">Slow mode {d.conversation.slowModeSeconds}s</StatusChip>}
           </header>
           <p className="an-note">

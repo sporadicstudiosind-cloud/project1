@@ -14,7 +14,7 @@ export interface AFlag {
   source: 'ai' | 'report' | 'admin'
   excerpt: string
 }
-export interface ConvRef { id: number; type: 'dm' | 'group'; name: string; isSuggestionBox: boolean; count: number }
+export interface ConvRef { id: number; type: 'dm' | 'group'; name: string; isSuggestionBox: boolean; isGeneral?: boolean; count: number }
 export interface PersonRef { id: number; username: string; displayName: string; count: number }
 
 export interface UserAnalytics {
@@ -66,14 +66,14 @@ export interface Overview {
 
 export type ConvSort = 'active' | 'recent' | 'members' | 'flags' | 'created'
 export interface ConvListItem {
-  id: number; type: 'dm' | 'group'; name: string; isSuggestionBox: boolean; members: number; messages: number
+  id: number; type: 'dm' | 'group'; name: string; isSuggestionBox: boolean; isGeneral?: boolean; members: number; messages: number
   lastActivity: number | null; flags: number; openFlags: number; createdAt: number
 }
 export interface ConvList { days: number; sort: ConvSort; page: number; pageSize: number; total: number; conversations: ConvListItem[] }
 
 export interface ConvDetail {
   conversation: {
-    id: number; type: 'dm' | 'group'; name: string; isSuggestionBox: boolean; createdAt: number; createdBy: { id: number; name: string | null } | null
+    id: number; type: 'dm' | 'group'; name: string; isSuggestionBox: boolean; isGeneral?: boolean; createdAt: number; createdBy: { id: number; name: string | null } | null
     theme: string | null; themeByStaff: boolean; slowModeSeconds: number; memberCount: number
   }
   counts: { messages: number; last30: number; firstAt: number | null; lastAt: number | null; deleted: number; pinned: number; reactions: number }

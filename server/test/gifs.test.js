@@ -256,3 +256,18 @@ describe('GIF url hardening', () => {
     }
   });
 });
+
+describe('GIF media fallback proxy', () => {
+  it('requires sign-in', async () => {
+    const res = await request(app).get('/api/gifs/media').query({ u: 'https://static.klipy.com/a/b-md.gif' });
+    expect(res.status).toBe(401);
+  });
+
+  it('only fetches KLIPY-hosted GIF/WebP URLs', async () => {
+    const a = await makeUser(app, { prefix: 'gm' });
+    for (const u of ['https://evil.example/x.gif', 'https://static.klipy.com/../x.gif', 'https://static.klipy.com/a/b.mp4', 'http://static.klipy.com/a.gif', '']) {
+      const res = await a.agent.get('/api/gifs/media').query({ u });
+      expect(res.status, u).toBe(400);
+    }
+  });
+});
