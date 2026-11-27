@@ -1,4 +1,5 @@
 // SillyChat v4 roles and permissions. Pure (no I/O): shared by the routes, the hub tagging and the serializers.
+import { customKeysOf, rolesOf, topPosition } from './custom-roles';
 // Same keys, ranks and defaults as server/ (docs/SPEC-v4.md "Roles & hierarchy" and "Permissions").
 
 export const ROLES = ['owner', 'admin', 'mod', 'user'] as const;
@@ -11,7 +12,7 @@ export const ALL_KEYS = [
   'view_dashboard', 'view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords',
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
-  'view_system', 'view_analytics',
+  'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles',
 ] as const;
 export type PermKey = (typeof ALL_KEYS)[number];
 
@@ -24,8 +25,9 @@ export const MOD_DEFAULTS: readonly PermKey[] = [
 
 export interface RolePermissions { admin: string[]; mod: string[] }
 
-// Analytics is owner-only unless the owner grants it; everything else defaults on for admins.
-export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => k !== 'view_analytics'), mod: [...MOD_DEFAULTS] };
+// Analytics and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
+const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles']);
+export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS] };
 
 const GRANTABLE = new Set<string>(ALL_KEYS);
 const KNOWN = new Set<string>([...ALL_KEYS, ...OWNER_ONLY]);
@@ -52,21 +54,54 @@ export function normalizeRolePermissions(v: unknown): RolePermissions {
 }
 
 /**
- * Effective permission list for a role. The owner has every key (grantable and owner-only). Admin and mod get the
- * configured lists (owner-only keys are dropped even if stored). A user has none.
+ * Permission list of a base role. The owner has every key (grantable and owner-only). Admin and mod get the configured
+ * lists (owner-only keys are dropped even if stored). A user has none.
  */
-export function effectivePermissions(role: string | null | undefined, rp: RolePermissions = DEFAULT_ROLE_PERMISSIONS): string[] {
+export function basePermissions(role: string | null | undefined, rp: RolePermissions = DEFAULT_ROLE_PERMISSIONS): string[] {
   if (role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
   if (role === 'admin') return grantable(rp.admin);
   if (role === 'mod') return grantable(rp.mod);
   return [];
 }
 
+/** Grantable keys from a user row's custom roles (custom_roles_json). Owner-only and unknown keys never count. */
+export const customRolePermissions = (u: unknown): string[] => {
+  const keys = customKeysOf(u);
+  return ALL_KEYS.filter((k) => keys.has(k));
+};
+
 /**
- * Hierarchy: an actor may act on a target only when the actor ranks strictly higher (never equals, never the owner).
- * Self-actions are a separate rule that each route checks itself.
+ * Effective permissions: the base role's plus every held custom role's (pass the user row as `u`; rows without the
+ * custom_roles_json column count as holding none). In ALL_KEYS order, owner-only keys last for the owner.
  */
-export const canActOn = (actor: { role: string }, target: { role: string }) => rankOf(actor.role) > rankOf(target.role);
+export function effectivePermissions(role: string | null | undefined, rp: RolePermissions = DEFAULT_ROLE_PERMISSIONS, u?: unknown): string[] {
+  if (role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
+  const held = new Set([...basePermissions(role, rp), ...(u ? customRolePermissions(u) : [])]);
+  return ALL_KEYS.filter((k) => held.has(k));
+}
+
+/** May open the admin console: a staff role, or any admin permission from a custom role. */
+export const hasConsoleAccess = (u: { role: string } & object) => isStaff(u.role) || customRolePermissions(u).length > 0;
+
+type Person = { id: number; role: string };
+/**
+ * Custom-role reach: a power that comes only from custom roles works on targets whose base role is 'user' and whose
+ * highest custom role sits strictly below the actor's highest. Never on staff, never on yourself.
+ */
+export const customRoleOutranks = (actor: Person, target: Person) => actor.id !== target.id
+  && (target.role ?? 'user') === 'user' && rolesOf(actor).length > 0 && topPosition(actor) > topPosition(target);
+
+/**
+ * Hierarchy: base-role powers need the actor to rank strictly higher (never equals, never the owner). A power held only
+ * through custom roles (not in `basePerms`, the actor's base-role list) follows customRoleOutranks. Without `perm`,
+ * either rule suffices. Self-actions are a separate rule that each route checks itself.
+ */
+export function canActOn(actor: Person, target: Person, perm?: string, basePerms?: string[]) {
+  if (actor.id === target.id) return false;
+  const byRank = rankOf(actor.role) > rankOf(target.role);
+  if (perm && !(basePerms ?? basePermissions(actor.role)).includes(perm)) return customRoleOutranks(actor, target);
+  return byRank || customRoleOutranks(actor, target);
+}
 
 /** Roles an actor may assign: owner assigns admin/mod/user; admin assigns mod/user; mod and user assign nothing. */
 export function assignableRoles(role: string | null | undefined): Role[] {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Me } from '../../../types'
 import { StorageView } from './StorageView'
 import { StatusView } from './StatusView'
+import { can } from '../access'
 import '../analytics/analytics.css'
 import './system.css'
 
@@ -24,7 +25,7 @@ export function SystemTab({ me }: { me: Me }) {
           </button>
         ))}
       </div>
-      {view === 'storage' ? <StorageView /> : <StatusView />}
+      {view === 'storage' ? <StorageView canDelete={can(me, 'delete_messages')} /> : <StatusView />}
     </div>
   )
 }

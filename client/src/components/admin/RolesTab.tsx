@@ -15,15 +15,15 @@ interface Area {
 }
 
 /** Permission keys grouped by the area they touch, with plain-language descriptions. */
-const AREAS: Area[] = [
-  { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles'] },
+export const AREAS: Area[] = [
+  { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles', 'assign_custom_roles', 'manage_custom_roles'] },
   { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'manage_blocklist'] },
   { id: 'content', title: 'Content', blurb: 'Reading private conversations and sending announcements.', keys: ['view_conversations', 'broadcast'] },
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
   { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_system'] },
 ]
 
-const DESCRIPTIONS: Record<string, string> = {
+export const DESCRIPTIONS: Record<string, string> = {
   view_users: 'See the user list, profiles, notes and flags on each account.',
   edit_users: 'Change someone else’s display name and @handle.',
   ban_users: 'Ban and unban accounts. A ban signs the person out at once.',
@@ -32,6 +32,8 @@ const DESCRIPTIONS: Record<string, string> = {
   reset_passwords: 'Set a new password for an account. Its sessions end.',
   logout_users: 'Sign an account out of every device.',
   manage_roles: 'Move people between user, mod and admin. Hierarchy rules still apply.',
+  assign_custom_roles: 'Give people custom roles and take them away. Only roles whose permissions you hold yourself.',
+  manage_custom_roles: 'Create, edit, reorder and delete custom roles: their symbol, colour, permissions, perks and stats.',
   review_flags: 'Uphold or dismiss AI and member reports in the moderation queue.',
   hide_messages: 'Hide a message from members. It can be shown again.',
   delete_messages: 'Delete a message for everyone. This cannot be undone.',

@@ -1,4 +1,5 @@
 // Port of server/src/routes/conversations.js. Mounted at /api/conversations.
+import { crCol } from '../custom-roles';
 // Realtime: no rooms. Membership is read from D1 at emit time; per-viewer conversation payloads come from
 // perMemberConversations; all fan-out runs after the response via later().
 import { Hono } from 'hono';
@@ -448,7 +449,7 @@ r.get('/:id/media', async (c) => {
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
   const authorIds = [...new Set(page.map((m) => m.user_id).filter((x) => x != null))];
-  const authors = authorIds.length ? await all<any>(db, 'SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(authorIds)) : [];
+  const authors = authorIds.length ? await all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(authorIds)) : [];
   const on = await online(c);
   const authorMap = new Map(authors.map((u) => [u.id, toPublicUser(u, on)]));
   const items = page.flatMap((m): any[] => {

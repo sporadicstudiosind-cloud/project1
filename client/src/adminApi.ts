@@ -1,4 +1,5 @@
 import { req } from './api'
+import type { CustomRoleBadge, CustomRoleStatKey } from './types'
 // ---- v3:ADMIN-UX2 imports ----
 import type { AdminNote, BulkUserAction, FlagSource, Severity } from './types'
 // ---- end v3:ADMIN-UX2 imports ----
@@ -345,3 +346,47 @@ export const adminV4Api = {
   settings: () => req<AdminSettingsV4>('GET', '/admin/settings'),
 }
 // ---- end v4:CLIENT-ADMIN ----
+
+// ---- custom roles ----
+export type CustomRolePerk = 'bypass_slow_mode' | 'longer_messages' | 'bigger_uploads' | 'custom_name_color'
+
+export interface CustomRole {
+  id: number
+  name: string
+  symbol: string
+  color: string
+  /** Higher = shown first and ranks higher. */
+  position: number
+  permissions: string[]
+  perks: Record<CustomRolePerk, boolean>
+  stats: CustomRoleStatKey[]
+  createdAt: number
+  memberCount: number
+}
+
+export interface CustomRolesResponse {
+  roles: CustomRole[]
+  /** Keys a role may grant (owner-only keys never). */
+  grantable: string[]
+  perks: CustomRolePerk[]
+  stats: CustomRoleStatKey[]
+  caps: { total: number; perUser: number; name: number; symbol: number }
+  limits: { messageMax: number; messageMaxLong: number; uploadMax: number; uploadMaxBig: number }
+  /** The caller's highest custom role position, or null when they hold none. */
+  myTopPosition: number | null
+}
+
+export type CustomRoleInput = Pick<CustomRole, 'name' | 'symbol' | 'color' | 'permissions' | 'stats'> & { perks: Partial<Record<CustomRolePerk, boolean>> }
+
+export const customRolesApi = {
+  /** manage_custom_roles or assign_custom_roles. */
+  list: () => req<CustomRolesResponse>('GET', '/admin/custom-roles'),
+  create: (input: CustomRoleInput) => req<{ role: CustomRole }>('POST', '/admin/custom-roles', input),
+  update: (id: number, patch: Partial<CustomRoleInput>) => req<{ role: CustomRole }>('PATCH', `/admin/custom-roles/${id}`, patch),
+  remove: (id: number) => req<void>('DELETE', `/admin/custom-roles/${id}`),
+  /** Owner/admin: every role id, top first. */
+  reorder: (ids: number[]) => req<{ roles: CustomRole[] }>('PUT', '/admin/custom-roles/order', { ids }),
+  assign: (userId: number, roleId: number) => req<{ customRoles: CustomRoleBadge[] }>('POST', `/admin/users/${userId}/custom-roles`, { roleId }),
+  unassign: (userId: number, roleId: number) => req<{ customRoles: CustomRoleBadge[] }>('DELETE', `/admin/users/${userId}/custom-roles/${roleId}`),
+}
+// ---- end custom roles ----

@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { isOnline, emitToUser } from './socket.js';
 import { effectivePermissions, isSiteAdmin } from './permissions.js';
 import { parsePrefs } from './prefs.js'; // ---- prefs ----
+import { publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles.js';
 
 /** Custom status, or null when unset or expired. */
 export function customStatusOf(u, nowMs = Date.now()) {
@@ -21,6 +22,7 @@ export function toPublicUser(u) {
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
     role: u.role ?? 'user', customStatus: customStatusOf(u),
     bannerColor: u.banner_color ?? null, // ---- prefs ----
+    ...publicCustomRoles(u.id), // customRoles (badges, highest first) + nameColor
   };
 }
 export const toMe = (u) => ({
@@ -29,6 +31,7 @@ export const toMe = (u) => ({
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions: effectivePermissions(u),
   prefs: parsePrefs(u.prefs), // ---- prefs ----
+  limits: { messageMax: messageMaxFor(u), uploadMax: uploadMaxFor(u) }, // raised by custom-role perks
 });
 /** Owner or admin: sees hidden message bodies and the flag id on messages. */
 export const isAdmin = (viewer) => isSiteAdmin(viewer);

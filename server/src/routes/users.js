@@ -6,7 +6,8 @@ import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
 import { isStaff } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
-import { canUseTheme, earnedBadges } from '../themes.js';
+import { canUseTheme, earnedBadges, themeState } from '../themes.js';
+import { profileStats } from '../custom-roles.js';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs.js'; // ---- prefs ----
 
 const router = Router();
@@ -123,6 +124,8 @@ router.get('/:id', (req, res) => {
     user: { ...toPublicUser(row), createdAt: row.created_at },
     mutualConversations: mutual.map((c) => ({ id: c.id, type: c.type, name: c.name })),
     badges: earnedBadges(row.id),
+    // Public stats the user's custom roles turn on (computed here only, never per message).
+    customRoleStats: profileStats(row.id, (uid) => themeState(uid).themes.filter((t) => t.unlocked).length),
   });
 });
 

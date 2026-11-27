@@ -14,7 +14,9 @@ import { sweepScheduled } from '../schedule.js';
 import { sweepVoiceRetention } from '../voice-retention.js';
 import { klipyApiKey } from '../gifs.js';
 import { onlineUserCount } from '../socket.js';
-import { UPLOAD_DIR } from '../app.js';
+import {
+  LIST_KINDS, LIST_SORTS, PURGE_KINDS, summarize, fullInventory, listFiles, deleteFiles, purgeFiles, isUploadKey,
+} from '../storage-admin.js';
 
 // Admin+ (owner or admin) storage and system view. Mounted at /api/admin/system. Mirrored in worker/src/routes/system.ts
 // so both backends return the same JSON (Cloudflare-only fields are null on Node, Node-only fields are null on the Worker).
@@ -33,41 +35,6 @@ const num = (v) => Number(v ?? 0);
 const DB_LIMIT_BYTES = 500 * 1024 * 1024;
 const TABLES = ['users', 'messages', 'reactions', 'conversations', 'conversation_members', 'moderation_flags', 'audit_log', 'files',
   'message_edits', 'push_subscriptions', 'scheduled_messages', 'custom_emoji', 'message_mentions'];
-const KINDS = ['photos', 'voice', 'avatars', 'groupPhotos', 'emoji', 'other'];
-const EXT_TYPES = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
-  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', webm: 'audio/webm', mp4: 'video/mp4', mov: 'video/quicktime',
-  pdf: 'application/pdf', txt: 'text/plain',
-};
-
-// ---------- shared shaping (identical in system.ts) ----------
-
-/** {photos, voice, ...} each {count, bytes}, plus the 10 largest. `refs` maps '/uploads/<key>' -> 'avatars'|'groupPhotos'|'emoji'. */
-function shapeFiles(entries, refs) {
-  const byKind = Object.fromEntries(KINDS.map((k) => [k, { count: 0, bytes: 0 }]));
-  const kindOf = (e) => refs.get(`/uploads/${e.key}`)
-    ?? (/^image\//.test(e.type) ? 'photos' : /^audio\//.test(e.type) ? 'voice' : 'other');
-  let bytes = 0;
-  const kinded = entries.map((e) => ({ ...e, kind: kindOf(e) }));
-  for (const e of kinded) { byKind[e.kind].count++; byKind[e.kind].bytes += e.size; bytes += e.size; }
-  const largest = kinded.sort((a, b) => b.size - a.size || (a.key < b.key ? -1 : 1)).slice(0, 10);
-  return { count: entries.length, bytes, byKind, largest };
-}
-const finishLargest = (largest, who) => largest.map((e) => ({
-  id: e.key, name: e.key, url: `/uploads/${e.key}`, type: e.type, bytes: e.size, createdAt: e.createdAt, kind: e.kind, uploaderName: who.get(`/uploads/${e.key}`) ?? null,
-}));
-
-// SQL for the three reference lookups (small tables; no message scan except for the 10 largest uploader names).
-const REFS_SQL = `SELECT avatar_url AS url, 'avatars' AS kind FROM users WHERE avatar_url LIKE '/uploads/%'
-  UNION ALL SELECT avatar_url, 'groupPhotos' FROM conversations WHERE avatar_url LIKE '/uploads/%'
-  UNION ALL SELECT url, 'emoji' FROM custom_emoji WHERE url LIKE '/uploads/%'`;
-const WHO_SQL = `SELECT url, name FROM (
-  SELECT m.attachment_url AS url, u.display_name AS name FROM messages m JOIN users u ON u.id = m.user_id WHERE m.attachment_url IN (SELECT value FROM json_each(?1))
-  UNION ALL SELECT avatar_url, display_name FROM users WHERE avatar_url IN (SELECT value FROM json_each(?1))
-  UNION ALL SELECT c.avatar_url, u.display_name FROM conversations c JOIN users u ON u.id = c.created_by WHERE c.avatar_url IN (SELECT value FROM json_each(?1))
-  UNION ALL SELECT e.url, u.display_name FROM custom_emoji e JOIN users u ON u.id = e.created_by WHERE e.url IN (SELECT value FROM json_each(?1)))`;
-
-// ---------- backend-specific ----------
 
 function dbSizeBytes() {
   if (DB_FILE === ':memory:') {
@@ -77,21 +44,6 @@ function dbSizeBytes() {
   let n = 0;
   for (const f of [DB_FILE, `${DB_FILE}-wal`]) { try { n += fs.statSync(f).size; } catch { /* no wal */ } }
   return n;
-}
-
-function diskFiles() {
-  const entries = [];
-  try {
-    for (const key of fs.readdirSync(UPLOAD_DIR)) {
-      try {
-        const st = fs.statSync(path.join(UPLOAD_DIR, key));
-        if (!st.isFile()) continue;
-        const ext = path.extname(key).slice(1).toLowerCase();
-        entries.push({ key, type: EXT_TYPES[ext] || 'application/octet-stream', size: st.size, createdAt: Math.round(st.mtimeMs) });
-      } catch { /* vanished */ }
-    }
-  } catch { /* no uploads yet */ }
-  return entries;
 }
 
 const pkgVersion = (() => {
@@ -110,18 +62,12 @@ router.get('/storage', (_req, res) => {
   const sizeBytes = dbSizeBytes();
   const names = existingTables();
   const counts = names.length ? db.prepare(`SELECT ${names.map((t) => `(SELECT COUNT(*) FROM ${t}) AS ${t}`).join(', ')}`).get() : {};
-  const entries = diskFiles();
-  const refs = new Map(db.prepare(REFS_SQL).all().map((r) => [r.url, r.kind]));
-  const f = shapeFiles(entries, refs);
-  const top = f.largest;
-  const who = top.length
-    ? new Map(db.prepare(WHO_SQL).all(JSON.stringify(top.map((e) => `/uploads/${e.key}`))).map((r) => [r.url, r.name]))
-    : new Map();
+  const f = summarize(fullInventory());
   res.json({
     driver: 'disk',
     database: { sizeBytes, limitBytes: DB_LIMIT_BYTES, percent: Math.round((sizeBytes / DB_LIMIT_BYTES) * 10000) / 100 },
     tables: names.map((name) => ({ name, rows: num(counts[name]) })),
-    files: { measured: true, count: f.count, bytes: f.bytes, byKind: f.byKind, largest: finishLargest(top, who) },
+    files: { measured: true, count: f.count, bytes: f.bytes, byKind: f.byKind },
     retention: { voiceRetentionHours: Number(getSetting('voice_retention_hours')) || 0 },
   });
 });
@@ -194,6 +140,47 @@ router.post('/wake', validate(wakeSchema), async (req, res) => {
   else sweepVoiceRetention(io);
   audit(req.user.id, 'system.wake', 'system', null, { job });
   res.json({ ok: true, job });
+});
+
+// ---------- files: list, delete one, purge ----------
+// Listing needs view_system (the router gate above); deleting also needs delete_messages.
+
+function requireDelete(req, _res, next) {
+  if (!canPerm(req.user, 'delete_messages')) return next(new HttpError(403, 'You need the delete messages permission to delete files'));
+  next();
+}
+
+const filesQuery = z.object({
+  kind: z.enum(LIST_KINDS).default('all'),
+  sort: z.enum(LIST_SORTS).default('size'),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+});
+router.get('/files', validate(filesQuery, 'query'), (req, res) => {
+  res.json(listFiles(req.query));
+});
+
+router.delete('/files/:key', requireDelete, (req, res) => {
+  const key = req.params.key;
+  if (!isUploadKey(key)) throw new HttpError(400, 'Invalid file key');
+  const r = deleteFiles(req.app.get('io'), [key]);
+  if (!r.removed) throw new HttpError(404, 'File not found');
+  const f = r.files[0];
+  const refsCleared = f.refs.messages + f.refs.avatars + f.refs.groupPhotos + f.refs.emoji;
+  audit(req.user.id, 'storage.file_delete', 'system', null, { key, size: f.bytes, kind: f.kind, refsCleared, refs: f.refs });
+  res.json({ ok: true, key, bytes: f.bytes, kind: f.kind, refsCleared, refs: f.refs });
+});
+
+const purgeSchema = z.object({
+  kinds: z.array(z.enum(PURGE_KINDS)).min(1).max(PURGE_KINDS.length).transform((k) => [...new Set(k)]),
+  olderThanDays: z.number().int().min(1).max(3650),
+  dryRun: z.boolean().optional().default(false),
+});
+router.post('/purge', requireDelete, validate(purgeSchema), (req, res) => {
+  const r = purgeFiles(req.app.get('io'), req.body);
+  if (req.body.dryRun) return res.json(r);
+  const { kinds, olderThanDays } = req.body;
+  audit(req.user.id, 'storage.purge', 'system', null, { kinds, olderThanDays, removed: r.removed, bytes: r.bytes, more: r.more, refs: r.refs });
+  res.json({ removed: r.removed, bytes: r.bytes, more: r.more });
 });
 
 export default router;

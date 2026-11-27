@@ -4,7 +4,8 @@ import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
 import { presenceLabel, initials } from '../../conv'
 import { useAppState } from '../../hooks'
-import type { MutualConversation, UserProfile } from '../../types'
+import type { CustomRoleStatKey, MutualConversation, UserProfile, UserProfileResponse } from '../../types'
+import { CustomRoleBadges, nameColorProps } from '../roles/CustomRoleBadges'
 import { Avatar, PresenceDot } from '../Avatar'
 import { PROFILE_EVENT, type ProfileDetail } from './panelEvents'
 import { setBlockedUser } from './panelActions'
@@ -29,11 +30,23 @@ function anchorPoint(anchor: Anchor): { x: number; y: number } {
   return anchor
 }
 
+const STAT_LABEL: Record<CustomRoleStatKey, string> = {
+  member_since: 'Member since',
+  messages_sent: 'Messages sent',
+  reactions_received: 'Reactions received',
+  themes_unlocked: 'Themes unlocked',
+  days_active: 'Days active',
+}
+function statValue(key: CustomRoleStatKey, value: number): string {
+  if (key === 'member_since') return new Date(value).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+  return value.toLocaleString()
+}
+
 /** Profile popover: avatar, status, bio, join date, shared groups, and a Message button. */
 export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
   const state = useAppState()
   const me = state.me
-  const [data, setData] = useState<{ user: UserProfile; mutualConversations: MutualConversation[]; badges?: string[] } | null>(null)
+  const [data, setData] = useState<{ user: UserProfile; mutualConversations: MutualConversation[]; badges?: string[]; customRoleStats?: UserProfileResponse['customRoleStats'] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
@@ -131,7 +144,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
 
         {user && (
           <>
-            <div className="pc-name">{user.displayName}</div>
+            <div className={`pc-name${nameColorProps(user).className ? ' cr-name' : ''}`} style={nameColorProps(user).style}>{user.displayName}</div>
             <div className="pc-username">@{user.username}</div>
             <div className="pc-presence">{presenceLabel(user)}</div>
             {custom && (
@@ -144,6 +157,21 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
               <div className="pc-badges" data-testid="profile-badges" aria-label="Achievement badges" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 18 }}>
                 {data.badges.map((b, i) => <span key={i}>{b}</span>)}
               </div>
+            )}
+            {!!user.customRoles?.length && (
+              <div className="pc-roles" data-testid="profile-custom-roles" aria-label="Roles">
+                <CustomRoleBadges roles={user.customRoles} variant="chip" />
+              </div>
+            )}
+            {!!data?.customRoleStats?.length && (
+              <ul className="pc-stats" data-testid="profile-role-stats" aria-label="Stats">
+                {data.customRoleStats.map((s) => (
+                  <li key={s.key} className="pc-stat" data-testid={`profile-stat-${s.key}`}>
+                    <span className="pc-stat-value">{statValue(s.key, s.value)}</span>
+                    <span className="pc-stat-label">{STAT_LABEL[s.key] ?? s.key}</span>
+                  </li>
+                ))}
+              </ul>
             )}
             {user.bio && <p className="pc-bio">{user.bio}</p>}
             <div className="pc-meta">

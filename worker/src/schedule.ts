@@ -6,7 +6,8 @@ import type { AppEnv, Env } from './env';
 import { all, first, now, run } from './db';
 import { HttpError, body as readBody, query, requireAuth, requireMember, assertCanPost, later, type Ctx } from './http';
 import { screenBlocklist } from './blocklist';
-import { sendMessage } from './routes/messages';
+import { sendMessage, assertBodyFits } from './routes/messages';
+import { MESSAGE_MAX_LONG, crCol } from './custom-roles';
 import { hub } from './hub';
 
 export const SCHEDULE_MIN_MS = 60 * 1000;
@@ -33,7 +34,7 @@ function assertSendAt(sendAt: number, at = now()) {
   if (sendAt < at + SCHEDULE_MIN_MS) throw new HttpError(400, 'sendAt: must be at least 1 minute in the future');
   if (sendAt > at + SCHEDULE_MAX_MS) throw new HttpError(400, 'sendAt: must be within 30 days');
 }
-const bodySchema = z.string().trim().min(1).max(4000);
+const bodySchema = z.string().trim().min(1).max(MESSAGE_MAX_LONG); // per-user cap checked in the handlers
 const createSchema = z.object({
   body: bodySchema,
   sendAt: z.number().int(),
@@ -54,6 +55,7 @@ r.post('/api/conversations/:id/scheduled', requireAuth, async (c) => {
   const convId = parseId(c);
   await requireMember(c, convId);
   const { body: text, sendAt, replyToId } = input;
+  assertBodyFits(user, text);
   assertSendAt(sendAt);
   if (replyToId) {
     const t = await first<{ conversation_id: number }>(c.env.DB, 'SELECT conversation_id FROM messages WHERE id = ?', replyToId);
@@ -89,7 +91,7 @@ r.patch('/api/scheduled/:id', requireAuth, async (c) => {
   const input = await readBody(c, patchSchema);
   assertCanPost(c.get('user'));
   const row = await ownRow(c);
-  if (input.body !== undefined) await screenBlocklist(c.env, input.body);
+  if (input.body !== undefined) { assertBodyFits(c.get('user'), input.body); await screenBlocklist(c.env, input.body); }
   if (input.sendAt !== undefined) assertSendAt(input.sendAt);
   const sendAt = input.sendAt ?? row.send_at;
   await run(c.env.DB, 'UPDATE scheduled_messages SET body = ?, send_at = ? WHERE id = ?', input.body ?? row.body, sendAt, row.id);
@@ -121,7 +123,8 @@ export async function sweepScheduled(env: Env, opts: { waitUntil: (p: Promise<un
   const take = Math.min(SCHEDULE_BATCH, Math.max(1, Math.floor(COST_BUDGET / COST_PER_MESSAGE)));
   const due = await all<any>(env.DB, 'SELECT * FROM scheduled_messages WHERE send_at <= ? ORDER BY send_at, id LIMIT ?', at, take);
   if (!due.length) return 0;
-  const users = new Map((await all<any>(env.DB, 'SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))',
+  // Custom roles ride along: the bypass_slow_mode perk applies to scheduled sends too.
+  const users = new Map((await all<any>(env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`,
     JSON.stringify([...new Set(due.map((d) => d.user_id))]))).map((u) => [u.id, u]));
   const convs = new Map((await all<any>(env.DB, 'SELECT * FROM conversations WHERE id IN (SELECT value FROM json_each(?))',
     JSON.stringify([...new Set(due.map((d) => d.conversation_id))]))).map((x) => [x.id, x]));

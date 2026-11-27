@@ -1,8 +1,9 @@
 import type { Env } from './env';
 import { first, all, run } from './db';
 import {
-  DEFAULT_ROLE_PERMISSIONS, effectivePermissions, normalizeRolePermissions, type RolePermissions,
+  DEFAULT_ROLE_PERMISSIONS, basePermissions, effectivePermissions, normalizeRolePermissions, type RolePermissions,
 } from './permissions';
+import { loadCustomRoles } from './custom-roles';
 
 // Same keys and defaults as server/src/settings.js, plus `workers_ai_*` for Cloudflare's built-in AI.
 export type RegistrationMode = 'open' | 'invite' | 'closed';
@@ -151,11 +152,20 @@ export async function rolePermissionsOf(env: Env): Promise<RolePermissions> {
   try { parsed = JSON.parse(row.value); } catch { parsed = null; }
   return normalizeRolePermissions(parsed);
 }
+/** Base-role permissions. Only admin and mod depend on the stored lists, so the owner and plain users cost no query. */
+export async function basePermissionsFor(env: Env, role: string | null | undefined): Promise<string[]> {
+  if (role === 'admin' || role === 'mod') return basePermissions(role, await rolePermissionsOf(env));
+  return basePermissions(role);
+}
 /**
- * Effective permissions for a role. Only admin and mod depend on the stored lists, so the owner and plain users cost
- * no query.
+ * Effective permissions of a user: base role plus custom roles. The custom roles come from the row's custom_roles_json
+ * column (requireAuth and the user queries that matter select it); a row without it costs one extra query.
  */
-export async function permissionsFor(env: Env, role: string | null | undefined): Promise<string[]> {
-  if (role === 'admin' || role === 'mod') return effectivePermissions(role, await rolePermissionsOf(env));
-  return effectivePermissions(role);
+export async function permissionsFor(env: Env, user: { id: number; role: string }): Promise<string[]> {
+  if (user.role === 'owner') return effectivePermissions('owner');
+  const [rp] = await Promise.all([
+    user.role === 'admin' || user.role === 'mod' ? rolePermissionsOf(env) : Promise.resolve(DEFAULT_ROLE_PERMISSIONS),
+    loadCustomRoles(env.DB, user),
+  ]);
+  return effectivePermissions(user.role, rp, user);
 }

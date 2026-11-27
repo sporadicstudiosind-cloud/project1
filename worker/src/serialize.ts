@@ -2,6 +2,7 @@ import type { Env, UserRow } from './env';
 import { all, first, inList } from './db';
 import { isStaff, effectivePermissions } from './permissions';
 import { parsePrefs } from './prefs'; // ---- prefs ----
+import { crCol, publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles';
 
 // Port of server/src/serialize.js. D1 allows ~50 queries per Worker invocation on the free plan, so everything is
 // BULK: serializing 1 or 50 messages costs the same fixed handful of queries.
@@ -26,18 +27,22 @@ export function toPublicUser(u: any, online: Set<number> = new Set()) {
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && online.has(u.id),
     role: u.role ?? 'user', customStatus: customStatusOf(u),
     bannerColor: u.banner_color ?? null, // ---- prefs ----
+    // customRoles (badges, highest first) + nameColor, from the row's custom_roles_json column (crCol): rows selected
+    // without it read as holding no custom roles.
+    ...publicCustomRoles(u),
   };
 }
 /**
  * The signed-in user's own account. `permissions` is the effective list (see permissions.ts); callers that know the
  * stored role_permissions pass it, with permissionsFor(env, role). Without it, the role's defaults are used.
  */
-export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: string[] = effectivePermissions(u.role)) => ({
+export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: string[] = effectivePermissions(u.role, undefined, u)) => ({
   ...toPublicUser(u, online)!, status: u.status, createdAt: u.created_at,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions,
   prefs: parsePrefs(u.prefs), // ---- prefs ----
+  limits: { messageMax: messageMaxFor(u), uploadMax: uploadMaxFor(u) }, // raised by custom-role perks
 });
 
 const group = <T, K>(rows: T[], key: (r: T) => K) => {
@@ -80,7 +85,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
   const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts] = await Promise.all([
-    userIds.length ? all<any>(db, `SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
+    userIds.length ? all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
     all<any>(db, `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`, JSON.stringify(ids)),
     all<any>(db, `SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
     all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
@@ -161,7 +166,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
   const J = JSON.stringify(convIds);
   const [convs, members, lasts, unread, pinnedRows, viewerRow] = await Promise.all([
     all<any>(db, `SELECT * FROM conversations WHERE id IN ${L}`, J),
-    all<any>(db, `SELECT u.*, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
+    all<any>(db, `SELECT u.*, ${crCol('u')}, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
         cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived, cm.nickname
       FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L}
         AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),

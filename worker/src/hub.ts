@@ -45,6 +45,10 @@ export class ChatHub extends DurableObject<Env> {
       for (const ws of sockets) this.sendRaw(ws, frame);
     }
   }
+  /** Several sends in one RPC: each item goes to its users (keeps fan-outs to many people at one subrequest). */
+  async sendMany(items: { userIds: number[]; event: string; data: unknown }[]) {
+    for (const it of items) await this.send(it.userIds, it.event, it.data);
+  }
   async sendToStaff(event: string, data: unknown) {
     const frame = JSON.stringify({ event, data });
     for (const ws of this.ctx.getWebSockets('staff')) this.sendRaw(ws, frame);
@@ -275,6 +279,12 @@ export const hub = (env: Env) => env.HUB.get(env.HUB.idFromName('global'));
 export async function emitToUsers(env: Env, userIds: number[], event: string, data: unknown, perUser?: Record<number, unknown>) {
   if (!userIds.length) return;
   try { await hub(env).send(userIds, event, data, perUser); } catch (err) { console.warn('[hub] emit failed', (err as Error)?.message); }
+}
+/** Many different payloads in one hub call (e.g. one profile per role holder to their contacts). */
+export async function emitMany(env: Env, items: { userIds: number[]; event: string; data: unknown }[]) {
+  const list = items.filter((it) => it.userIds.length);
+  if (!list.length) return;
+  try { await hub(env).sendMany(list); } catch (err) { console.warn('[hub] emit failed', (err as Error)?.message); }
 }
 export async function emitToUser(env: Env, userId: number, event: string, data: unknown) {
   return emitToUsers(env, [userId], event, data);

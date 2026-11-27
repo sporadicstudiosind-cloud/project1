@@ -430,3 +430,33 @@ export interface Me {
   prefs?: AccountPrefs
 }
 // ---- end prefs ----
+
+// ---- custom roles ----
+/** A custom role as shown next to a name: symbol badge, with the name as its label. */
+export interface CustomRoleBadge {
+  id: number
+  name: string
+  symbol: string
+  /** #rrggbb */
+  color: string
+}
+
+export interface PublicUser {
+  /** Custom roles held, highest position first. Absent on servers without custom roles. */
+  customRoles?: CustomRoleBadge[]
+  /** Name colour from the highest role with the custom_name_color perk; null = default colour. */
+  nameColor?: string | null
+}
+
+export type CustomRoleStatKey = 'member_since' | 'messages_sent' | 'reactions_received' | 'themes_unlocked' | 'days_active'
+
+export interface UserProfileResponse {
+  /** Public stats the user's custom roles turn on (only the enabled ones). */
+  customRoleStats?: { key: CustomRoleStatKey; value: number }[]
+}
+
+export interface Me {
+  /** Per-account caps (custom-role perks can raise them). Absent on older servers. */
+  limits?: { messageMax: number; uploadMax: number }
+}
+// ---- end custom roles ----

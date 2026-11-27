@@ -7,7 +7,8 @@ import { findSevere, SEVERE_BLOCKED_MESSAGE } from './severe-filter';
 // Admin-managed blocklist (settings key `blocklist`). Same semantics as server/src/blocklist.js:
 //   - plain entries: case-insensitive whole-word / whole-phrase match (unicode-aware word boundaries);
 //   - regex entries: case-insensitive RegExp, validated and length-limited; invalid or unsafe patterns never match.
-// Only the first MAX_TEXT characters of a body are scanned (message bodies are capped at 4000 anyway).
+// Only the first MAX_TEXT characters of a body are scanned (message bodies are capped at 4000, or 8000 with the
+// longer_messages custom-role perk).
 
 export type BlocklistAction = 'flag' | 'block';
 export type BlocklistSeverity = 'low' | 'medium' | 'high';
@@ -17,7 +18,7 @@ export type BlocklistEntry = {
 export type BlocklistMatch = { id: number | string; pattern: string; action: BlocklistAction; severity: BlocklistSeverity };
 
 export const MAX_PATTERN_LENGTH = 200;
-const MAX_TEXT = 4000;
+const MAX_TEXT = 8000;
 const WORD_CHAR = '\\p{L}\\p{N}_';
 
 /**

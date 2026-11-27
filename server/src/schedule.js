@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { db, now } from './db.js';
 import { requireAuth, requireMember, validate, HttpError, assertCanPost } from './middleware.js';
 import { screenForBlocklist } from './blocklist.js';
-import { sendMessage } from './routes/messages.js';
+import { sendMessage, assertBodyFits } from './routes/messages.js';
+import { MESSAGE_MAX_LONG } from './custom-roles.js';
 
 export const SCHEDULE_MIN_MS = 60 * 1000;
 export const SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
@@ -40,7 +41,7 @@ function assertSendAt(sendAt, at = now()) {
   if (sendAt < at + SCHEDULE_MIN_MS) throw new HttpError(400, 'sendAt: must be at least 1 minute in the future');
   if (sendAt > at + SCHEDULE_MAX_MS) throw new HttpError(400, 'sendAt: must be within 30 days');
 }
-const bodySchema = z.string().trim().min(1).max(4000);
+const bodySchema = z.string().trim().min(1).max(MESSAGE_MAX_LONG); // per-user cap checked in the handlers
 const createSchema = z.object({
   body: bodySchema,
   sendAt: z.number().int(),
@@ -56,6 +57,7 @@ router.post('/api/conversations/:id/scheduled', requireAuth, validate(createSche
   const convId = parseId(req.params.id);
   requireMember(convId, req.user.id);
   const { body, sendAt, replyToId } = req.body;
+  assertBodyFits(req.user, body);
   assertSendAt(sendAt);
   if (replyToId) {
     const t = db.prepare('SELECT conversation_id FROM messages WHERE id = ?').get(replyToId);
@@ -87,7 +89,7 @@ router.patch('/api/scheduled/:id', requireAuth, validate(patchSchema), (req, res
   assertCanPost(req.user);
   const row = ownRow(req);
   const { body, sendAt } = req.body;
-  if (body !== undefined) screenForBlocklist(body);
+  if (body !== undefined) { assertBodyFits(req.user, body); screenForBlocklist(body); }
   if (sendAt !== undefined) assertSendAt(sendAt);
   db.prepare('UPDATE scheduled_messages SET body = ?, send_at = ? WHERE id = ?').run(body ?? row.body, sendAt ?? row.send_at, row.id);
   res.json({ scheduled: serialize(db.prepare('SELECT * FROM scheduled_messages WHERE id = ?').get(row.id)) });

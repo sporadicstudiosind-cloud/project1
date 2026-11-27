@@ -359,3 +359,27 @@ CREATE INDEX IF NOT EXISTS idx_message_edits_editor ON message_edits(editor_id);
 db.exec(`UPDATE settings SET value = json_insert(value, '$.admin[#]', 'view_system')
   WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
     AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'view_system');`);
+
+// ---- custom roles ---- same tables as worker/migrations/0020_custom_roles.sql (idempotent)
+db.exec(`CREATE TABLE IF NOT EXISTS custom_roles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  symbol TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT '#6366f1',
+  position INTEGER NOT NULL DEFAULT 0,
+  permissions TEXT NOT NULL DEFAULT '[]',
+  perks TEXT NOT NULL DEFAULT '{}',
+  stats TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_custom_roles (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id INTEGER NOT NULL REFERENCES custom_roles(id) ON DELETE CASCADE,
+  assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  assigned_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, role_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_custom_roles_role ON user_custom_roles(role_id);
+UPDATE settings SET value = json_insert(value, '$.admin[#]', 'assign_custom_roles')
+  WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
+    AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'assign_custom_roles');`);

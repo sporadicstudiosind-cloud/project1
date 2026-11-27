@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { COOKIE_NAME, verifyToken, tokenMatchesUser } from './security.js';
-import { can, isStaff } from './permissions.js';
+import { can, hasConsoleAccess } from './permissions.js';
 
 /** `extra` fields (e.g. permission, retryAfter) are copied onto the error and echoed in the JSON body by app.js. */
 export class HttpError extends Error {
@@ -40,9 +40,12 @@ export function requireMember(convId, userId) {
   return { conv, member: m };
 }
 
-/** Any staff role (owner, admin, mod). Mounted on every /api/admin route, before the per-route permission. */
+/**
+ * Any staff role (owner, admin, mod), or anyone a custom role gives an admin permission. Mounted on every /api/admin
+ * route, before the per-route permission.
+ */
 export function requireStaff(req, _res, next) {
-  if (!isStaff(req.user?.role)) return next(new HttpError(403, 'Staff only'));
+  if (!hasConsoleAccess(req.user)) return next(new HttpError(403, 'Staff only'));
   next();
 }
 /** Throws the 403 `{error, permission}` shape unless the user holds the permission. */

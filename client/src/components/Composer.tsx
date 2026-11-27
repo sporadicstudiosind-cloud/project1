@@ -24,9 +24,8 @@ import './chat/composer.css'
 import { useCommandAutocomplete } from './chat/CommandPopup' // ---- chatfx ----
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-/** Messages are limited to 4000 characters; the counter appears from COUNT_FROM. */
-const MAX_BODY = 4000
-const COUNT_FROM = 3500
+/** Messages are limited to 4000 characters by default (custom-role perks raise it: me.limits); the counter appears 500 before the cap. */
+const DEFAULT_MAX_BODY = 4000
 const TYPING_IDLE_MS = 2500
 const TYPING_REFRESH_MS = 2000
 const FORMAT_KEYS: Record<string, string> = { b: '**', i: '*', e: '`' }
@@ -96,6 +95,9 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const appState = useAppState()
   const conv = appState.conversations[conversationId]
   const myId = appState.me?.id
+  const MAX_BODY = appState.me?.limits?.messageMax ?? DEFAULT_MAX_BODY
+  const COUNT_FROM = MAX_BODY - 500
+  const maxUploadBytes = appState.me?.limits?.uploadMax ?? MAX_UPLOAD_BYTES
   const taRef = useRef<HTMLTextAreaElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -223,8 +225,8 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       return
     }
     for (const file of files) {
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setNotice(`${file.name || 'That file'} is larger than 10 MB.`)
+      if (file.size > maxUploadBytes) {
+        setNotice(`${file.name || 'That file'} is larger than ${Math.round(maxUploadBytes / (1024 * 1024))} MB.`)
         continue
       }
       const key = newKey()
@@ -448,7 +450,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   }, [conversationId])
 
   const slowHint = conv?.slowModeSeconds ? ` · Slow mode: one message every ${conv.slowModeSeconds}s` : ''
-  const counterClass = body.length > MAX_BODY ? 'over' : text.length > 3900 ? 'near' : ''
+  const counterClass = body.length > MAX_BODY ? 'over' : text.length > MAX_BODY - 100 ? 'near' : ''
 
   return (
     <div className="composer-wrap">

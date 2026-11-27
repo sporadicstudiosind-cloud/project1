@@ -17,7 +17,10 @@ import {
 import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
+  customRoleOutranks,
 } from '../permissions';
+import { crCol } from '../custom-roles';
+import customRoleRoutes from './custom-roles';
 import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
@@ -35,6 +38,8 @@ r.route('/system', systemRoutes);
 r.use('*', requireAuth, requireStaff);
 // Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
 r.route('/analytics', analyticsRoutes);
+// Custom roles: /api/admin/custom-roles* and /api/admin/users/:id/custom-roles*
+r.route('/', customRoleRoutes);
 
 const PAGE_SIZE = 50;
 const CSV_MAX = 5000;          // CSV exports are capped so one request stays inside the free-plan CPU budget
@@ -79,9 +84,10 @@ const optTime = z.preprocess((v) => {
 }, z.number().int().nonnegative().optional());
 const daysField = (def: number, max: number) => z.coerce.number().int().min(1).max(max).default(def);
 
-const userRow = (db: D1Database, id: number) => first<UserRow>(db, 'SELECT * FROM users WHERE id = ?', id);
+// User rows here carry their custom roles (crCol): hierarchy checks, permissions and badges read them.
+const userRow = (db: D1Database, id: number) => first<UserRow>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id);
 const msgRow = (db: D1Database, id: number) => first<any>(db, 'SELECT * FROM messages WHERE id = ?', id);
-const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
+const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*, ${crCol('u')}, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
   FROM users u WHERE u.id = ?`, id);
 
 /** AdminUser: the public user plus moderation/account fields. */
@@ -125,9 +131,26 @@ async function broadcastMessage(env: Env, on: Set<number>, conversationId: numbe
 
 // ---- guardrails ------------------------------------------------------------------------------------------------
 
-/** Hierarchy for a user-targeting action. Self-actions are checked by each route. */
-function actOnOrThrow(actor: UserRow, target: UserRow) {
-  if (!canActOn(actor, target)) throw new HttpError(403, 'You cannot act on this account');
+/**
+ * Hierarchy for a user-targeting action with `perm`: base-role powers need a strictly higher rank; powers held only
+ * through custom roles reach plain users below the actor's highest custom role. Both rows need custom_roles_json
+ * (userRow selects it). Self-actions are checked by each route.
+ */
+function actOnOrThrow(c: Ctx, actor: UserRow, target: UserRow, perm?: string) {
+  if (!canActOn(actor, target, perm, c.get('basePerms'))) throw new HttpError(403, 'You cannot act on this account');
+}
+
+/**
+ * Message actions (delete/hide/flag review) through a custom-role-only permission reach only messages by the actor or
+ * by people that custom role outranks. Base-role holders keep their existing reach. One query, only in that case.
+ */
+async function assertMessageReach(c: Ctx, authorIds: (number | null | undefined)[], perm: string) {
+  const actor = c.get('user');
+  if ((c.get('basePerms') ?? []).includes(perm)) return;
+  const ids = [...new Set(authorIds.filter((x): x is number => x != null && x !== actor.id))];
+  if (!ids.length) return;
+  const authors = await all<any>(c.env.DB, `SELECT u.id, u.role, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
+  if (authors.some((a) => !customRoleOutranks(actor, a))) throw new HttpError(403, 'You cannot act on this account');
 }
 
 /** safety_require_reason: ban, suspend and delete need a reason of at least 3 characters. */
@@ -457,8 +480,8 @@ r.post('/owner/transfer', requirePerm('transfer_ownership'), async (c) => {
     userRow(db, target.id), userRow(db, actor.id), getAllSettings(env), online(c),
   ]);
   if (!newOwner || !newAdmin) throw new HttpError(500, 'Internal server error');
-  const ownerMe = toMe(newOwner, on, effectivePermissions(newOwner.role, s.role_permissions));
-  const adminMe = toMe(newAdmin, on, effectivePermissions(newAdmin.role, s.role_permissions));
+  const ownerMe = toMe(newOwner, on, effectivePermissions(newOwner.role, s.role_permissions, newOwner));
+  const adminMe = toMe(newAdmin, on, effectivePermissions(newAdmin.role, s.role_permissions, newAdmin));
   await emitToUser(env, target.id, 'account:updated', ownerMe);
   await emitToUser(env, actor.id, 'account:updated', adminMe);
   return c.json({ owner: toPublicUser(newOwner, on), me: adminMe });
@@ -500,7 +523,7 @@ r.get('/users', requirePerm('view_users'), async (c) => {
 
   const [tot, rows, on] = await Promise.all([
     first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM users u ${whereSql}`, ...params),
-    all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
+    all<any>(db, `SELECT u.*, ${crCol('u')}, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
       FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ? OFFSET ?`, ...params, PAGE_SIZE, offsetOf(page)),
     online(c),
   ]);
@@ -546,7 +569,7 @@ const STATS_SQL = `SELECT u.created_at, u.last_seen, u.role, u.strikes,
 , u.id AS id FROM users u WHERE u.id = ?1`;
 const DAILY_SQL = `SELECT CAST(created_at / 86400000 AS INTEGER) AS day, COUNT(*) AS n FROM messages WHERE user_id = ?1 AND kind = 'user' AND created_at > ?2 GROUP BY day`;
 r.get('/users/:id/stats', async (c) => {
-  if (!(await permissionsFor(c.env, c.get('user').role)).includes('view_analytics')) throw new HttpError(403, 'Only the owner can see user statistics');
+  if (!(await permissionsFor(c.env, c.get('user'))).includes('view_analytics')) throw new HttpError(403, 'Only the owner can see user statistics');
   const uid = idParam(c, 'id');
   const now = Date.now();
   const since = now - 14 * 86400000;
@@ -611,7 +634,7 @@ r.post('/users/:id/general/reset', requirePerm('edit_users'), async (c) => {
   const uid = idParam(c, 'id');
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  if (uid === actor.id) { if (actor.role !== 'owner') throw new HttpError(403, 'You cannot act on this account'); } else actOnOrThrow(actor, target);
+  if (uid === actor.id) { if (actor.role !== 'owner') throw new HttpError(403, 'You cannot act on this account'); } else actOnOrThrow(c, actor, target, 'edit_users');
   const gen = await first<{ id: number }>(db, "SELECT id FROM conversations WHERE global_kind = 'general'");
   if (!gen) throw new HttpError(404, '#general does not exist');
   await batch(db, [
@@ -659,7 +682,14 @@ r.patch('/users/:id', async (c) => {
   if (b.resetStrikes) need(c, 'review_flags');
   if (profileFields.length) need(c, 'edit_users');
 
-  if (!self && Object.values(b).some((v) => v !== undefined)) actOnOrThrow(actor, target);
+  if (!self && Object.values(b).some((v) => v !== undefined)) {
+    const used = [
+      b.role !== undefined && 'manage_roles', banAction && 'ban_users', b.suspendedUntil !== undefined && 'suspend_users',
+      b.resetStrikes && 'review_flags', profileFields.length > 0 && 'edit_users',
+    ].filter((x): x is string => !!x);
+    if (!used.length) actOnOrThrow(c, actor, target);
+    for (const perm of used) actOnOrThrow(c, actor, target, perm);
+  }
   if (roleChange && !assignableRoles(actor.role).includes(b.role!)) throw new HttpError(403, 'You cannot assign that role');
   if (willBan || suspending) requireReason(s, reason);
   await assertWithinLimit(env, s, actor, (willBan ? 1 : 0) + (suspending ? 1 : 0));
@@ -728,8 +758,8 @@ r.patch('/users/:id', async (c) => {
   if (willBan) await disconnectUser(env, uid);
   const [updated, on] = await Promise.all([userWithCount(db, uid), online(c)]);
   if (!updated) throw new HttpError(404, 'User not found');
-  await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions)));
-  if (changedKeys.length) {
+  await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions, updated)));
+  if (changedKeys.length || roleChange) {
     later(c, (async () => {
       const shared = await all<{ id: number }>(db, `SELECT DISTINCT b.user_id AS id
         FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`, uid);
@@ -756,11 +786,12 @@ r.post('/users/bulk', async (c) => {
   const s = await getAllSettings(env);
   const J = JSON.stringify(ids);
   const IN = '(SELECT value FROM json_each(?))';
-  const targets = await all<UserRow>(db, `SELECT * FROM users WHERE id IN ${IN}`, J);
+  const targets = await all<UserRow>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN ${IN}`, J);
   const found = new Set(targets.map((u) => u.id));
   const missing = ids.filter((id) => !found.has(id));
   if (missing.length) throw new HttpError(404, `User not found: ${missing.join(', ')}`);
-  for (const u of targets) actOnOrThrow(actor, u);
+  const bulkPerm = b.action === 'ban' || b.action === 'unban' ? 'ban_users' : b.action === 'logout' ? 'logout_users' : 'suspend_users';
+  for (const u of targets) actOnOrThrow(c, actor, u, bulkPerm);
   const destructive = b.action === 'ban' || b.action === 'suspend';
   const reason = b.reason ?? '';
   if (destructive) {
@@ -805,12 +836,12 @@ r.post('/users/bulk', async (c) => {
       actor.id, auditAction, JSON.stringify(details), t, J),
   ]);
 
-  const rows = await all<any>(db, `SELECT u.*, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
+  const rows = await all<any>(db, `SELECT u.*, ${crCol('u')}, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
     FROM users u WHERE u.id IN ${IN}`, J);
   const on = await online(c);
   const byId = new Map(rows.map((u) => [u.id, u]));
   const perUser: Record<number, unknown> = {};
-  for (const u of rows) perUser[u.id] = toMe(u, on, effectivePermissions(u.role, s.role_permissions));
+  for (const u of rows) perUser[u.id] = toMe(u, on, effectivePermissions(u.role, s.role_permissions, u));
   await emitToUsers(env, rows.map((u) => u.id), 'account:updated', null, perUser);
   if (b.action === 'ban' || b.action === 'logout') {
     // Close the open sockets after the response (one hub call per user).
@@ -838,7 +869,7 @@ r.post('/users/:id/themes', async (c) => {
   if (!isSiteAdmin(actor.role)) throw new HttpError(403, 'Admin only');
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  if (uid === actor.id) { if (actor.role !== 'owner') throw new HttpError(403, 'You cannot act on this account'); } else actOnOrThrow(actor, target);
+  if (uid === actor.id) { if (actor.role !== 'owner') throw new HttpError(403, 'You cannot act on this account'); } else actOnOrThrow(c, actor, target);
   const theme = THEMES.find((t) => t.id === b.themeId);
   if (!theme) throw new HttpError(400, 'Unknown theme');
   if (!theme.req) throw new HttpError(400, 'That theme is free for everyone');
@@ -852,7 +883,7 @@ r.post('/users/:id/themes', async (c) => {
     auditStmt(env, actor.id, 'user.theme_grant', 'user', uid, { themeId: b.themeId, granted: b.granted }),
   ]);
   const [updated, s, on] = await Promise.all([userRow(db, uid), getAllSettings(env), online(c)]);
-  if (updated) await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions)));
+  if (updated) await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions, updated)));
   return c.json({ grantedThemes: list });
 });
 
@@ -867,7 +898,7 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
   if (s.safety_owner_only_delete && actor.role !== 'owner') throw new HttpError(403, 'Only the owner can delete accounts');
-  actOnOrThrow(actor, target);
+  actOnOrThrow(c, actor, target, 'delete_users');
   const { reason: bodyReason } = await body(c, deleteUserSchema);
   const reason = (bodyReason ?? c.req.query('reason') ?? '').trim();
   requireReason(s, reason);
@@ -890,7 +921,8 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
     // 2. Drop groups/DMs that have no other member (before the user row, and so their memberships, are gone).
     stmt(db, `DELETE FROM conversations WHERE id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?)
       AND is_global = 0 AND NOT EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = conversations.id AND y.user_id != ?)`, uid, uid),
-    // 3. Cascades remove memberships, messages, reactions for this user.
+    // 3. Cascades remove memberships, messages, reactions for this user (custom role assignments explicitly too).
+    stmt(db, 'DELETE FROM user_custom_roles WHERE user_id = ?', uid),
     stmt(db, 'DELETE FROM users WHERE id = ?', uid),
     auditStmt(env, actor.id, 'user.delete', 'user', uid, { username: target.username, reason }),
   ]);
@@ -913,7 +945,7 @@ r.post('/users/:id/reset-password', requirePerm('reset_passwords'), async (c) =>
   const target = await userRow(env.DB, uid);
   if (!target) throw new HttpError(404, 'User not found');
   if (uid === actor.id) throw new HttpError(400, 'Use Settings to change your own password');
-  actOnOrThrow(actor, target);
+  actOnOrThrow(c, actor, target, 'reset_passwords');
   const hash = await hashPassword(b.newPassword);
   await batch(env.DB, [
     stmt(env.DB, 'UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', hash, uid),
@@ -932,7 +964,7 @@ r.post('/users/:id/logout-all', requirePerm('logout_users'), async (c) => {
   if (uid === actor.id) throw new HttpError(400, 'You cannot log yourself out here');
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  actOnOrThrow(actor, target);
+  actOnOrThrow(c, actor, target, 'logout_users');
   await batch(db, [
     stmt(db, 'UPDATE users SET token_version = token_version + 1 WHERE id = ?', uid),
     auditStmt(env, actor.id, 'user.logout_all', 'user', uid, {}),
@@ -962,7 +994,7 @@ r.post('/users/:id/notes', async (c) => {
   need(c, b.kind === 'warning' ? 'suspend_users' : 'view_users');
   const target = await userRow(db, uid);
   if (!target) throw new HttpError(404, 'User not found');
-  if (uid !== actor.id) actOnOrThrow(actor, target);
+  if (uid !== actor.id) actOnOrThrow(c, actor, target, b.kind === 'warning' ? 'suspend_users' : 'view_users');
   const t = now();
   const [ins] = await batch(db, [
     stmt(db, `INSERT INTO user_notes (user_id, admin_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?) RETURNING *`,
@@ -986,7 +1018,7 @@ r.delete('/notes/:noteId', async (c) => {
   need(c, note.kind === 'warning' ? 'suspend_users' : 'view_users');
   if (note.user_id !== actor.id) {
     const target = await userRow(env.DB, note.user_id);
-    if (target) actOnOrThrow(actor, target);
+    if (target) actOnOrThrow(c, actor, target, note.kind === 'warning' ? 'suspend_users' : 'view_users');
   }
   await batch(env.DB, [
     stmt(env.DB, 'DELETE FROM user_notes WHERE id = ?', nid),
@@ -1177,6 +1209,7 @@ r.delete('/messages/:id', requirePerm('delete_messages'), async (c) => {
   const row = await msgRow(db, mid);
   if (!row) throw new HttpError(404, 'Message not found');
   const actor = c.get('user');
+  await assertMessageReach(c, [row.user_id], 'delete_messages');
   if (row.deleted_at == null) {
     const s = await getAllSettings(env);
     await assertWithinLimit(env, s, actor, 1);
@@ -1201,6 +1234,7 @@ r.post('/messages/:id/hide', requirePerm('hide_messages'), async (c) => {
   const row = await msgRow(db, mid);
   if (!row) throw new HttpError(404, 'Message not found');
   const user = c.get('user');
+  await assertMessageReach(c, [row.user_id], 'hide_messages');
   const hidden = b.hidden;
   await batch(db, [
     stmt(db, 'UPDATE messages SET hidden_at = ? WHERE id = ?', hidden ? (row.hidden_at ?? now()) : null, mid),
@@ -1249,6 +1283,7 @@ r.post('/flags/:id/review', requirePerm('review_flags'), async (c) => {
   const row = await first<any>(db, 'SELECT * FROM moderation_flags WHERE id = ?', id);
   if (!row) throw new HttpError(404, 'Flag not found');
   const user = c.get('user');
+  await assertMessageReach(c, [row.user_id], 'review_flags');
   const t = now();
   const writes: D1PreparedStatement[] = [];
   if (b.action === 'uphold') {
@@ -1281,7 +1316,7 @@ r.post('/flags/:id/review', requirePerm('review_flags'), async (c) => {
     if (msg) await emitToConversation(env, msg.conversation_id, 'message:updated', await serializeMessageRow(env, msg, null, on));
   }
   const author = await userRow(db, row.user_id);
-  if (author) await emitToUser(env, author.id, 'account:updated', toMe(author, on, await permissionsFor(env, author.role)));
+  if (author) await emitToUser(env, author.id, 'account:updated', toMe(author, on, await permissionsFor(env, author)));
 
   const flagRow = await first<any>(db, `${flagSelect} WHERE f.id = ?`, id);
   return c.json(flagRow ? (await serializeFlags(env, [flagRow]))[0] : null);
@@ -1298,6 +1333,7 @@ r.post('/flags/bulk-review', requirePerm('review_flags'), async (c) => {
   const ids = [...new Set(b.ids)];
   const found = await all<any>(db, 'SELECT * FROM moderation_flags WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
   if (!found.length) return c.json({ flags: [] });
+  await assertMessageReach(c, found.map((f) => f.user_id), 'review_flags');
   const flagJson = JSON.stringify(found.map((f) => f.id));
   const msgIds = [...new Set(found.map((f) => f.message_id).filter((x): x is number => x != null))];
   const userIds = [...new Set(found.map((f) => f.user_id))];
@@ -1321,12 +1357,12 @@ r.post('/flags/bulk-review', requirePerm('review_flags'), async (c) => {
   await batch(db, writes);
 
   const [authors, rp, on] = await Promise.all([
-    all<any>(db, 'SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))', userJson),
+    all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, userJson),
     rolePermissionsOf(env),
     online(c),
   ]);
   const perUser: Record<number, unknown> = {};
-  for (const u of authors) perUser[u.id] = toMe(u, on, effectivePermissions(u.role, rp));
+  for (const u of authors) perUser[u.id] = toMe(u, on, effectivePermissions(u.role, rp, u));
   later(c, (async () => {
     await emitMessages(env, msgIds);
     await emitToUsers(env, authors.map((u) => u.id), 'account:updated', null, perUser);

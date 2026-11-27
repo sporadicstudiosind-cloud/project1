@@ -18,6 +18,7 @@ import { saveMentions, emitMentions } from '../mentions';
 import { screenBlocklist, recordBlocklistFlags, type BlocklistMatch } from '../blocklist';
 import { searchMessagesHandler } from './conversations';
 import { isSiteAdmin, isStaff } from '../permissions';
+import { MESSAGE_MAX_LONG, hasPerk, messageMaxFor } from '../custom-roles';
 import { GIF_URL_RE } from '../gifs';
 import { notifyNewMessage } from '../push';
 
@@ -102,12 +103,15 @@ async function flagBlockViolation(c: Ctx, verdict: Verdict, messageId: number, u
   }));
 }
 
-/** Slow mode: a non-exempt sender may post once per slow_mode_seconds in a conversation. Exempt: site admins and group owner/admin. */
+/**
+ * Slow mode: a non-exempt sender may post once per slow_mode_seconds in a conversation. Exempt: site admins, group
+ * owner/admin and holders of the bypass_slow_mode custom-role perk.
+ */
 async function enforceSlowMode(c: Ctx, conv: any, member: any) {
   const slow = Number(conv.slow_mode_seconds ?? 0);
   if (!(slow > 0)) return;
   const user = c.get('user');
-  const exempt = isSiteAdmin(user.role) || (conv.type === 'group' && ['owner', 'admin'].includes(member.role));
+  const exempt = isSiteAdmin(user.role) || (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || hasPerk(user, 'bypass_slow_mode');
   if (exempt) return;
   const t = now();
   const last = await first<{ t: number | null }>(c.env.DB,
@@ -134,12 +138,17 @@ const attachmentSchema = z.object({
   type: z.string().max(255),
 });
 const postSchema = z.object({
-  body: z.string().trim().max(4000).default(''),
+  body: z.string().trim().max(MESSAGE_MAX_LONG).default(''), // per-user cap (4000, or more with a perk): assertBodyFits
   replyToId: z.coerce.number().int().positive().nullable().optional(),
   attachment: attachmentSchema.nullable().optional(),
   clientId: z.string().max(64).nullable().optional(),
 });
-const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
+const editSchema = z.object({ body: z.string().trim().min(1).max(MESSAGE_MAX_LONG) });
+/** 400 unless the body fits this user's cap (the longer_messages perk raises it). `user` must carry custom_roles_json. */
+export function assertBodyFits(user: any, body: string | undefined) {
+  const max = messageMaxFor(user);
+  if ((body?.length ?? 0) > max) throw new HttpError(400, `body: must be at most ${max} characters`);
+}
 // ---- emoji ---- a reaction is a short unicode emoji or a custom `:shortcode:`
 const reactionSchema = z.object({
   emoji: z.string().trim().min(1).max(34).refine((e) => e.length <= 16 || /^:[a-z0-9_]{2,32}:$/.test(e), 'invalid emoji'),
@@ -199,6 +208,7 @@ r.post('/', async (c) => {
   const input = await readBody(c, postSchema);
   const user = c.get('user');
   assertCanPost(user);
+  assertBodyFits(user, input.body);
   const { convId, conv, member } = await ctx(c);
   const out = await sendMessage(c, { user, convId, conv, member, input, origin: new URL(c.req.url).origin });
   return c.json(out.json, out.status);
@@ -299,6 +309,7 @@ r.patch('/:messageId', async (c) => {
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   if (['roll', 'flip', '8ball'].includes(row.command)) throw new HttpError(400, 'Command results cannot be edited'); // ---- chatfx ----
   const text = input.body;
+  assertBodyFits(user, text);
   const hits = await screenBlocklist(c.env, text);
 
   const mode = await moderationPlan(c, text);
@@ -353,7 +364,7 @@ r.delete('/:messageId', async (c) => {
 // ---- chatfx ---- edit history. Visibility: setting edit_history_visibility ('everyone' | 'staff' | 'off'). The author always
 // sees their own history. A hidden (moderated) message follows the message's own rule (staff viewers and the author).
 async function isEditStaff(c: Ctx, user: any) {
-  return isSiteAdmin(user.role) || (await permissionsFor(c.env, user.role)).includes('delete_messages');
+  return isSiteAdmin(user.role) || (await permissionsFor(c.env, user)).includes('delete_messages');
 }
 r.get('/:messageId/edits', async (c) => {
   const { convId } = await ctx(c);

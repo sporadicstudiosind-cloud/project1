@@ -9,7 +9,7 @@ import { Skeleton } from '../../ui'
 import { shortDate, uniqueBy } from './format'
 import { jumpTo } from './panelActions'
 
-const MAX_REPLY = 4000
+const DEFAULT_MAX_REPLY = 4000
 
 interface ThreadViewProps {
   conversationId: number
@@ -24,6 +24,7 @@ function byId(a: Message, b: Message): number {
 /** A message and its replies (messages whose reply_to_id is the parent). Replies arriving on the socket appear live. */
 export function ThreadView({ conversationId, messageId, meId }: ThreadViewProps) {
   const state = useAppState()
+  const MAX_REPLY = state.me?.limits?.messageMax ?? DEFAULT_MAX_REPLY
   const bucket = state.messages[conversationId]
   const [fetched, setFetched] = useState<Message[] | null>(null)
   const [fetchedParent, setFetchedParent] = useState<Message | null>(null)

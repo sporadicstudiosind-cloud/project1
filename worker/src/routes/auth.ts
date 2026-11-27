@@ -149,7 +149,7 @@ r.post('/register', async (c) => {
     if (stepped.changes) user.role = 'admin';
   }
   await setSession(c, user.id);
-  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user.role)) }, 201);
+  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) }, 201);
 });
 
 // POST /api/auth/login
@@ -162,7 +162,7 @@ r.post('/login', async (c) => {
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
   if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
   await setSession(c, user.id);
-  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user.role)) });
+  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) });
 });
 
 // POST /api/auth/logout
@@ -174,7 +174,7 @@ r.post('/logout', (c) => {
 // GET /api/auth/me
 r.get('/me', requireAuth, async (c) => {
   const me = c.get('user');
-  return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me.role)) });
+  return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me)) });
 });
 
 // POST /api/auth/change-password
@@ -215,6 +215,7 @@ r.delete('/account', requireAuth, async (c) => {
   //  2. if a group they owned has no owner left, promote its oldest member;
   //  3. drop conversations that have no members left.
   await batch(db, [
+    stmt(db, 'DELETE FROM user_custom_roles WHERE user_id = ?', uid), // FK cascade covers it too; explicit for clarity
     stmt(db, 'DELETE FROM users WHERE id = ?', uid),
     stmt(db, `UPDATE conversation_members SET role = 'owner'
       WHERE conversation_id IN (SELECT value FROM json_each(?)) AND user_id = (

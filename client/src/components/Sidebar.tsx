@@ -156,7 +156,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           <span>SillyChat</span>
         </div>
         <div className="head-actions">
-          {isStaff(me.role) && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
+          {(isStaff(me.role) || (me.permissions?.length ?? 0) > 0) && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
           <IconButton
             label={unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read'}
             testid="mark-all-read"

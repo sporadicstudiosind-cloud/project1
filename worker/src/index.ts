@@ -6,7 +6,8 @@ import { first, all } from './db';
 import { hub } from './hub';
 import { configuredProviderLabels } from './ai-providers';
 import { getAllSettings, announcementWindowOpen, maintenanceOf, permissionsFor } from './settings';
-import { isSiteAdmin, isStaff } from './permissions';
+import { isSiteAdmin } from './permissions';
+import { crCol } from './custom-roles';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
 import conversationRoutes from './routes/conversations';
@@ -117,14 +118,14 @@ app.get('/ws', async (c) => {
   if (c.req.header('Upgrade') !== 'websocket') throw new HttpError(426, 'Expected websocket');
   const token = tokenFromRequest(c) || parseCookie(c.req.header('cookie'))[COOKIE_NAME] || c.req.query('token') || '';
   const payload = await verifyToken(c.env, token);
-  const user = payload ? await first<any>(c.env.DB, 'SELECT id, role, token_version, banned_at FROM users WHERE id = ?', payload.sub) : null;
+  const user = payload ? await first<any>(c.env.DB, `SELECT u.id, u.role, u.token_version, u.banned_at, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub) : null;
   if (!user || user.banned_at || payload!.tv !== (user.token_version ?? 0)) return c.text('unauthorized', 401);
   if (!isSiteAdmin(user.role)) {
     const m = await maintenanceState(c.env);
     if (m.on) return c.json({ error: m.message, maintenance: true }, 503);
   }
-  // Staff sockets (the `staff` tag) receive moderation events: users who hold review_flags.
-  const staff = isStaff(user.role) && (await permissionsFor(c.env, user.role)).includes('review_flags');
+  // Staff sockets (the `staff` tag) receive moderation events: users who hold review_flags (base or custom role).
+  const staff = (await permissionsFor(c.env, user)).includes('review_flags');
   const req = new Request(c.req.raw);
   req.headers.set('x-user-id', String(user.id));
   req.headers.set('x-user-staff', staff ? '1' : '0');

@@ -19,6 +19,7 @@ import { SystemTab } from './system/SystemTab'
 // ---- v4:CLIENT-ADMIN imports ----
 import { can } from './access'
 import { RolesTab } from './RolesTab'
+import { CustomRolesTab } from './CustomRolesTab'
 import { RoleBadge } from '../RoleBadge'
 // ---- end v4:CLIENT-ADMIN imports ----
 // ---- v3:ADMIN-FEAT tabs ----
@@ -31,7 +32,7 @@ import { Icon, IconButton } from '../Icon'
 /** Core sections. ADMIN-FEAT adds its keys inside the marked block. */
 export type AdminTab =
   | 'dashboard' | 'analytics'
-  | 'users' | 'roles' | 'signups'
+  | 'users' | 'roles' | 'customRoles' | 'signups'
   | 'moderation' | 'ai' | 'rules'
   | 'conversations' | 'announce' | 'look' | 'media'
   | 'system' | 'audit'
@@ -106,6 +107,11 @@ const TABS: TabDef[] = [
     // Owner and admins only: mods never see the permission matrix.
     visible: (me) => (me.role === 'owner' || me.role === 'admin') && can(me, 'view_users'),
     render: (c) => <RolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
+  },
+  {
+    key: 'customRoles', label: 'Custom roles', group: 'people', hint: 'Badges, colours, extra powers, perks and profile stats',
+    visible: (me) => can(me, 'manage_custom_roles') || can(me, 'assign_custom_roles'),
+    render: (c) => <CustomRolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
   },
   {
     key: 'signups', label: 'Sign-ups & invites', group: 'people', hint: 'Who can join, and invite codes',

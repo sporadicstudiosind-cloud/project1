@@ -17,7 +17,7 @@ const r = new Hono<AppEnv>();
 r.use('*', requireAuth, requireStaff);
 r.use('*', async (c, next) => {
   // Owner always; admins/mods only if the owner grants view_analytics in Roles & permissions.
-  if (!(await permissionsFor(c.env, c.get('user').role)).includes('view_analytics')) throw new HttpError(403, 'Only the owner can see analytics');
+  if (!(await permissionsFor(c.env, c.get('user'))).includes('view_analytics')) throw new HttpError(403, 'Only the owner can see analytics');
   await next();
 });
 

@@ -21,6 +21,8 @@ import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, reportError, Sev
 import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSections'
 import { AdminThemeGrants } from './AdminThemeGrants'
 import { GeneralReset } from './GeneralReset'
+import { UserCustomRoles } from './UserCustomRoles'
+import { CustomRoleBadges } from '../roles/CustomRoleBadges'
 import { AdminUserStats } from './AdminUserStats'
 import './ux2/ux2.css'
 
@@ -390,7 +392,7 @@ function UserRow({
         </div>
       </td>
       <td className="hide-sm">
-        <RoleBadge role={u.role} />
+        <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={3} />
       </td>
       <td className="num">{u.strikes}</td>
       <td>
@@ -665,7 +667,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         <Avatar name={user.displayName} color={user.avatarColor} url={user.avatarUrl} size={56} />
         <div>
           <div className="drawer-name">
-            {user.displayName} <RoleBadge role={user.role} />
+            {user.displayName} <RoleBadge role={user.role} /> <CustomRoleBadges roles={user.customRoles} />
           </div>
           <div className="muted-text">@{user.username}</div>
         </div>
@@ -876,6 +878,8 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </div>
         )}
       </section>
+
+      <UserCustomRoles me={me} user={user} onChanged={() => { onChanged(); detail.reload() }} />
 
       <StrikesTimeline flags={flags} strikes={user.strikes} />
 

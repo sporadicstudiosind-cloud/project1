@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { crCol, profileStats } from '../custom-roles';
 import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
 import { first, all, stmt } from '../db';
@@ -8,7 +9,7 @@ import { getSetting, permissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 import { isStaff } from '../permissions';
-import { canUseTheme, earnedBadges } from '../themes';
+import { canUseTheme, earnedBadges, themeState } from '../themes';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs'; // ---- prefs ----
 
 const r = new Hono<AppEnv>();
@@ -63,7 +64,7 @@ r.get('/search', async (c: Ctx) => {
   const contains = `%${esc}%`;
   const prefix = `${esc}%`;
   const rows = await all<UserRow>(c.env.DB, `
-    SELECT * FROM users
+    SELECT users.*, ${crCol('users')} FROM users
     WHERE id != ? AND banned_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY
       CASE WHEN username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
@@ -77,7 +78,7 @@ r.get('/search', async (c: Ctx) => {
 // conversations, then everyone else (public profiles, not banned) by recent activity.
 r.get('/suggested', async (c) => {
   const me = c.get('user').id;
-  const rows = await all<UserRow>(c.env.DB, `SELECT u.* FROM users u
+  const rows = await all<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u
     LEFT JOIN (
       SELECT b.user_id AS uid, COUNT(DISTINCT a.conversation_id) AS shared
       FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id AND b.user_id != a.user_id
@@ -104,7 +105,7 @@ r.get('/discover', async (c) => {
   const { q, offset } = query(c, discoverQuery);
   const me = c.get('user');
   const like = `%${escapeLike(q)}%`;
-  const rows = await all<UserRow>(c.env.DB, `SELECT * FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL
+  const rows = await all<UserRow>(c.env.DB, `SELECT users.*, ${crCol('users')} FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL
     AND (? = '' OR username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY CASE WHEN status = 'invisible' THEN NULL ELSE last_seen END DESC, id DESC LIMIT 31 OFFSET ?`, me.id, q, like, like, offset);
   const on = await online(c);
@@ -118,7 +119,7 @@ r.get('/:id', async (c) => {
   const raw = c.req.param('id');
   const id = /^\d+$/.test(raw) ? Number(raw) : NaN;
   const row = Number.isSafeInteger(id)
-    ? await first<UserRow>(c.env.DB, 'SELECT * FROM users WHERE id = ?', id)
+    ? await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id)
     : null;
   if (!row) throw new HttpError(404, 'User not found');
   const me = c.get('user');
@@ -136,6 +137,8 @@ r.get('/:id', async (c) => {
     user: { ...toPublicUser(row, on), createdAt: row.created_at },
     mutualConversations: mutual.map((m) => ({ id: m.id, type: m.type, name: m.name ?? null })),
     badges: await earnedBadges(c.env, row.id),
+    // Public stats the user's custom roles turn on (computed here only, never per message).
+    customRoleStats: await profileStats(c.env.DB, row, async () => (await themeState(c.env, row.id)).themes.filter((t) => t.unlocked).length),
   });
 });
 
@@ -186,7 +189,7 @@ r.patch('/me', async (c) => {
       if (/UNIQUE constraint failed/.test((e as Error).message)) throw new HttpError(409, 'Username is already taken');
       throw e;
     }
-    if (updated) row = updated;
+    if (updated) row = { ...updated, custom_roles_json: me.custom_roles_json }; // RETURNING * has no custom roles column
   }
   const on = await online(c);
   const payload = toPublicUser(row, on);
@@ -202,7 +205,7 @@ r.patch('/me', async (c) => {
     await emitToUsers(c.env, recipients, 'user:updated', payload);
   })());
 
-  return c.json({ user: toMe(row, on, await permissionsFor(c.env, row.role)) });
+  return c.json({ user: toMe(row, on, await permissionsFor(c.env, row)) });
 });
 
 export default r;

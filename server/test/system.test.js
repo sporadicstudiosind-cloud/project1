@@ -80,8 +80,10 @@ describe('storage', () => {
     expect(r.files.byKind.avatars).toMatchObject({ count: 1, bytes: 100 });
     const sum = Object.values(r.files.byKind).reduce((a, k) => a + k.bytes, 0);
     expect(sum).toBe(r.files.bytes);
-    expect(r.files.largest[0]).toMatchObject({ bytes: 3000, kind: 'photos', type: 'image/png' });
-    expect(r.files.largest.find((f) => f.kind === 'avatars').uploaderName).toBe(user.user.displayName);
+    expect(r.files.largest).toBeUndefined(); // the file list moved to GET /files
+    const list = (await owner.agent.get('/api/admin/system/files?sort=size')).body;
+    expect(list.files[0]).toMatchObject({ bytes: 3000, kind: 'photos', type: 'image/png' });
+    expect(list.files.find((f) => f.kind === 'avatars').uploaderName).toBe(user.user.displayName);
     expect(r.retention).toEqual({ voiceRetentionHours: expect.any(Number) });
   });
 });

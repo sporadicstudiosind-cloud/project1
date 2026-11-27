@@ -6,6 +6,7 @@ import { serializeMessage, serializeMessageRow, serializeConversation, emitMessa
 import { emitToUser } from '../socket.js';
 import { getSetting, audit } from '../settings.js';
 import { isSiteAdmin, can } from '../permissions.js';
+import { MESSAGE_MAX_LONG, bodyOverLimit, hasPerk } from '../custom-roles.js';
 import { applyCommand } from '../commands.js'; // ---- chatfx ----
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
 import { saveMentions, emitMentions } from '../mentions.js';
@@ -86,12 +87,17 @@ const attachmentSchema = z.object({
   type: z.string().max(255),
 });
 const postSchema = z.object({
-  body: z.string().trim().max(4000).default(''),
+  body: z.string().trim().max(MESSAGE_MAX_LONG).default(''), // per-user cap (4000, or more with a perk) checked below
   replyToId: z.coerce.number().int().positive().nullable().optional(),
   attachment: attachmentSchema.nullable().optional(),
   clientId: z.string().trim().min(1).max(64).nullable().optional(),
 });
-const editSchema = z.object({ body: z.string().trim().min(1).max(4000) });
+const editSchema = z.object({ body: z.string().trim().min(1).max(MESSAGE_MAX_LONG) });
+/** 400 unless the body fits this user's cap (longer_messages perk raises it). */
+export function assertBodyFits(user, body) {
+  const max = bodyOverLimit(user, body);
+  if (max) throw new HttpError(400, `body: must be at most ${max} characters`);
+}
 // ---- emoji ---- a reaction is a short unicode emoji or a custom `:shortcode:`
 const reactionSchema = z.object({
   emoji: z.string().trim().min(1).max(34).refine((e) => e.length <= 16 || /^:[a-z0-9_]{2,32}:$/.test(e), 'invalid emoji'),
@@ -159,6 +165,7 @@ router.get('/:messageId/replies', (req, res) => {
 // --- create ---
 router.post('/', validate(postSchema), async (req, res) => {
   assertCanPost(req.user);
+  assertBodyFits(req.user, req.body.body);
   const { convId, conv, member } = ctx(req);
   const out = await sendMessage({
     io: req.app.get('io'), user: req.user, convId, conv, member, input: req.body,
@@ -193,8 +200,8 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
   }
 
-  // Slow mode: group owner/admin and site admins are exempt.
-  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || isSiteAdmin(user);
+  // Slow mode: group owner/admin, site admins and holders of the bypass_slow_mode perk are exempt.
+  const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || isSiteAdmin(user) || hasPerk(user.id, 'bypass_slow_mode');
   const slow = conv.slow_mode_seconds ?? 0;
   if (slow > 0 && !exempt) {
     const last = lastByUser.get(convId, me);
@@ -270,6 +277,7 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   if (['roll', 'flip', '8ball'].includes(row.command)) throw new HttpError(400, 'Command results cannot be edited'); // ---- chatfx ----
   const { body } = req.body;
+  assertBodyFits(req.user, body);
 
   const flagHits = screenForBlocklist(body);
 

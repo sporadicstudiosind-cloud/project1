@@ -1,4 +1,5 @@
 import { isTrivial } from './severe-filter';
+import { crCol } from './custom-roles';
 import type { Env, UserRow } from './env';
 import { all, batch, first, inList, now, run, stmt } from './db';
 import { audit, getAllSettings, type Settings } from './settings';
@@ -101,7 +102,7 @@ export async function serializeFlags(env: Env, rows: FlagRow[]) {
   const userIds = [...new Set(rows.flatMap((r) => [r.user_id, r.reporter_id]).filter((x): x is number => x != null))];
   const msgIds = [...new Set(rows.map((r) => r.message_id).filter((x): x is number => x != null))];
   const [users, msgs] = await Promise.all([
-    userIds.length ? all<any>(env.DB, `SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
+    userIds.length ? all<any>(env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
     msgIds.length ? all<any>(env.DB, `SELECT id, hidden_at FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(msgIds)) : Promise.resolve([]),
   ]);
   const userMap = new Map(users.map((u) => [u.id, u]));
@@ -169,7 +170,7 @@ async function applyThresholds(env: Env, userId: number, strikes: number, s: Set
     await audit(env, null, 'auto_ban', 'user', userId, { strikes });
     await disconnectUser(env, userId);
   }
-  await emitToUser(env, userId, 'account:updated', toMe(u, undefined, await permissionsFor(env, u.role)));
+  await emitToUser(env, userId, 'account:updated', toMe(u, undefined, await permissionsFor(env, u)));
 }
 
 /**

@@ -40,7 +40,9 @@ export interface UserRow {
   token_version: number; role: string; banned_at: number | null; ban_reason: string | null;
   suspended_until: number | null; strikes: number; read_receipts: number; discoverable?: number; theme?: string | null; granted_themes?: string | null;
   prefs?: string | null; banner_color?: string | null; leaderboard_hidden?: number; // ---- prefs ----
+  custom_roles_json?: string | null; // custom roles (see custom-roles.ts crCol); present when the query selected it
 }
 
-// perms: the signed-in staff user's effective permissions (set by requireStaff on /api/admin routes).
-export type AppEnv = { Bindings: Env; Variables: { user: UserRow; online: Set<number> | undefined; perms: string[] } };
+// perms: the signed-in staff user's effective permissions (base + custom roles); basePerms: from the base role alone
+// (both set by requireStaff on /api/admin routes).
+export type AppEnv = { Bindings: Env; Variables: { user: UserRow; online: Set<number> | undefined; perms: string[]; basePerms: string[] } };

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CustomRoleBadges } from './roles/CustomRoleBadges'
 import { actions } from '../actions'
 import { api, errorMessage } from '../api'
 import type { PublicUser } from '../types'
@@ -75,7 +76,7 @@ export function DiscoverDialog({ onClose }: { onClose: () => void }) {
               </div>
               <div className="discover-info">
                 <div className="discover-name">
-                  <span>{u.displayName}</span> <RoleBadge role={u.role} />
+                  <span>{u.displayName}</span> <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={2} />
                 </div>
                 <div className="muted-text">@{u.username}</div>
                 {u.bio && <p className="discover-bio">{u.bio}</p>}

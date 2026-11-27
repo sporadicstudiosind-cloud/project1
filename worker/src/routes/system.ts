@@ -9,6 +9,10 @@ import { isSiteAdmin } from '../permissions';
 import { loadAi, providerStatus } from '../ai-providers';
 import { hub } from '../hub';
 import { storageDriver } from '../storage';
+import { query, type Ctx } from '../http';
+import {
+  LIST_KINDS, LIST_SORTS, PURGE_KINDS, summarize, fullInventory, listFiles, deleteFiles, purgeFiles, isUploadKey,
+} from '../storage-admin';
 
 // Admin+ (owner or admin) storage and system view. Port of server/src/routes/system.js: same JSON on both backends
 // (Cloudflare-only fields are null on Node, Node-only fields are null here). Never returns a secret: only booleans,
@@ -18,7 +22,9 @@ const r = new Hono<AppEnv>();
 r.use('*', requireAuth);
 r.use('*', async (c, next) => {
   // Who can see it is the owner's choice (Roles & permissions → view_system); admins by default.
-  if (!(await permissionsFor(c.env, c.get('user').role)).includes('view_system')) throw new HttpError(403, 'You do not have permission to see the system view');
+  const perms = await permissionsFor(c.env, c.get('user'));
+  if (!perms.includes('view_system')) throw new HttpError(403, 'You do not have permission to see the system view');
+  c.set('perms', perms);
   await next();
 });
 
@@ -27,35 +33,6 @@ const num = (v: unknown) => Number(v ?? 0);
 const DB_LIMIT_BYTES = 500 * 1024 * 1024;
 const TABLES = ['users', 'messages', 'reactions', 'conversations', 'conversation_members', 'moderation_flags', 'audit_log', 'files',
   'message_edits', 'push_subscriptions', 'scheduled_messages', 'custom_emoji', 'message_mentions'];
-const KINDS = ['photos', 'voice', 'avatars', 'groupPhotos', 'emoji', 'other'] as const;
-type Kind = (typeof KINDS)[number];
-type Entry = { key: string; type: string; size: number; createdAt: number };
-
-// ---------- shared shaping (identical in system.js) ----------
-
-function shapeFiles(entries: Entry[], refs: Map<string, Kind>) {
-  const byKind = Object.fromEntries(KINDS.map((k) => [k, { count: 0, bytes: 0 }])) as Record<Kind, { count: number; bytes: number }>;
-  const kindOf = (e: Entry): Kind => refs.get(`/uploads/${e.key}`)
-    ?? (/^image\//.test(e.type) ? 'photos' : /^audio\//.test(e.type) ? 'voice' : 'other');
-  let bytes = 0;
-  const kinded = entries.map((e) => ({ ...e, kind: kindOf(e) }));
-  for (const e of kinded) { byKind[e.kind].count++; byKind[e.kind].bytes += e.size; bytes += e.size; }
-  const largest = kinded.sort((a, b) => b.size - a.size || (a.key < b.key ? -1 : 1)).slice(0, 10);
-  return { count: entries.length, bytes, byKind, largest };
-}
-const finishLargest = (largest: (Entry & { kind: Kind })[], who: Map<string, string>) => largest.map((e) => ({
-  id: e.key, name: e.key, url: `/uploads/${e.key}`, type: e.type, bytes: e.size, createdAt: e.createdAt, kind: e.kind, uploaderName: who.get(`/uploads/${e.key}`) ?? null,
-}));
-
-const REFS_SQL = `SELECT avatar_url AS url, 'avatars' AS kind FROM users WHERE avatar_url LIKE '/uploads/%'
-  UNION ALL SELECT avatar_url, 'groupPhotos' FROM conversations WHERE avatar_url LIKE '/uploads/%'
-  UNION ALL SELECT url, 'emoji' FROM custom_emoji WHERE url LIKE '/uploads/%'`;
-const WHO_SQL = `SELECT url, name FROM (
-  SELECT m.attachment_url AS url, u.display_name AS name FROM messages m JOIN users u ON u.id = m.user_id WHERE m.attachment_url IN (SELECT value FROM json_each(?1))
-  UNION ALL SELECT avatar_url, display_name FROM users WHERE avatar_url IN (SELECT value FROM json_each(?1))
-  UNION ALL SELECT c.avatar_url, u.display_name FROM conversations c JOIN users u ON u.id = c.created_by WHERE c.avatar_url IN (SELECT value FROM json_each(?1))
-  UNION ALL SELECT e.url, u.display_name FROM custom_emoji e JOIN users u ON u.id = e.created_by WHERE e.url IN (SELECT value FROM json_each(?1)))`;
-
 const LIMITS = {
   plan: 'Cloudflare free plan (reference)', dashboardUrl: 'https://dash.cloudflare.com/',
   items: [
@@ -84,22 +61,17 @@ r.get('/storage', async (c) => {
   const haveSet = new Set(have.map((t) => t.name));
   const names = TABLES.filter((t) => haveSet.has(t));
   const measured = driver === 'd1' && haveSet.has('files');
-  const [counts, rows, refRows] = await Promise.all([
+  const [counts, inv] = await Promise.all([
     names.length ? dbFirst<Row>(db, `SELECT ${names.map((t) => `(SELECT COUNT(*) FROM ${t}) AS ${t}`).join(', ')}`) : Promise.resolve({}),
-    measured ? dbAll<Row>(db, 'SELECT key, content_type, size, created_at FROM files') : Promise.resolve([]),
-    measured ? dbAll<Row>(db, REFS_SQL) : Promise.resolve([]),
+    measured ? fullInventory(env) : Promise.resolve([]),
   ]);
-  const entries: Entry[] = rows.map((f) => ({ key: String(f.key), type: f.content_type || 'application/octet-stream', size: num(f.size), createdAt: num(f.created_at) }));
-  const f = shapeFiles(entries, new Map(refRows.map((x) => [x.url as string, x.kind as Kind])));
-  const who = f.largest.length
-    ? new Map((await dbAll<Row>(db, WHO_SQL, JSON.stringify(f.largest.map((e) => `/uploads/${e.key}`)))).map((x) => [x.url as string, x.name as string]))
-    : new Map<string, string>();
+  const f = summarize(inv);
   return c.json({
     driver,
     database: { sizeBytes, limitBytes: DB_LIMIT_BYTES, percent: Math.round((sizeBytes / DB_LIMIT_BYTES) * 10000) / 100 },
     tables: names.map((name) => ({ name, rows: num((counts as Row)?.[name]) })),
     // R2 / S3 objects are not listed (that would cost operations): `measured: false` means "not counted here".
-    files: { measured, count: f.count, bytes: f.bytes, byKind: f.byKind, largest: finishLargest(f.largest, who) },
+    files: { measured, count: f.count, bytes: f.bytes, byKind: f.byKind },
     retention: { voiceRetentionHours: Number(ai.s.voice_retention_hours) || 0 },
   });
 });
@@ -170,6 +142,48 @@ r.post('/wake', async (c) => {
   else await h.wakeVoice(true);
   await audit(c.env, user.id, 'system.wake', 'system', null, { job });
   return c.json({ ok: true, job });
+});
+
+// ---------- files: list, delete one, purge ----------
+// Listing needs view_system (the gate above); deleting also needs delete_messages.
+
+const needDelete = (c: Ctx) => {
+  if (!(c.get('perms') ?? []).includes('delete_messages')) throw new HttpError(403, 'You need the delete messages permission to delete files');
+};
+
+const filesQuery = z.object({
+  kind: z.enum(LIST_KINDS).default('all'),
+  sort: z.enum(LIST_SORTS).default('size'),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+});
+r.get('/files', async (c) => c.json(await listFiles(c.env, query(c, filesQuery))));
+
+r.delete('/files/:key', async (c) => {
+  needDelete(c);
+  const key = c.req.param('key');
+  if (!isUploadKey(key)) throw new HttpError(400, 'Invalid file key');
+  const res = await deleteFiles(c.env, [key], { origin: c.req.url });
+  if (!res.removed) throw new HttpError(404, 'File not found');
+  const f = res.files[0];
+  const refsCleared = f.refs.messages + f.refs.avatars + f.refs.groupPhotos + f.refs.emoji;
+  await audit(c.env, c.get('user').id, 'storage.file_delete', 'system', null, { key, size: f.bytes, kind: f.kind, refsCleared, refs: f.refs });
+  return c.json({ ok: true, key, bytes: f.bytes, kind: f.kind, refsCleared, refs: f.refs });
+});
+
+const purgeSchema = z.object({
+  kinds: z.array(z.enum(PURGE_KINDS)).min(1).max(PURGE_KINDS.length).transform((k) => [...new Set(k)]),
+  olderThanDays: z.number().int().min(1).max(3650),
+  dryRun: z.boolean().optional().default(false),
+});
+r.post('/purge', async (c) => {
+  needDelete(c);
+  const b = await body(c, purgeSchema);
+  const res = await purgeFiles(c.env, b, { origin: c.req.url });
+  if (b.dryRun) return c.json(res);
+  const done = res as { removed: number; bytes: number; more: boolean; refs: unknown };
+  await audit(c.env, c.get('user').id, 'storage.purge', 'system', null,
+    { kinds: b.kinds, olderThanDays: b.olderThanDays, removed: done.removed, bytes: done.bytes, more: done.more, refs: done.refs });
+  return c.json({ removed: done.removed, bytes: done.bytes, more: done.more });
 });
 
 export default r;

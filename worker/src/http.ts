@@ -5,8 +5,9 @@ import type { AppEnv, UserRow } from './env';
 import { first } from './db';
 import { COOKIE_NAME, verifyToken } from './security';
 import { onlineSet } from './hub';
-import { isStaff } from './permissions';
-import { permissionsFor } from './settings';
+import { hasConsoleAccess } from './permissions';
+import { basePermissionsFor, permissionsFor } from './settings';
+import { crCol } from './custom-roles';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string, public extra?: Record<string, unknown>) { super(message); }
@@ -22,17 +23,23 @@ export function tokenFromRequest(c: Ctx) {
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const payload = await verifyToken(c.env, tokenFromRequest(c));
   if (!payload) throw new HttpError(401, 'Not authenticated');
-  const user = await first<UserRow>(c.env.DB, 'SELECT * FROM users WHERE id = ?', payload.sub);
+  // The user's custom roles come along in the same query (permissions, perks and badges need no further lookups).
+  const user = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub);
   if (user?.banned_at) throw new HttpError(403, 'This account has been banned');
   if (!user || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
   c.set('user', user);
   await next();
 };
-/** Staff gate for /api/admin: any owner, admin or mod. Loads the caller's effective permissions once per request. */
+/**
+ * Staff gate for /api/admin: any owner, admin or mod, or anyone a custom role gives an admin permission. Loads the
+ * caller's effective and base-role permissions once per request.
+ */
 export const requireStaff: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.get('user');
-  if (!isStaff(user?.role)) throw new HttpError(403, 'Admin only');
-  c.set('perms', await permissionsFor(c.env, user.role));
+  if (!user || !hasConsoleAccess(user)) throw new HttpError(403, 'Admin only');
+  const [perms, basePerms] = await Promise.all([permissionsFor(c.env, user), basePermissionsFor(c.env, user.role)]);
+  c.set('perms', perms);
+  c.set('basePerms', basePerms);
   await next();
 };
 /** Throws the 403 `{error, permission}` unless the caller holds `perm`. Use inside a handler for per-field checks. */

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { crCol } from '../custom-roles';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, batch, first, inList, now, run, stmt } from '../db';
@@ -316,7 +317,7 @@ r.post('/api/messages/:messageId/forward', requireAuth, async (c) => {
 // ============================================================ BLOCKS
 
 r.get('/api/blocks', requireAuth, async (c) => {
-  const rows = await all<any>(c.env.DB, `SELECT u.* FROM blocks b JOIN users u ON u.id = b.blocked_id
+  const rows = await all<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM blocks b JOIN users u ON u.id = b.blocked_id
     WHERE b.blocker_id = ? ORDER BY b.created_at DESC, u.id`, c.get('user').id);
   return c.json({ users: rows.map((u) => toPublicUser(u)) });
 });

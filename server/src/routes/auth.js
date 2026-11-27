@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import { invalidateCustomRoles } from '../custom-roles.js';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { db, tx, now, joinGlobalConversation, globalConversationId } from '../db.js';
@@ -198,6 +199,7 @@ router.delete('/account', requireAuth, sensitiveLimiter, validate(deleteAccountS
     const delConv = db.prepare('DELETE FROM conversations WHERE id = ? AND is_global = 0');
     for (const cid of memberOf) if (count.get(cid).n === 0) delConv.run(cid);
   });
+  invalidateCustomRoles(); // their custom role assignments went with the cascade
   const io = req.app.get('io');
   if (io) {
     io.in('user:' + uid).disconnectSockets(true);

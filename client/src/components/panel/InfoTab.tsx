@@ -1,4 +1,5 @@
 import { compressImageForUpload } from '../../media/compressImage' // ---- media ----
+import { CustomRoleBadges, nameColorProps } from '../roles/CustomRoleBadges'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
@@ -545,7 +546,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
               <PresenceDot user={m} />
             </div>
             <div className="result-text">
-              <div className="result-name">
+              <div className={`result-name${nameColorProps(m).className ? ' cr-name' : ''}`} style={nameColorProps(m).style}>
                 {m.nickname ? (
                   <>
                     {m.nickname} <span className="member-nick-real">({m.displayName})</span>
@@ -557,6 +558,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
                 {/* ---- v4:CLIENT-ADMIN ---- */}
                 <RoleBadge role={m.userRole} />
                 {/* ---- end v4:CLIENT-ADMIN ---- */}
+                <CustomRoleBadges roles={m.customRoles} max={3} />
               </div>
               <div className="muted-text">@{m.username}</div>
             </div>

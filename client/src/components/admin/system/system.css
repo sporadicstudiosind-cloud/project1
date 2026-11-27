@@ -27,3 +27,34 @@
   .sy-meter-big { font-size: 26px; }
   .sy-file { max-width: 140px; }
 }
+
+/* Files list + clean up */
+.sy-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 0 0 10px; }
+.sy-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--text-2); min-width: 0; }
+.sy-field .input { min-width: 0; max-width: 100%; }
+.sy-days { width: 96px; }
+.sy-files td { vertical-align: middle; }
+.sy-thumb-cell { width: 52px; padding-right: 0; }
+.sy-thumb { display: block; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--surface-inset); border: 1px solid var(--border); }
+.sy-thumb-none { display: grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--text-3); }
+.sy-file-cell { min-width: 0; }
+.sy-file-cell .sy-file { display: block; }
+.sy-file-meta { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-3); }
+.sy-unused { font-weight: 700; color: var(--warning-text); }
+.sy-actions { text-align: right; white-space: nowrap; }
+.sy-count { margin: 8px 0 0; }
+.sy-confirm p { margin: 0 0 8px; }
+.sy-confirm code { word-break: break-all; }
+.sy-cleanup { display: flex; flex-direction: column; gap: 12px; }
+.sy-kinds-pick { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.sy-kinds-pick legend { padding: 0 4px; font-size: 12.5px; font-weight: 700; color: var(--text-2); }
+.sy-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-1); }
+.sy-callout { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-inset); border: 1px solid var(--border); font-size: 13px; color: var(--text-2); }
+.sy-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
+.sy-preview p { margin: 0; font-size: 14px; color: var(--text-1); }
+.sy-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sy-progress .sy-track { flex: 1 1 220px; }
+.sy-progress-text { margin: 0; font-size: 13px; font-weight: 700; color: var(--text-1); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .sy-files .sy-file { max-width: 120px; }
+}

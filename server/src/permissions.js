@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { customPermissionKeys, customRolesOf, topCustomPosition } from './custom-roles.js';
 
 // Roles, hierarchy and the permission model (SPEC-v4). Pure data plus DB reads only: no imports from the route layer,
 // so settings.js, serialize.js, socket.js and middleware.js can all depend on it without a cycle.
@@ -11,7 +12,7 @@ export const ALL_KEYS = Object.freeze([
   'view_dashboard', 'view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords',
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
-  'view_system', 'view_analytics',
+  'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles',
 ]);
 /** Never grantable: the owner has them implicitly and nobody else can hold them. */
 export const OWNER_ONLY = Object.freeze(['manage_permissions', 'manage_safety', 'transfer_ownership']);
@@ -20,8 +21,9 @@ const MOD_DEFAULTS = Object.freeze([
   'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
 ]);
 
-// Analytics is owner-only unless the owner grants it; everything else defaults on for admins.
-export const defaultRolePermissions = () => ({ admin: ALL_KEYS.filter((k) => k !== 'view_analytics'), mod: [...MOD_DEFAULTS] });
+// Analytics and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
+const ADMIN_OFF = new Set(['view_analytics', 'manage_custom_roles']);
+export const defaultRolePermissions = () => ({ admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS] });
 
 export const rankOf = (role) => RANK[role] ?? 0;
 export const isStaff = (role) => rankOf(role) >= 1;
@@ -61,11 +63,8 @@ export function mergeRolePermissions(patch = {}) {
   };
 }
 
-/**
- * The permission keys a user effectively holds, in ALL_KEYS order (owner-only keys last for the owner).
- * `settings` is optional; when given, its role_permissions value is used instead of the stored one.
- */
-export function effectivePermissions(user, settings) {
+/** Permissions from the base role alone (role_permissions for admin and mod; none for users). */
+export function basePermissions(user, settings) {
   const role = user?.role ?? 'user';
   if (role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
   if (role !== 'admin' && role !== 'mod') return [];
@@ -73,11 +72,46 @@ export function effectivePermissions(user, settings) {
   return ALL_KEYS.filter((k) => granted.has(k));
 }
 
+/** Grantable permissions from the user's custom roles. Owner-only and unknown keys never count, even if stored. */
+export function customRolePermissions(user) {
+  const keys = customPermissionKeys(user?.id);
+  return ALL_KEYS.filter((k) => keys.has(k));
+}
+
+/**
+ * The permission keys a user effectively holds, in ALL_KEYS order (owner-only keys last for the owner): the base
+ * role's permissions plus every held custom role's. `settings` is optional; when given, its role_permissions value is
+ * used instead of the stored one.
+ */
+export function effectivePermissions(user, settings) {
+  if (user?.role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
+  const held = new Set([...basePermissions(user, settings), ...customRolePermissions(user)]);
+  return ALL_KEYS.filter((k) => held.has(k));
+}
+
 export const can = (user, perm, settings) => effectivePermissions(user, settings).includes(perm);
 
-/** Actor may act on target only if the actor strictly outranks it (never on equals, superiors, or self). */
-export const canActOn = (actor, target) => !!actor && !!target && actor.id !== target.id
-  && rankOf(actor.role) > rankOf(target.role);
+/** True when the user may open the admin console: any staff role, or any permission from a custom role. */
+export const hasConsoleAccess = (user) => isStaff(user?.role) || customRolePermissions(user).length > 0;
+
+/**
+ * Custom-role reach: a power that comes only from custom roles works on targets whose base role is 'user' and whose
+ * highest custom role sits strictly below the actor's highest. Never on staff, never on yourself.
+ */
+export const customRoleOutranks = (actor, target) => !!actor && !!target && actor.id !== target.id
+  && (target.role ?? 'user') === 'user' && customRolesOf(actor.id).length > 0
+  && topCustomPosition(actor.id) > topCustomPosition(target.id);
+
+/**
+ * Actor may act on target with `perm`. Base-role powers follow the rank rule (strictly outrank; never equals, superiors
+ * or self). A power held only through custom roles follows customRoleOutranks. Without `perm`, either rule suffices.
+ */
+export function canActOn(actor, target, perm) {
+  if (!actor || !target || actor.id === target.id) return false;
+  const byRank = rankOf(actor.role) > rankOf(target.role);
+  if (perm && !basePermissions(actor).includes(perm)) return customRoleOutranks(actor, target);
+  return byRank || customRoleOutranks(actor, target);
+}
 
 /** Roles the actor may assign: strictly below their own rank. */
 export const assignableRoles = (actor) => ROLES.filter((r) => rankOf(r) < rankOf(actor?.role));

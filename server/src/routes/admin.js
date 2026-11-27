@@ -14,8 +14,10 @@ import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js
 import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms } from '../socket.js';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
-  mergeRolePermissions,
+  mergeRolePermissions, basePermissions, customRoleOutranks,
 } from '../permissions.js';
+import customRolesRouter from './custom-roles.js';
+import { invalidateCustomRoles } from '../custom-roles.js';
 import { usernameSchema } from './auth.js';
 import { THEMES, THEME_IDS, parseGranted } from '../themes.js';
 import analyticsRouter from './analytics.js';
@@ -29,6 +31,8 @@ router.use('/system', systemRouter);
 router.use(requireAuth, requireStaff);
 // Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
 router.use('/analytics', analyticsRouter);
+// Custom roles: /api/admin/custom-roles* and /api/admin/users/:id/custom-roles*
+router.use(customRolesRouter);
 
 const PAGE_SIZE = 50;
 // Lazy so moderation.js can be added/changed independently; handlers degrade if it is absent.
@@ -194,6 +198,7 @@ function deleteUserCascade(uid) {
     const remaining = db.prepare('SELECT COUNT(*) AS n FROM conversation_members WHERE conversation_id = ?');
     const delConv = db.prepare('DELETE FROM conversations WHERE id = ? AND is_global = 0');
     for (const cid of memberOf) if (remaining.get(cid).n === 0) delConv.run(cid);
+    invalidateCustomRoles(); // their custom role assignments went with the cascade
     return memberOf;
   });
 }
@@ -236,9 +241,22 @@ function requireReason(reason) {
   if (String(reason ?? '').trim().length < 3) throw new HttpError(400, 'Please give a reason');
 }
 
-/** Throws 403 unless the actor strictly outranks the target (see permissions.canActOn). */
-function assertCanActOn(actor, target) {
-  if (!canActOn(actor, target)) throw new HttpError(403, 'You cannot act on this user');
+/**
+ * Throws 403 unless the actor may use `perm` on the target (see permissions.canActOn): base-role powers need a strictly
+ * higher rank, powers held only through custom roles reach plain users below the actor's highest custom role.
+ */
+function assertCanActOn(actor, target, perm) {
+  if (!canActOn(actor, target, perm)) throw new HttpError(403, 'You cannot act on this user');
+}
+
+/**
+ * Message actions (delete/hide/flag review) through a custom-role-only permission reach only messages by the actor or
+ * by people that custom role outranks. Base-role holders keep their existing reach.
+ */
+function assertMessageReach(actor, authorId, perm) {
+  if (basePermissions(actor).includes(perm) || authorId == null || authorId === actor.id) return;
+  const author = userRow(authorId);
+  if (author && !customRoleOutranks(actor, author)) throw new HttpError(403, 'You cannot act on this user');
 }
 
 /**
@@ -707,7 +725,7 @@ router.post('/users/bulk', validate(bulkUsersSchema), (req, res) => {
   const rows = new Map(ids.map((id) => [id, userRow(id)]));
   const missing = ids.filter((id) => !rows.get(id));
   if (missing.length) throw new HttpError(404, `User not found: ${missing.join(', ')}`);
-  for (const id of ids) assertCanActOn(actor, rows.get(id));
+  for (const id of ids) assertCanActOn(actor, rows.get(id), BULK_PERMISSION[b.action]);
 
   const hours = b.hours ?? (Number(getSetting('suspension_hours')) || 24);
   const reason = b.reason ?? '';
@@ -826,7 +844,7 @@ router.post('/users/:id/general/reset', requirePerm('edit_users'), (req, res) =>
   const actor = req.user;
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
-  if (uid === actor.id) { if (!isOwner(actor)) throw new HttpError(403, 'You cannot act on this user'); } else assertCanActOn(actor, target);
+  if (uid === actor.id) { if (!isOwner(actor)) throw new HttpError(403, 'You cannot act on this user'); } else assertCanActOn(actor, target, 'edit_users');
   const gid = globalConversationId('general');
   if (!gid) throw new HttpError(404, '#general does not exist');
   tx(() => {
@@ -870,7 +888,15 @@ router.patch('/users/:id', validate(patchUserSchema), (req, res) => {
     if (suspending) throw new HttpError(400, 'You cannot suspend yourself');
     if (!isOwner(actor)) throw new HttpError(403, 'You cannot act on this user');
   } else {
-    assertCanActOn(actor, target);
+    const used = [
+      (b.displayName !== undefined || b.username !== undefined || b.bio !== undefined) && 'edit_users',
+      (b.banned !== undefined || b.banReason !== undefined) && 'ban_users',
+      b.suspendedUntil !== undefined && 'suspend_users',
+      b.role !== undefined && 'manage_roles',
+      b.resetStrikes && 'review_flags',
+    ].filter(Boolean);
+    if (!used.length) assertCanActOn(actor, target);
+    for (const perm of used) assertCanActOn(actor, target, perm);
     if (roleChange && !assignableRoles(actor).includes(b.role)) throw new HttpError(403, 'You cannot assign that role');
   }
   if (b.username !== undefined && b.username !== target.username
@@ -972,7 +998,7 @@ router.delete('/users/:id', requirePerm('delete_users'), validate(deleteUserSche
   if (uid === actor.id) throw new HttpError(400, 'You cannot delete your own account here');
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
-  assertCanActOn(actor, target);
+  assertCanActOn(actor, target, 'delete_users');
   const reason = req.body.reason ?? '';
   requireReason(reason);
   assertActionBudget(actor, 1);
@@ -998,7 +1024,7 @@ router.post('/users/:id/reset-password', requirePerm('reset_passwords'), validat
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
   if (uid === req.user.id) throw new HttpError(400, 'Use Settings to change your own password');
-  assertCanActOn(req.user, target);
+  assertCanActOn(req.user, target, 'reset_passwords');
   const hash = await hashPassword(req.body.newPassword);
   tx(() => {
     db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(hash, uid);
@@ -1016,7 +1042,7 @@ router.post('/users/:id/logout-all', requirePerm('logout_users'), (req, res) => 
   if (uid === req.user.id) throw new HttpError(400, 'You cannot sign yourself out here');
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
-  assertCanActOn(req.user, target);
+  assertCanActOn(req.user, target, 'logout_users');
   tx(() => {
     db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(uid);
     audit(req.user.id, 'user.logout_all', 'user', uid, {});
@@ -1062,7 +1088,7 @@ router.post('/users/:id/notes', validate(noteSchema), (req, res) => {
   assertPerm(req.user, kind === 'warning' ? 'suspend_users' : 'view_users');
   const target = userRow(uid);
   if (!target) throw new HttpError(404, 'User not found');
-  if (uid !== req.user.id) assertCanActOn(req.user, target);
+  if (uid !== req.user.id) assertCanActOn(req.user, target, kind === 'warning' ? 'suspend_users' : 'view_users');
   const at = now();
   const noteId = tx(() => {
     const id = Number(db.prepare('INSERT INTO user_notes (user_id, admin_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -1082,7 +1108,7 @@ router.delete('/notes/:noteId', (req, res) => {
   assertPerm(req.user, row.kind === 'warning' ? 'suspend_users' : 'view_users');
   if (row.user_id !== req.user.id) {
     const target = userRow(row.user_id);
-    if (target) assertCanActOn(req.user, target);
+    if (target) assertCanActOn(req.user, target, row.kind === 'warning' ? 'suspend_users' : 'view_users');
   }
   tx(() => {
     db.prepare('DELETE FROM user_notes WHERE id = ?').run(id);
@@ -1240,6 +1266,7 @@ router.delete('/messages/:id', requirePerm('delete_messages'), (req, res) => {
   const mid = parseId(req.params.id);
   const row = msgRow(mid);
   if (!row) throw new HttpError(404, 'Message not found');
+  assertMessageReach(req.user, row.user_id, 'delete_messages');
   if (row.deleted_at == null) {
     assertActionBudget(req.user, 1);
     tx(() => {
@@ -1257,6 +1284,7 @@ router.post('/messages/:id/hide', requirePerm('hide_messages'), validate(hideSch
   const mid = parseId(req.params.id);
   const row = msgRow(mid);
   if (!row) throw new HttpError(404, 'Message not found');
+  assertMessageReach(req.user, row.user_id, 'hide_messages');
   const hidden = req.body.hidden;
   tx(() => {
     db.prepare('UPDATE messages SET hidden_at = ? WHERE id = ?').run(hidden ? (row.hidden_at ?? now()) : null, mid);
@@ -1293,6 +1321,7 @@ router.post('/flags/:id/review', requirePerm('review_flags'), validate(reviewSch
   const id = parseId(req.params.id);
   const row = db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id);
   if (!row) throw new HttpError(404, 'Flag not found');
+  assertMessageReach(req.user, row.user_id, 'review_flags');
   const { action } = req.body;
   tx(() => {
     if (action === 'uphold') upholdFlag(row, req.user.id);
@@ -1313,6 +1342,7 @@ router.post('/flags/bulk-review', requirePerm('review_flags'), validate(bulkRevi
   const rows = ids.map((id) => db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id));
   const missing = ids.filter((_, i) => !rows[i]);
   if (missing.length) throw new HttpError(404, `Flag not found: ${missing.join(', ')}`);
+  for (const row of rows) assertMessageReach(req.user, row.user_id, 'review_flags');
   const { action } = req.body;
   tx(() => {
     for (const row of rows) {

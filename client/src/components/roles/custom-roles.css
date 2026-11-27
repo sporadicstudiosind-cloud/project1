@@ -1,0 +1,81 @@
+/* ---- custom roles: badges and coloured names ----
+   Role colours are owner-picked, so they are never used raw on text: they are mixed with the theme's own text colour
+   (dark ink on light themes, light ink on dark ones), which keeps any colour readable across palettes. */
+.crb-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  vertical-align: middle;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.crb {
+  --rc: #8a8a8a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--rc) 18%, var(--surface, transparent));
+  border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent);
+  color: color-mix(in oklab, var(--rc) 62%, var(--text-1, currentColor));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 10%, transparent);
+  cursor: default;
+  user-select: none;
+}
+.crb-more {
+  --rc: var(--text-3, #888);
+  font-weight: 700;
+}
+.crb-chip {
+  height: 24px;
+  padding: 0 9px 0 6px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+.crb-chip .crb-sym {
+  font-size: 13px;
+}
+.crb-chip .crb-name {
+  font-weight: 700;
+  color: color-mix(in oklab, var(--rc) 55%, var(--text-1, currentColor));
+}
+/* Doubled class: beats the plain `.msg-author` / `.result-name` colour rules whatever the stylesheet order. */
+.cr-name.cr-name {
+  color: color-mix(in oklab, var(--cr-name) 72%, var(--text-1, currentColor));
+}
+@media (forced-colors: active) {
+  .crb { border-color: CanvasText; color: CanvasText; background: Canvas; }
+  .cr-name.cr-name { color: inherit; }
+}
+
+/* Profile card: all badges and the public stats. */
+.pc-roles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pc-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 6px;
+  margin: 10px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.pc-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--surface-inset, rgba(127, 127, 127, 0.08));
+  min-width: 0;
+}
+.pc-stat-value { font-weight: 800; font-size: 15px; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.pc-stat-label { font-size: 11.5px; color: var(--text-2); }

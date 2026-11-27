@@ -2,11 +2,12 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { HttpError, requireAuth, assertCanPost, later, type Ctx } from '../http';
 import { getObject, putObject } from '../storage';
+import { uploadMaxFor } from '../custom-roles';
 
 // Mounted at /api/uploads (POST /). Port of server/src/routes/uploads.js. Downloads: serveUpload (GET /uploads/:key).
 const r = new Hono<AppEnv>();
 
-const MAX_BYTES = 10 * 1024 * 1024;
+// Per-user cap: 10MB, or 25MB with the bigger_uploads custom-role perk (custom-roles.ts uploadMaxFor).
 const MAX_FORM_OVERHEAD = 64 * 1024; // multipart framing allowance on top of the file itself
 
 // Extensions a browser would render as active content when served from this origin: stored without an extension.
@@ -25,8 +26,10 @@ function safeExt(filename: string) {
 
 r.post('/', requireAuth, async (c) => {
   assertCanPost(c.get('user'));
+  const MAX_BYTES = uploadMaxFor(c.get('user'));
+  const tooLarge = `File too large (max ${Math.round(MAX_BYTES / (1024 * 1024))}MB)`;
   const declared = Number(c.req.header('content-length') ?? 0);
-  if (declared > MAX_BYTES + MAX_FORM_OVERHEAD) throw new HttpError(413, 'File too large (max 10MB)');
+  if (declared > MAX_BYTES + MAX_FORM_OVERHEAD) throw new HttpError(413, tooLarge);
 
   let file: File | null = null;
   try {
@@ -37,7 +40,7 @@ r.post('/', requireAuth, async (c) => {
     file = null; // not multipart: same answer as the Node server (multer found no file)
   }
   if (!file) throw new HttpError(400, 'No file uploaded');
-  if (file.size > MAX_BYTES) throw new HttpError(413, 'File too large (max 10MB)');
+  if (file.size > MAX_BYTES) throw new HttpError(413, tooLarge);
 
   const rand = crypto.getRandomValues(new Uint8Array(16));
   const hex = [...rand].map((b) => b.toString(16).padStart(2, '0')).join('');

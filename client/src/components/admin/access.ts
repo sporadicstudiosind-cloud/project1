@@ -32,12 +32,14 @@ export const PERMISSION_LABEL: Record<string, string> = {
   export_data: 'Export data',
   view_system: 'See storage & system status',
   view_analytics: 'See analytics',
+  manage_custom_roles: 'Manage custom roles',
+  assign_custom_roles: 'Assign custom roles',
   manage_permissions: 'Manage role permissions (owner only)',
   manage_safety: 'Manage safety settings (owner only)',
   transfer_ownership: 'Transfer ownership (owner only)',
 }
 
-/** Staff are owner, admin and mod. */
+/** Staff are owner, admin and mod. (Custom roles can also open the console: see `hasConsole`.) */
 export const isStaff = (role: UserRole | null | undefined): boolean => !!role && (ROLE_RANK[role] ?? -1) >= 1
 export const isOwner = (me: Pick<Me, 'role'>): boolean => me.role === 'owner'
 
@@ -62,17 +64,21 @@ export function assignableRoles(actor: UserRole): UserRole[] {
   return (['admin', 'mod', 'user'] as UserRole[]).filter((r) => ROLE_RANK[r] < (ROLE_RANK[actor] ?? 0))
 }
 
-/** Whether `me` may change the target's name, handle, roles and moderation state. Owners may edit themselves. */
-export function canActOn(me: Pick<Me, 'id' | 'role'>, target: { id: number; role: UserRole }, self = me.id === target.id): boolean {
+/**
+ * Whether `me` may change the target's name, handle, roles and moderation state. Owners may edit themselves.
+ * Someone acting through custom roles reaches plain users only (the server also checks that the target's highest custom
+ * role is below theirs).
+ */
+export function canActOn(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[] }, target: { id: number; role: UserRole }, self = me.id === target.id): boolean {
   if (self) return false
-  return outranks(me.role, target.role)
+  return outranks(me.role, target.role) || (!!me.customRoles?.length && target.role === 'user')
 }
 
 /** Explanation for a target the actor may not act on, or null when allowed. */
-export function hierarchyReason(me: Pick<Me, 'id' | 'role'>, target: { id: number; role: UserRole }): string | null {
+export function hierarchyReason(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[] }, target: { id: number; role: UserRole }): string | null {
   if (me.id === target.id) return 'You cannot do this to your own account here.'
   if (target.role === 'owner') return 'The owner account cannot be changed from here.'
-  if (!outranks(me.role, target.role)) return 'Only accounts below your role can be changed here.'
+  if (!canActOn(me, target)) return 'Only accounts below your role can be changed here.'
   return null
 }
 

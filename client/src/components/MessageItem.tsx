@@ -10,6 +10,7 @@ import { setPinned } from '../featureActions'
 import type { Attachment, Conversation, Me, Message } from '../types'
 import { toast, Tooltip } from '../ui'
 import { AudioPlayer } from './AudioPlayer'
+import { CustomRoleBadges, nameColorProps } from './roles/CustomRoleBadges'
 import { Avatar } from './Avatar'
 import { FIcon } from './featureIcons'
 import { ForwardDialog } from './ForwardDialog'
@@ -401,10 +402,14 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       <div className="msg-content">
         {first && (
           <div className="msg-head">
-            <span className="msg-author">{nameIn(conv, msg.userId, msg.author.displayName)}</span>
+            {(() => {
+              const nc = nameColorProps(msg.author)
+              return <span className={`msg-author${nc.className ? ` ${nc.className}` : ''}`} style={nc.style}>{nameIn(conv, msg.userId, msg.author.displayName)}</span>
+            })()}
             {/* ---- v4:CLIENT-ADMIN ---- */}
             <RoleBadge role={msg.author.role} />
             {/* ---- end v4:CLIENT-ADMIN ---- */}
+            <CustomRoleBadges roles={msg.author.customRoles} max={2} />
             <MessageTime ts={msg.createdAt} />
             {pending && <PendingClock />}
             {mine && !pending && <ReceiptTicks msg={msg} conv={conv} me={me} />}
