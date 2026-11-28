@@ -17,8 +17,8 @@ export function usePrivacyRoute(): [boolean, () => void] {
   return [open, close]
 }
 
-export function PrivacyLink({ children = 'Privacy policy' }: { children?: string }) {
-  return <a href="#privacy" className="privacy-link" data-testid="privacy-link">{children}</a>
+export function PrivacyLink({ children = 'Privacy policy', testId = 'privacy-link' }: { children?: string; testId?: string }) {
+  return <a href="#privacy" className="privacy-link" data-testid={testId}>{children}</a>
 }
 
 export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
@@ -44,6 +44,13 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
           about it. Short version: we keep what you post so the chat works, we check messages for abuse, and we never sell
           anything.
         </p>
+
+        <h2>The basics</h2>
+        <ul>
+          <li><strong>{app} is for people 13 and older.</strong> Accounts found to belong to someone under 13 are removed.</li>
+          <li><strong>We don't sell your data.</strong> There are no ads, and we don't share your info with advertisers.</li>
+          <li>Using {app} also means following the <a href="#terms" className="privacy-link" data-testid="pp-terms-link">Terms of Service</a>.</li>
+        </ul>
 
         <h2>What we store</h2>
         <ul>

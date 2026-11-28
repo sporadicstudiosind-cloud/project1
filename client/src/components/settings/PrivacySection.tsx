@@ -1,4 +1,5 @@
 import { PrivacyLink } from '../PrivacyPolicy'
+import { TermsLink } from '../TermsOfService'
 import type { Me } from '../../types'
 import { useServerMeta } from '../shell/meta'
 import { BlockedUsers } from '../BlockedUsers'
@@ -12,6 +13,7 @@ export function PrivacySection({ me }: { me: Me }) {
     <div className="settings-section-body">
       <h3 className="settings-h">Privacy & safety</h3>
       <p className="field-hint">What we keep and who can see it: <PrivacyLink>Read the privacy policy</PrivacyLink></p>
+      <p className="field-hint">The rules for using the app: <TermsLink testId="settings-terms-link">Read the Terms of Service</TermsLink></p>
 
       <div className="settings-block">
         <DiscoverableSetting me={me} />

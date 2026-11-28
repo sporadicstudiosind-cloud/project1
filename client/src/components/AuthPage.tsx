@@ -1,4 +1,5 @@
 import { PrivacyLink } from './PrivacyPolicy'
+import { TermsLink } from './TermsOfService'
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
@@ -209,6 +210,13 @@ export function AuthPage() {
           <button className="btn primary block" type="submit" data-testid="auth-submit" disabled={busy}>
             {busy ? 'Please wait...' : isRegister ? 'Create account' : 'Log in'}
           </button>
+
+          {isRegister && (
+            <p className="muted-text auth-terms" data-testid="auth-terms-note">
+              By signing up, you confirm you're 13 or older and agree to the{' '}
+              <TermsLink testId="auth-terms-link" /> and <PrivacyLink testId="auth-privacy-link">Privacy Policy</PrivacyLink>.
+            </p>
+          )}
         </form>
 
         {!closed && (

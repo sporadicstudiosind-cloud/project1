@@ -9,6 +9,7 @@
 .pp-lede { font-size: 16px !important; color: var(--text-1) !important; margin-top: 10px; }
 .pp-foot { margin-top: 22px; font-size: 13px !important; color: var(--text-3) !important; }
 .privacy-link { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.auth-terms { font-size: 12.5px; line-height: 1.45; margin: 2px 0 0; text-align: center; }
 @media (max-width: 600px) { .pp-sheet { padding: 18px 18px 22px; border-radius: 18px; } .pp-head h1 { font-size: 23px; } }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-reduce-motion='true']) .pp-sheet { animation: rd-modal 300ms var(--spring, ease-out) both; }

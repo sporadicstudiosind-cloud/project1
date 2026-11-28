@@ -55,4 +55,24 @@ test.describe('auth', () => {
     await expect(page.getByTestId('auth-error')).toBeVisible();
     await expect(page.getByTestId('settings-button')).toHaveCount(0);
   });
+
+  test('sign-up form links the Terms of Service and Privacy Policy', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('auth-submit').waitFor({ state: 'visible' });
+    if (!(await page.getByTestId('auth-displayname').isVisible())) {
+      await page.getByTestId('auth-toggle').click();
+    }
+    await expect(page.getByTestId('auth-terms-note')).toContainText("13 or older");
+    await page.getByTestId('auth-terms-link').click();
+    const tos = page.getByTestId('terms-of-service');
+    await expect(tos).toBeVisible();
+    await expect(tos).toContainText('Last updated: November 28, 2026');
+    await tos.getByTestId('tos-privacy-link').click();
+    await expect(page.getByTestId('terms-of-service')).toHaveCount(0);
+    const pp = page.getByTestId('privacy-policy');
+    await expect(pp).toBeVisible();
+    await expect(pp).toContainText("We don't sell your data");
+    await pp.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('privacy-policy')).toHaveCount(0);
+  });
 });

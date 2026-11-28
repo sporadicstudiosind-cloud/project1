@@ -5,6 +5,7 @@ import { UiHosts } from './ui'
 import { applyPalette, checkUnlocks, chooseTheme, effectivePalette } from './palette'
 import { InAppPings } from './components/InAppPings'
 import { PrivacyPolicy, usePrivacyRoute } from './components/PrivacyPolicy'
+import { TermsOfService, useTermsRoute } from './components/TermsOfService'
 import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
 import type { Conversation, Dialog, Me } from './types'
@@ -114,6 +115,7 @@ export default function App() {
 
   // Palette: the account's choice, else the owner's default. Unlock toasts check on sign-in and every 3 minutes.
   const [privacyOpen, closePrivacy] = usePrivacyRoute()
+  const [termsOpen, closeTerms] = useTermsRoute()
   const palette = effectivePalette(me, meta.defaultTheme)
   useEffect(() => { applyPalette(palette) }, [palette])
   const meId = me?.id
@@ -182,6 +184,7 @@ export default function App() {
       <UiHosts />
       {authed && <InAppPings activeId={state.activeId} />}
       {privacyOpen && <PrivacyPolicy onClose={closePrivacy} />}
+      {termsOpen && <TermsOfService onClose={closeTerms} />}
     </>
   )
 }
