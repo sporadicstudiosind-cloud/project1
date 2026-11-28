@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { actions } from '../actions'
 import type { Conversation } from '../types'
 import { FIcon } from './featureIcons'
+import { UserLink } from './UserLink'
 import './features.css'
 import './chat/scroll.css'
 
@@ -28,23 +29,26 @@ export function PinnedBar({ conv }: { conv: Conversation }) {
 
   return (
     <>
-      <button
-        type="button"
-        className="pinned-bar"
-        data-testid="pinned-bar"
-        onClick={jump}
-        title="Jump to pinned message"
-        aria-label={`Pinned message${position} from ${pin.author.displayName}: ${text}. Jump to it`}
-      >
+      {/* The whole strip jumps to the pin; the author's name opens their profile (see .stretch-host). */}
+      <div className="pinned-bar stretch-host" data-testid="pinned-bar" title="Jump to pinned message">
+        <button
+          type="button"
+          className="stretch-hit"
+          data-testid="pinned-bar-jump"
+          aria-label={`Pinned message${position} from ${pin.author.displayName}: ${text}. Jump to it`}
+          onClick={jump}
+        />
         <FIcon name="pin" size={14} />
         <span className="pinned-bar-text">
           <strong>Pinned{position}</strong>
           <span className="pinned-bar-snippet">
-            <span className="pinned-bar-author">{pin.author.displayName}:</span>
+            <UserLink userId={pin.author.id} name={pin.author.displayName} className="pinned-bar-author" testid="pinned-bar-author">
+              {pin.author.displayName}:
+            </UserLink>
             {text}
           </span>
         </span>
-      </button>
+      </div>
       {error && (
         <div className="form-error" role="alert">
           {error}

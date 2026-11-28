@@ -39,6 +39,7 @@ const CATEGORY_FILTERS: { key: string; label: string }[] = [
   { key: 'sexual_explicit', label: 'Explicit' },
   { key: 'self_harm', label: 'Self-harm' },
   { key: 'spam_scam', label: 'Spam / scam' },
+  { key: 'academic_dishonesty', label: 'Cheating (tests / schoolwork)' },
   { key: 'doxxing_privacy', label: 'Privacy' },
   { key: 'illegal_goods', label: 'Illegal goods' },
 ]

@@ -297,3 +297,16 @@ describe('caps', () => {
     expect((await request(app).get('/api/admin/custom-roles')).status).toBe(401);
   });
 });
+
+describe('custom-role powers do not reach storage clean-up', () => {
+  it('view_system + delete_messages from a custom role alone cannot delete or purge files', async () => {
+    const res = await createRole(owner, { name: 'Janitor', permissions: ['view_system', 'delete_messages'] });
+    expect(res.status).toBe(201);
+    const holder = await makeUser(app, { prefix: 'janitor' });
+    expect((await assign(owner, holder.user.id, res.body.role.id)).status).toBe(201);
+    expect((await holder.agent.get('/api/admin/system/files')).status).toBe(200); // reading is fine
+    expect((await holder.agent.delete(`/api/admin/system/files/${'a'.repeat(32)}.png`)).status).toBe(403);
+    expect((await holder.agent.post('/api/admin/system/purge').send({ kinds: ['unused'], olderThanDays: 1, dryRun: true })).status).toBe(403);
+    await owner.agent.delete(`/api/admin/custom-roles/${res.body.role.id}`);
+  });
+});

@@ -1,4 +1,5 @@
 import { Avatar } from './Avatar'
+import { UserLink } from './UserLink'
 import { recipients } from '../receipts'
 import type { Conversation, Me, Member, Message } from '../types'
 
@@ -18,8 +19,12 @@ function MemberSection({ title, users }: { title: string; users: Member[] }) {
       <div className="receipt-section-title">{title}</div>
       {users.map((m) => (
         <div className="receipt-row" key={m.id} data-testid="read-by-row">
-          <Avatar name={m.displayName} color={m.avatarColor} url={m.avatarUrl} size={24} />
-          <span className="receipt-name">{m.displayName}</span>
+          <UserLink userId={m.id} name={m.displayName} variant="avatar">
+            <Avatar name={m.displayName} color={m.avatarColor} url={m.avatarUrl} size={24} />
+          </UserLink>
+          <UserLink userId={m.id} name={m.displayName} className="receipt-name" testid="read-by-name">
+            {m.displayName}
+          </UserLink>
         </div>
       ))}
     </div>

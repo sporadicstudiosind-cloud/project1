@@ -1,0 +1,119 @@
+/* UserLink: a click target around an avatar or a name that opens the profile card. It must not change layout: no
+   padding, border, margin or background, and it inherits font and colour from where it sits. The reset uses :where()
+   (zero specificity) so the classes it is combined with (.msg-author, .chat-head-text, ...) always win. */
+:where(.user-link) {
+  appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  -webkit-tap-highlight-color: transparent;
+}
+.user-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Around an avatar: the box is exactly the picture. */
+:where(.user-link-avatar) {
+  display: inline-flex;
+  line-height: 0;
+  border-radius: 999px;
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+.user-link-avatar:hover {
+  filter: brightness(1.08);
+}
+.user-link-avatar:active {
+  transform: scale(0.96);
+}
+
+/* Around a name: stays inline and only underlines on hover. */
+:where(.user-link-name) {
+  display: inline;
+  max-width: 100%;
+  overflow: inherit;
+  text-overflow: inherit;
+  white-space: inherit;
+}
+.user-link-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+
+/* Chat header: the avatar and title open the group info / the other person's profile. */
+:where(.chat-head-link) {
+  appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  min-width: 0;
+  display: block;
+}
+.chat-head-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.chat-head-link.avatar-wrap:hover {
+  filter: brightness(1.08);
+}
+.chat-head-link.chat-head-text:hover .chat-title {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-link-avatar {
+    transition: none;
+  }
+  .user-link-avatar:active {
+    transform: none;
+  }
+}
+
+/* A clickable row (the pinned bar, a starred message) that also holds a UserLink. A nested button would be invalid,
+   so the row's own action is a transparent button stretched over it and the content sits on top without taking
+   clicks, except the UserLink. Same box, same layout as the button it replaces. */
+.stretch-host {
+  position: relative;
+  cursor: pointer;
+}
+:where(.stretch-hit) {
+  position: absolute;
+  inset: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: inherit;
+  cursor: pointer;
+  z-index: 0;
+}
+.stretch-hit:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.stretch-host > :not(.stretch-hit) {
+  position: relative;
+  pointer-events: none;
+}
+.stretch-host .user-link {
+  pointer-events: auto;
+  position: relative;
+  z-index: 1;
+}

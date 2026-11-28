@@ -56,6 +56,16 @@ const replyCountOf = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_
 const memberViewers = db.prepare(`SELECT cm.user_id AS id, u.role AS role FROM conversation_members cm
   JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`);
 const messageRowById = db.prepare('SELECT * FROM messages WHERE id = ?');
+// ---- algo ---- Suggestion box votes: counts by aggregate, plus the viewer's own vote.
+const votesOf = db.prepare(`SELECT COALESCE(SUM(value = 1), 0) AS up, COALESCE(SUM(value = -1), 0) AS down,
+  MAX(CASE WHEN user_id = ? THEN value END) AS mine FROM suggestion_votes WHERE message_id = ?`);
+/** {up, down, mine (1 | -1 | 0)} when the message has votes, else undefined (the client reads that as no votes). */
+function serializeVotes(m, viewerId) {
+  if (m.deleted_at != null) return undefined;
+  const v = votesOf.get(viewerId ?? 0, m.id);
+  if (!v || (v.up === 0 && v.down === 0)) return undefined;
+  return { up: Number(v.up), down: Number(v.down), mine: Number(v.mine ?? 0) };
+}
 
 function serializePoll(messageId, viewerId) {
   const p = db.prepare('SELECT * FROM polls WHERE message_id = ?').get(messageId);
@@ -120,6 +130,7 @@ export function serializeMessageRow(m, viewer = null) {
     clientId: m.client_id ?? null,
     starred: !!viewer?.id && !!starredByViewer.get(viewer.id, m.id),
     replyCount: replyCountOf.get(m.id).n,
+    votes: serializeVotes(m, viewer?.id), // ---- algo ----
   };
 }
 /**

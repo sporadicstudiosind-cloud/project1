@@ -54,6 +54,7 @@ export const SETTING_DEFAULTS = {
   allow_username_change: true,
   edit_history_visibility: 'everyone', // ---- chatfx ---- 'everyone' | 'staff' | 'off' (owner only)
   severe_filter: true,              // built-in pre-AI slur filter (manage_blocklist)
+  spam_dupe_filter: true,           // ---- algo ---- refuse near-duplicate repeats (SimHash, 2 min window; staff exempt) (manage_blocklist)
   default_theme: 'bubblegum',        // theme for accounts set to Auto
   voice_retention_hours: 0,          // ---- media ---- 0 = keep voice messages forever; else auto-delete after N hours (max 8760)
   themes_unlock_all: false,          // everyone gets every theme without unlocking       // users may change their own username (PATCH /api/users/me)

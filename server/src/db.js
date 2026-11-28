@@ -383,3 +383,40 @@ CREATE INDEX IF NOT EXISTS idx_user_custom_roles_role ON user_custom_roles(role_
 UPDATE settings SET value = json_insert(value, '$.admin[#]', 'assign_custom_roles')
   WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
     AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'assign_custom_roles');`);
+
+// ---- profile staff actions ---- same as worker/migrations/0022_profile_staff_actions.sql (idempotent): saved admin
+// role_permissions predate profile_staff_actions; admins get it (as the default does), mods do not.
+db.exec(`UPDATE settings SET value = json_insert(value, '$.admin[#]', 'profile_staff_actions')
+  WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
+    AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'profile_staff_actions');`);
+
+// ---- algo ---- same as worker/migrations/0023_suggestion_votes.sql (idempotent): one 👍/👎 per user per Suggestion box
+// message (value 1 or -1). Ranked by the Wilson score lower bound (algo/wilson.js).
+db.exec(`CREATE TABLE IF NOT EXISTS suggestion_votes (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  value INTEGER NOT NULL CHECK (value IN (-1, 1)),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_suggestion_votes_user ON suggestion_votes(user_id);`);
+
+// ---- admin conversations ---- same as worker/migrations/0024_admin_conversations.sql (idempotent): a per-conversation
+// message counter kept by triggers, and partial indexes for the hidden/deleted/attachment/system message lookups.
+{
+  const cols = db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name);
+  if (!cols.includes('message_count')) {
+    db.exec('ALTER TABLE conversations ADD COLUMN message_count INTEGER NOT NULL DEFAULT 0');
+    db.exec('UPDATE conversations SET message_count = (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = conversations.id)');
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS messages_count_ai AFTER INSERT ON messages BEGIN
+  UPDATE conversations SET message_count = message_count + 1 WHERE id = new.conversation_id;
+END;
+CREATE TRIGGER IF NOT EXISTS messages_count_ad AFTER DELETE ON messages BEGIN
+  UPDATE conversations SET message_count = message_count - 1 WHERE id = old.conversation_id;
+END;
+CREATE INDEX IF NOT EXISTS idx_messages_conv_hidden ON messages(conversation_id, id) WHERE hidden_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_conv_deleted ON messages(conversation_id, id) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_conv_attach ON messages(conversation_id, id) WHERE attachment_url IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_conv_system ON messages(conversation_id, id) WHERE kind = 'system';`);
+}

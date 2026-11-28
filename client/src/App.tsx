@@ -20,6 +20,7 @@ import { SearchModal } from './components/SearchModal'
 import { Sidebar } from './components/Sidebar'
 import { SettingsLauncher, openSettings } from './components/settings/SettingsLauncher'
 import { ProfileLayer } from './components/panel/ProfileCard'
+import { OPEN_ADMIN_EVENT } from './components/panel/panelEvents'
 // ---- v3:SHELL ----
 import { MaintenanceScreen } from './components/shell/MaintenanceScreen'
 import { QuickSwitcher } from './components/shell/QuickSwitcher'
@@ -88,6 +89,16 @@ export default function App() {
     }, META_REFRESH_MS)
     return () => window.clearInterval(timer)
   }, [authed])
+
+  // A profile card's "Open in admin console" deep-links to that person's user drawer.
+  useEffect(() => {
+    const onOpenAdmin = (e: Event) => {
+      const userId = (e as CustomEvent<{ userId?: number }>).detail?.userId
+      setDialog({ kind: 'admin', ...(typeof userId === 'number' ? { userId } : {}) })
+    }
+    window.addEventListener(OPEN_ADMIN_EVENT, onOpenAdmin)
+    return () => window.removeEventListener(OPEN_ADMIN_EVENT, onOpenAdmin)
+  }, [])
 
   // Any part of the app can ask for global search by dispatching this event.
   useEffect(() => {
@@ -233,14 +244,14 @@ function SignedIn({
 
       {dialog?.kind === 'newDm' && <NewDmDialog onClose={onClose} />}
       {dialog?.kind === 'discover' && <DiscoverDialog onClose={onClose} />}
-      {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={onClose} />}
+      {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={onClose} initialUserId={dialog.userId} />}
       {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={onClose} />}
       {dialog?.kind === 'search' && <SearchModal me={me} onClose={onClose} />}
       {dialog?.kind === 'group' && (
         <GroupSettings conversationId={dialog.conversationId} me={me} onClose={onClose} />
       )}
-      {/* With a chat open, ChatMenu mounts its own ProfileLayer; mount ours only on the welcome panel. */}
-      {!active && <ProfileLayer />}
+      {/* The one profile popover layer: every UserLink anywhere in the app opens its card here. */}
+      <ProfileLayer />
       {switcherOpen && <QuickSwitcher me={me} onClose={() => setSwitcherOpen(false)} />}
       {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
     </>

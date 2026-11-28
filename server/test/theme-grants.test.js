@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { createApp, makeUser } from './helpers.js';
+import { createApp, makeUser, createDM } from './helpers.js';
 import { db } from '../src/db.js';
 
 const app = createApp();
@@ -85,5 +85,55 @@ describe('achievements and badges', () => {
     expect(await get()).not.toContain('🚀');
     db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(Date.now() - 40 * 86400000, pid);
     expect(await get()).toEqual(expect.arrayContaining(['🔥', '👑']));
+  });
+});
+
+describe('achievement themes (peach, glacier, lavender, midnight, golden, deepsea)', () => {
+  const NEW = { peach: ['messages', 10], glacier: ['replies', 25], lavender: ['gifs', 10], midnight: ['messages', 250], golden: ['days', 60], deepsea: ['messages', 2500] };
+  const insMsg = (convId, userId, extra = {}) => db.prepare(
+    "INSERT INTO messages (conversation_id, user_id, body, created_at, kind, reply_to_id, attachment_url) VALUES (?, ?, 'x', ?, 'user', ?, ?)",
+  ).run(convId, userId, Date.now(), extra.reply ?? null, extra.url ?? null);
+
+  it('are listed after the existing themes with requirements and achievements', async () => {
+    const t = await themesOf(user);
+    expect(t.slice(-6).map((x) => x.id)).toEqual(Object.keys(NEW));
+    for (const [id, [stat, count]] of Object.entries(NEW)) {
+      const x = t.find((y) => y.id === id);
+      expect(x.requirement).toMatchObject({ stat, count });
+      expect(x.achievement.title && x.achievement.emoji).toBeTruthy();
+      expect(x.unlocked).toBe(false);
+    }
+  });
+
+  it('unlock at their thresholds, counting replies, GIFs and days', async () => {
+    const u = await makeUser(app, { prefix: 'gthr' });
+    const v = await makeUser(app, { prefix: 'gthv' });
+    const conv = await createDM(u, v);
+    const first = Number(insMsg(conv.id, v.user.id).lastInsertRowid);
+    for (let i = 0; i < 9; i++) insMsg(conv.id, u.user.id);
+    let t = await themesOf(u);
+    expect(t.find((x) => x.id === 'peach')).toMatchObject({ unlocked: false, progress: 9 });
+    insMsg(conv.id, u.user.id);
+    expect((await themesOf(u)).find((x) => x.id === 'peach')).toMatchObject({ unlocked: true, progress: 10 });
+
+    for (let i = 0; i < 24; i++) insMsg(conv.id, u.user.id, { reply: first });
+    expect((await themesOf(u)).find((x) => x.id === 'glacier')).toMatchObject({ unlocked: false, progress: 24 });
+    insMsg(conv.id, u.user.id, { reply: first });
+    expect((await themesOf(u)).find((x) => x.id === 'glacier').unlocked).toBe(true);
+    // Deleted replies and other people's replies do not count.
+    const stats = (await u.agent.get('/api/themes')).body.stats;
+    expect(stats.replies).toBe(25);
+    expect(stats.gifs).toBe(0);
+
+    for (let i = 0; i < 9; i++) insMsg(conv.id, u.user.id, { url: 'https://static.klipy.com/g.gif' });
+    insMsg(conv.id, u.user.id, { url: '/uploads/photo.png' });
+    expect((await themesOf(u)).find((x) => x.id === 'lavender')).toMatchObject({ unlocked: false, progress: 9 });
+    insMsg(conv.id, u.user.id, { url: 'https://static.klipy.com/h.gif' });
+    expect((await themesOf(u)).find((x) => x.id === 'lavender').unlocked).toBe(true);
+
+    expect((await themesOf(u)).find((x) => x.id === 'golden').unlocked).toBe(false);
+    db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(Date.now() - 60 * 86400000, u.user.id);
+    expect((await themesOf(u)).find((x) => x.id === 'golden').unlocked).toBe(true);
+    expect((await u.agent.patch('/api/users/me').send({ theme: 'golden' })).status).toBe(200);
   });
 });

@@ -59,13 +59,19 @@ function plural(n: number, word: string): string {
 /** First explanation that applies, or null when every check passes. */
 const firstReason = (...reasons: (string | null | undefined | false)[]): string | null => reasons.find((r): r is string => !!r) ?? null
 
-export function UsersTab({ me, onOpenAnalytics }: { me: Me; onOpenAnalytics?: (userId: number) => void }) {
+export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed }: { me: Me; onOpenAnalytics?: (userId: number) => void; focusUserId?: number | null; onFocusUserConsumed?: () => void }) {
   const meId = me.id
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<UserFilter>('all')
   const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(focusUserId ?? null)
+  // A deep link (profile card "Open in admin console") opens that person's drawer once.
+  useEffect(() => {
+    if (focusUserId == null) return
+    setSelected(focusUserId)
+    onFocusUserConsumed?.()
+  }, [focusUserId, onFocusUserConsumed])
   const [checked, setChecked] = useState<Set<number>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkHours, setBulkHours] = useState(24)

@@ -3,10 +3,12 @@
  *   sillychat:jump         {conversationId, messageId}  scroll the chat to a message (ChatView listens)
  *   sillychat:open-thread  {conversationId, messageId}  open the panel's Thread view for a message
  *   sillychat:profile      {userId, x, y}               open the profile popover at a screen point
+ *   sillychat:open-admin   {userId?}                    open the admin console (on that person's user drawer)
  */
 export const JUMP_EVENT = 'sillychat:jump'
 export const OPEN_THREAD_EVENT = 'sillychat:open-thread'
 export const PROFILE_EVENT = 'sillychat:profile'
+export const OPEN_ADMIN_EVENT = 'sillychat:open-admin'
 
 export interface JumpDetail {
   conversationId: number
@@ -42,4 +44,8 @@ export function dispatchOpenThread(detail: OpenThreadDetail): void {
 
 export function dispatchProfile(detail: ProfileDetail): void {
   window.dispatchEvent(new CustomEvent<ProfileDetail>(PROFILE_EVENT, { detail }))
+}
+
+export function dispatchOpenAdmin(detail: { userId?: number }): void {
+  window.dispatchEvent(new CustomEvent(OPEN_ADMIN_EVENT, { detail }))
 }

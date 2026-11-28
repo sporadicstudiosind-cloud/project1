@@ -1,4 +1,5 @@
 import { SevereFilterAdmin } from './SevereFilterAdmin'
+import { SpamFilterAdmin } from './SpamFilterAdmin' // ---- algo ----
 import { KlipyKeyField } from './KlipyKeyField'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ErrorBoundary } from '../ErrorBoundary'
@@ -15,6 +16,7 @@ import { SettingsTab } from './SettingsTab'
 import { ShieldIcon } from './shared'
 import { UsersTab } from './UsersTab'
 import { AnalyticsTab, type AnalyticsFocus } from './analytics/AnalyticsTab'
+import { SocialGraphTab } from './graph/SocialGraphTab' // ---- graph ----
 import { SystemTab } from './system/SystemTab'
 // ---- v4:CLIENT-ADMIN imports ----
 import { can } from './access'
@@ -31,7 +33,7 @@ import { Icon, IconButton } from '../Icon'
 
 /** Core sections. ADMIN-FEAT adds its keys inside the marked block. */
 export type AdminTab =
-  | 'dashboard' | 'analytics'
+  | 'dashboard' | 'analytics' | 'graph'
   | 'users' | 'roles' | 'customRoles' | 'signups'
   | 'moderation' | 'ai' | 'rules'
   | 'conversations' | 'announce' | 'look' | 'media'
@@ -64,6 +66,11 @@ interface TabContext {
   openAnalytics: (focus: AnalyticsFocus) => void
   analyticsFocus: AnalyticsFocus | null
   consumeAnalyticsFocus: () => void
+  /** Deep link from a profile card: the user whose drawer the Users section opens once. */
+  focusUser: number | null
+  consumeFocusUser: () => void
+  /** Opens the Users section on this person's drawer (no-op when Users is hidden). */
+  openUser: (userId: number) => void
 }
 
 interface TabDef {
@@ -100,8 +107,14 @@ const TABS: TabDef[] = [
     visible: (me) => can(me, 'view_analytics'),
     render: (c) => <AnalyticsTab me={c.me} focus={c.analyticsFocus} onFocusConsumed={c.consumeAnalyticsFocus} />,
   },
+  {
+    // ---- graph ---- who interacts with whom (counts only); every view is audit-logged
+    key: 'graph', label: 'Social graph', group: 'overview', hint: 'Who interacts with whom: groups, DMs, replies, mentions, reactions',
+    visible: (me) => can(me, 'view_user_graph'),
+    render: (c) => <SocialGraphTab me={c.me} onOpenUser={c.hasTab('users') ? c.openUser : undefined} />,
+  },
   // People
-  { key: 'users', label: 'Users', group: 'people', hint: 'Find, edit, suspend or ban accounts', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} /> },
+  { key: 'users', label: 'Users', group: 'people', hint: 'Find, edit, suspend or ban accounts', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} focusUserId={c.focusUser} onFocusUserConsumed={c.consumeFocusUser} /> },
   {
     key: 'roles', label: 'Roles & permissions', group: 'people', hint: 'Who can do what',
     // Owner and admins only: mods never see the permission matrix.
@@ -122,12 +135,12 @@ const TABS: TabDef[] = [
   { key: 'moderation', label: 'Moderation queue', group: 'safety', hint: 'Flagged and reported messages', count: (c) => c.openFlags, visible: (me) => can(me, 'review_flags'), render: (c) => <ModerationTab onOpenConversation={c.openConversation} /> },
   { key: 'ai', label: 'AI moderation', group: 'safety', hint: 'Providers, keys, batching and enforcement', visible: (me) => can(me, 'manage_ai'), render: SETTINGS_PAGE('ai') },
   {
-    key: 'rules', label: 'Rules & filters', group: 'safety', hint: 'Blocklist, built-in filter, safety limits, edit history',
+    key: 'rules', label: 'Rules & filters', group: 'safety', hint: 'Blocklist, built-in filter, repeat filter, safety limits, edit history',
     visible: (me) => me.role === 'owner' || can(me, 'manage_blocklist') || can(me, 'manage_settings'),
-    render: (c) => (<><SevereFilterAdmin me={c.me} /><div className="admin-page-gap" />{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<><div className="admin-page-gap" /><BlocklistTab /></>)}</>),
+    render: (c) => (<><SevereFilterAdmin me={c.me} /><div className="admin-page-gap" /><SpamFilterAdmin me={c.me} /><div className="admin-page-gap" />{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<><div className="admin-page-gap" /><BlocklistTab /></>)}</>),
   },
   // Community
-  { key: 'conversations', label: 'Conversations', group: 'community', hint: 'Look up chats and transcripts (logged)', visible: (me) => can(me, 'view_conversations'), render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} /> },
+  { key: 'conversations', label: 'Conversations', group: 'community', hint: 'Look up chats and transcripts (logged)', visible: (me) => can(me, 'view_conversations'), render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} onOpenUser={c.hasTab('users') ? c.openUser : undefined} /> },
   { key: 'announce', label: 'Announcements', group: 'community', hint: 'Site-wide announcement and maintenance mode', visible: (me) => can(me, 'broadcast') || can(me, 'manage_settings'), render: SETTINGS_PAGE('announce') },
   { key: 'look', label: 'Look & feel', group: 'community', hint: 'Name, colours, themes and custom emoji', visible: (me) => can(me, 'manage_settings'), render: SETTINGS_PAGE('look') },
   {
@@ -150,13 +163,21 @@ function visibleTabsFor(me: Me): TabDef[] {
 interface AdminConsoleProps {
   me: Me
   onClose: () => void
+  /** Deep link from a profile card: open the Users section on this person's drawer (when Users is visible). */
+  initialUserId?: number
 }
 
 /** Full-screen admin console. State-driven (no route); opened from the sidebar shield button. */
-export function AdminConsole({ me, onClose }: AdminConsoleProps) {
+export function AdminConsole({ me, onClose, initialUserId }: AdminConsoleProps) {
   // ---- v4:CLIENT-ADMIN ----
   const tabs = visibleTabsFor(me)
-  const [tab, setTab] = useState<AdminTab>(() => visibleTabsFor(me)[0]?.key ?? 'dashboard')
+  const [tab, setTab] = useState<AdminTab>(() => {
+    const visible = visibleTabsFor(me)
+    if (initialUserId != null && visible.some((t) => t.key === 'users')) return 'users'
+    return visible[0]?.key ?? 'dashboard'
+  })
+  const [focusUser, setFocusUser] = useState<number | null>(initialUserId ?? null)
+  const consumeFocusUser = useCallback(() => setFocusUser(null), [])
   // ---- end v4:CLIENT-ADMIN ----
   const [focusConversation, setFocusConversation] = useState<number | null>(null)
   const [openFlags, setOpenFlags] = useState<number | null>(null)
@@ -267,6 +288,12 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
   )
   const consumeFocus = useCallback(() => setFocusConversation(null), [])
   const consumeAnalyticsFocus = useCallback(() => setAnalyticsFocus(null), [])
+  const openUser = useCallback(
+    (userId: number) => {
+      void navigate('users', () => setFocusUser(userId))
+    },
+    [navigate],
+  )
   const openAnalytics = useCallback(
     (focus: AnalyticsFocus) => {
       void navigate('analytics', () => setAnalyticsFocus(focus))
@@ -317,6 +344,9 @@ export function AdminConsole({ me, onClose }: AdminConsoleProps) {
     openAnalytics,
     analyticsFocus,
     consumeAnalyticsFocus,
+    focusUser,
+    consumeFocusUser,
+    openUser,
   }
   const active = tabs.find((t) => t.key === tab) ?? tabs[0]
 

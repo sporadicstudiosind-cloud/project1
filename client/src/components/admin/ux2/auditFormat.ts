@@ -60,7 +60,17 @@ export function auditSentence(e: AuditEntry): string {
     case 'message.unhide':
       return `${who} made a message visible again (${target})`
     case 'view_conversation':
-      return `${who} opened ${target}`
+      return `${who} opened ${target}${str(d.tab) ? ` (${str(d.tab)})` : ''}`
+    case 'conversation.rename':
+      return `${who} renamed ${target}${str(d.to) ? ` to "${str(d.to)}"` : ''}`
+    case 'conversation.slow_mode':
+      return `${who} set slow mode in ${target} to ${num(d.to) ?? 0}s`
+    case 'conversation.photo_clear':
+      return `${who} cleared the group photo of ${target}`
+    case 'conversation.member_remove':
+      return `${who} removed ${str(d.username) ? `@${str(d.username)}` : 'a member'} from ${target}${str(d.reason) ? `: ${str(d.reason)}` : ''}`
+    case 'conversation.delete':
+      return `${who} deleted the conversation ${str(d.name) ? `"${str(d.name)}"` : target}${str(d.reason) ? `: ${str(d.reason)}` : ''}`
     case 'broadcast':
       return `${who} broadcast an announcement`
     case 'settings.update':
@@ -90,6 +100,11 @@ export const AUDIT_ACTION_OPTIONS: { value: string; label: string }[] = [
   { value: 'message.unhide', label: 'Unhide message' },
   { value: 'message.delete', label: 'Delete message' },
   { value: 'view_conversation', label: 'Open conversation' },
+  { value: 'conversation.rename', label: 'Rename conversation' },
+  { value: 'conversation.slow_mode', label: 'Conversation slow mode' },
+  { value: 'conversation.photo_clear', label: 'Clear group photo' },
+  { value: 'conversation.member_remove', label: 'Remove group member' },
+  { value: 'conversation.delete', label: 'Delete conversation' },
   { value: 'broadcast', label: 'Broadcast' },
   { value: 'settings.update', label: 'Settings change' },
 ]

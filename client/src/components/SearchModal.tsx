@@ -6,6 +6,7 @@ import { formatListTime } from '../format'
 import { useAppState } from '../hooks'
 import type { Me, Message } from '../types'
 import { Modal } from './Modal'
+import { UserLink } from './UserLink'
 import './chat/scroll.css'
 
 const SNIPPET_CHARS = 200
@@ -170,7 +171,10 @@ export function SearchModal({ me, onClose }: { me: Me; onClose: () => void }) {
                   </time>
                 </div>
                 <div className="muted-text search-result-body">
-                  <span className="search-result-author">{m.author.displayName}: </span>
+                  <UserLink userId={m.author.id ?? m.userId} name={m.author.displayName} className="search-result-author" testid="search-result-author">
+                    {m.author.displayName}
+                  </UserLink>
+                  {': '}
                   <span className="snippet">{highlightTerms(snippetAround(body, terms), terms)}</span>
                 </div>
               </div>

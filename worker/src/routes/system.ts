@@ -148,7 +148,8 @@ r.post('/wake', async (c) => {
 // Listing needs view_system (the gate above); deleting also needs delete_messages.
 
 const needDelete = (c: Ctx) => {
-  if (!(c.get('perms') ?? []).includes('delete_messages')) throw new HttpError(403, 'You need the delete messages permission to delete files');
+  // Base role only: files belong to anyone (staff included), so a custom-role grant (which only reaches plain users) isn't enough.
+  if (!(c.get('basePerms') ?? []).includes('delete_messages')) throw new HttpError(403, 'You need the delete messages permission (from your role) to delete files');
 };
 
 const filesQuery = z.object({

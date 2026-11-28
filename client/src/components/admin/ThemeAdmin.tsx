@@ -8,6 +8,7 @@ const NAMES: Record<string, string> = {
   bubblegum: 'Bubblegum', ocean: 'Ocean', forest: 'Forest', sunset: 'Sunset', retro: 'Retro',
   aurora: 'Aurora', mono: 'Mono', royal: 'Royal', neon: 'Neon Night',
   matcha: 'Matcha', lagoon: 'Lagoon', cherry: 'Cherry Soda', candy: 'Candy Floss', space: 'Space', ember: 'Ember',
+  peach: 'Peach Fuzz', glacier: 'Glacier', lavender: 'Lavender Haze', midnight: 'Midnight Ink', golden: 'Golden Hour', deepsea: 'Deep Sea',
 }
 interface S { default_theme: string; themes_unlock_all: boolean }
 

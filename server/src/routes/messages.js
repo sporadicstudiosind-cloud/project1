@@ -5,7 +5,8 @@ import { requireAuth, requireMember, validate, HttpError, assertCanPost, isBlock
 import { serializeMessage, serializeMessageRow, serializeConversation, emitMessageToMembers } from '../serialize.js';
 import { emitToUser } from '../socket.js';
 import { getSetting, audit } from '../settings.js';
-import { isSiteAdmin, can } from '../permissions.js';
+import { isSiteAdmin, can, isStaff } from '../permissions.js';
+import { takeFloodToken, checkDuplicate } from '../flood.js'; // ---- algo ----
 import { MESSAGE_MAX_LONG, bodyOverLimit, hasPerk } from '../custom-roles.js';
 import { applyCommand } from '../commands.js'; // ---- chatfx ----
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
@@ -169,13 +170,14 @@ router.post('/', validate(postSchema), async (req, res) => {
   const { convId, conv, member } = ctx(req);
   const out = await sendMessage({
     io: req.app.get('io'), user: req.user, convId, conv, member, input: req.body,
-    origin: `${req.protocol}://${req.get('host')}`,
+    origin: `${req.protocol}://${req.get('host')}`, guard: true,
   });
   res.status(out.status).json(out.json);
 });
 
 // ---- schedule ---- The send pipeline, shared by POST / and scheduled delivery (schedule.js). Returns {status, json}; throws HttpError.
-export async function sendMessage({ io, user, convId, conv, member, input, origin = '' }) {
+// `guard` (user-initiated sends only, not scheduled delivery): token-bucket flood limit and near-duplicate filter.
+export async function sendMessage({ io, user, convId, conv, member, input, origin = '', guard = false }) {
   const me = user.id;
   let { body } = input;
   const { replyToId, attachment, clientId } = input;
@@ -213,6 +215,16 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
   }
 
   const flagHits = screenForBlocklist(body);
+
+  // ---- algo ---- flood bucket, then near-duplicate check (staff exempt; the bypass_slow_mode perk is not).
+  if (guard && !isStaff(user.role)) {
+    const limited = takeFloodToken(me, 'msg');
+    if (limited) return { status: 429, json: limited };
+    if (getSetting('spam_dupe_filter') !== false) {
+      const dupe = checkDuplicate(me, body);
+      if (dupe) return { status: 429, json: dupe };
+    }
+  }
 
   const mode = moderationPlan(body);
   let screen = null;
@@ -326,6 +338,7 @@ router.delete('/:messageId', (req, res) => {
         .run(now(), mid);
       db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
       db.prepare('DELETE FROM message_edits WHERE message_id = ?').run(mid); // ---- chatfx ----
+      db.prepare('DELETE FROM suggestion_votes WHERE message_id = ?').run(mid); // ---- algo ----
     });
     emitMessageToMembers(req.app.get('io'), convId, 'message:updated', mid);
   }
@@ -370,6 +383,8 @@ router.post('/:messageId/reactions', validate(reactionSchema), (req, res) => {
   const row = loadMessage(convId, mid);
   if (row.deleted_at != null) throw new HttpError(400, 'Cannot react to a deleted message');
   const me = req.user.id;
+  const limited = isStaff(req.user.role) ? null : takeFloodToken(me, 'rx'); // ---- algo ----
+  if (limited) throw new HttpError(429, limited.error, { retryAfter: limited.retryAfter, reason: limited.reason });
   const { emoji } = req.body;
   const exists = findReaction.get(mid, me, emoji);
   tx(() => {

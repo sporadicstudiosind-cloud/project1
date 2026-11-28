@@ -9,6 +9,7 @@ import type { Conversation, Member, MutualConversation, NotifyLevel, UserProfile
 import { confirmDialog, Menu, toast, type MenuItem } from '../../ui'
 import { Avatar, PresenceDot } from '../Avatar'
 import { UserResults } from '../UserResults'
+import { UserLink } from '../UserLink'
 import { IconButton } from '../Icon'
 import { FIcon } from '../featureIcons'
 import { dispatchProfile } from './panelEvents'
@@ -19,7 +20,9 @@ import {
   changeSlowMode,
   leaveGroup,
   notifyLevelOf,
+  canRemoveMember,
   promptNickname,
+  removeGroupMember,
   runGroupChange,
   setArchivedChat,
   setBlockedUser,
@@ -462,16 +465,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
     if (ok) search.setQuery('')
   }
 
-  const removeMember = async (m: Member) => {
-    const ok = await confirmDialog({
-      title: `Remove ${m.displayName}?`,
-      body: 'They will lose access to this group until someone adds them back.',
-      confirmLabel: 'Remove',
-      danger: true,
-    })
-    if (!ok) return
-    await runGroupChange(conv.id, () => api.removeMember(conv.id, m.id))
-  }
+  const removeMember = (m: Member) => removeGroupMember(conv, m)
 
   const menuItems = (m: Member, anchor: HTMLElement) => {
     const list: MenuItem[] = [
@@ -486,7 +480,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
       },
       { label: m.nickname ? 'Change nickname' : 'Set nickname', icon: 'edit', testid: 'set-nickname', onSelect: () => void promptNickname(conv, m, meId) },
     ]
-    if (canManage && m.id !== meId && m.role !== 'owner') {
+    if (canManage && canRemoveMember(conv, meId, m)) {
       list.push({ separator: true }, { label: 'Remove from group', icon: 'logout', danger: true, testid: 'member-remove', onSelect: () => void removeMember(m) })
     }
     return list
@@ -542,18 +536,22 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
         {members.map((m) => (
           <li key={m.id} className="member-row" data-testid="panel-member" data-user-id={m.id}>
             <div className="avatar-wrap">
-              <Avatar name={m.displayName} color={m.avatarColor} url={m.avatarUrl} size={34} />
+              <UserLink userId={m.id} name={m.displayName} variant="avatar" testid="panel-member-avatar">
+                <Avatar name={m.displayName} color={m.avatarColor} url={m.avatarUrl} size={34} />
+              </UserLink>
               <PresenceDot user={m} />
             </div>
             <div className="result-text">
               <div className={`result-name${nameColorProps(m).className ? ' cr-name' : ''}`} style={nameColorProps(m).style}>
-                {m.nickname ? (
-                  <>
-                    {m.nickname} <span className="member-nick-real">({m.displayName})</span>
-                  </>
-                ) : (
-                  m.displayName
-                )}
+                <UserLink userId={m.id} name={m.displayName} testid="panel-member-name">
+                  {m.nickname ? (
+                    <>
+                      {m.nickname} <span className="member-nick-real">({m.displayName})</span>
+                    </>
+                  ) : (
+                    m.displayName
+                  )}
+                </UserLink>
                 {m.id === meId && <span className="muted-text"> (you)</span>}
                 {/* ---- v4:CLIENT-ADMIN ---- */}
                 <RoleBadge role={m.userRole} />

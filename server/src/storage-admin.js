@@ -115,6 +115,7 @@ export function diskEntries() {
   const entries = [];
   try {
     for (const key of fs.readdirSync(UPLOAD_DIR)) {
+      if (key.startsWith('.')) continue; // dot-files are never uploads and can't be removed through the upload path
       try {
         const st = fs.statSync(path.join(UPLOAD_DIR, key));
         if (!st.isFile()) continue;
@@ -164,7 +165,8 @@ export function deleteFiles(io, keys, { at = now() } = {}) {
   const idsOf = (kind) => [...new Set(refRows.filter((r) => r.kind === kind).map((r) => r.id))];
   const msgIds = idsOf('messages'), userIds = idsOf('avatars'), convIds = idsOf('groupPhotos');
   let bytes = 0;
-  for (const f of files) bytes += removeUploadFile(f.key) ?? 0;
+  let unlinked = 0;
+  for (const f of files) { const b = removeUploadFile(f.key); if (b != null) { bytes += b; unlinked++ } }
   const touched = tx(() => {
     const c = clearMessageAttachments(msgIds, { at });
     if (userIds.length) db.prepare('UPDATE users SET avatar_url = NULL WHERE avatar_url IN (SELECT value FROM json_each(?))').run(live);
@@ -185,7 +187,7 @@ export function deleteFiles(io, keys, { at = now() } = {}) {
       }
     }
   }
-  return { removed: files.length, bytes, refs: sumRefs(files.map((f) => f.refs)), files: files.map(({ exists: _e, ...f }) => f) };
+  return { removed: files.length, unlinked, bytes, refs: sumRefs(files.map((f) => f.refs)), files: files.map(({ exists: _e, ...f }) => f) };
 }
 
 /** POST /purge: dry run -> {count, bytes}; real run deletes the oldest PURGE_BATCH -> {removed, bytes, more, refs}. */
@@ -194,7 +196,7 @@ export function purgeFiles(io, { kinds, olderThanDays, dryRun }, at = now()) {
   if (dryRun) return { count: cand.length, bytes: cand.reduce((a, e) => a + e.size, 0) };
   const batch = cand.slice(0, PURGE_BATCH);
   const r = deleteFiles(io, batch.map((e) => e.key), { at });
-  return { removed: r.removed, bytes: batch.reduce((a, e) => a + e.size, 0), more: cand.length > PURGE_BATCH, refs: r.refs };
+  return { removed: r.removed, bytes: batch.reduce((a, e) => a + e.size, 0), more: cand.length > PURGE_BATCH && (r.unlinked ?? 0) > 0, refs: r.refs };
 }
 
 export const isUploadKey = (key) => typeof key === 'string' && UPLOAD_KEY_RE.test(key);

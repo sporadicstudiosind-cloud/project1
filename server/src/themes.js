@@ -18,6 +18,12 @@ export const THEMES = [
   { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
   { id: 'space', name: 'Space', req: { stat: 'messages', count: 1000, label: 'Send 1000 messages' }, achievement: { title: 'Cosmic Chatter', emoji: '🚀' } },
   { id: 'ember', name: 'Ember', req: { stat: 'days', count: 30, label: 'Be a member for 30 days' }, achievement: { title: 'Keeper of the Flame', emoji: '🔥' } },
+  { id: 'peach', name: 'Peach Fuzz', req: { stat: 'messages', count: 10, label: 'Send 10 messages' }, achievement: { title: 'Icebreaker', emoji: '🍑' } },
+  { id: 'glacier', name: 'Glacier', req: { stat: 'replies', count: 25, label: 'Send 25 replies' }, achievement: { title: 'Thread Puller', emoji: '🧊' } },
+  { id: 'lavender', name: 'Lavender Haze', req: { stat: 'gifs', count: 10, label: 'Send 10 GIFs' }, achievement: { title: 'GIF Goblin', emoji: '🪄' } },
+  { id: 'midnight', name: 'Midnight Ink', req: { stat: 'messages', count: 250, label: 'Send 250 messages' }, achievement: { title: 'Ink Slinger', emoji: '🖋️' } },
+  { id: 'golden', name: 'Golden Hour', req: { stat: 'days', count: 60, label: 'Be a member for 60 days' }, achievement: { title: 'Long Shadows', emoji: '🌅' } },
+  { id: 'deepsea', name: 'Deep Sea', req: { stat: 'messages', count: 2500, label: 'Send 2500 messages' }, achievement: { title: 'Abyssal Orator', emoji: '🐙' } },
 ];
 export const THEME_IDS = THEMES.map((t) => t.id);
 
@@ -33,8 +39,10 @@ export function themeStats(userId) {
   const people = db.prepare(`SELECT COUNT(DISTINCT b.user_id) AS n FROM conversation_members b
     WHERE b.user_id != ? AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?)`).get(userId, userId).n;
   const groups = db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE created_by = ? AND type = 'group'").get(userId).n;
+  const replies = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE user_id = ? AND deleted_at IS NULL AND kind = 'user' AND reply_to_id IS NOT NULL").get(userId).n;
+  const gifs = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE user_id = ? AND deleted_at IS NULL AND kind = 'user' AND attachment_url LIKE 'https://static.klipy.com/%'").get(userId).n;
   const days = u ? Math.floor((Date.now() - u.created_at) / 86400000) : 0;
-  return { messages, reactions, people, groups, days };
+  return { messages, reactions, people, groups, replies, gifs, days };
 }
 
 export function grantedThemes(userId) {
@@ -70,10 +78,12 @@ export function themesUnlockedForAll(userIds) {
     (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS reactions,
     (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
        AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = u.id)) AS people,
-    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS groups_n
+    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS groups_n,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user' AND m.reply_to_id IS NOT NULL) AS replies,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user' AND m.attachment_url LIKE 'https://static.klipy.com/%') AS gifs
     FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(userIds));
   for (const r of rows) {
-    const stats = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, days: Math.floor((Date.now() - r.created_at) / 86400000) };
+    const stats = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, replies: r.replies, gifs: r.gifs, days: Math.floor((Date.now() - r.created_at) / 86400000) };
     const granted = parseGranted(r.granted_themes);
     for (const t of THEMES) {
       if (t.req && !granted.includes(t.id) && stats[t.req.stat] < t.req.count) ok.delete(t.id);

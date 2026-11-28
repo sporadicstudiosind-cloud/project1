@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { actions } from '../actions'
 import { convAvatar, convTitle, nameIn, otherMember, presenceLabel } from '../conv'
 import { dayLabel, isSameDay } from '../format'
@@ -17,7 +17,10 @@ import { PinnedBar } from './PinnedBar'
 import { ConnectionBanner } from './chat/ConnectionBanner'
 import { JumpToLatest } from './chat/JumpToLatest'
 import { UnreadDivider } from './chat/UnreadDivider'
+import { openPanel } from './panel/panelState'
+import { openProfile, UserLink } from './UserLink'
 import './chat/scroll.css'
+import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from './chat/TopSuggestions' // ---- algo ----
 
 const GROUP_GAP_MS = 5 * 60 * 1000
 const NEAR_TOP_PX = 120
@@ -109,6 +112,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
       : conv.members.filter((m) => m.id !== me.id && m.lastReadMessageId >= lastOwnId)
 
   const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('new') // ---- algo ---- Suggestion box only
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [farFromBottom, setFarFromBottom] = useState(false)
@@ -262,6 +266,23 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
 
   const showJump = farFromBottom || newCount > 0 || hasNewer
 
+  const headLabel = other ? `Open ${other.displayName}'s profile` : `Open ${title} info`
+  const openHead = (e: MouseEvent<HTMLButtonElement>) => {
+    if (other) openProfile(other.id, e.currentTarget)
+    else openPanel('info')
+  }
+
+  const typingPeople = Object.entries(state.typing[conv.id] ?? {}).map(([uid, t]) => ({
+    id: Number(uid),
+    name: nameIn(conv, Number(uid), t.displayName),
+    displayName: t.displayName,
+  }))
+  const typingLink = (p: { id: number; name: string; displayName: string }) => (
+    <UserLink key={p.id} userId={p.id} name={p.displayName || p.name} testid="typing-user">
+      {p.name}
+    </UserLink>
+  )
+
   return (
     <section className="chat" data-palette={conv.theme || undefined} data-testid="chat-root">
       <ConnectionBanner />
@@ -269,14 +290,28 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
         <IconButton label="Back" className="back-btn" onClick={onBack}>
           <Icon name="back" />
         </IconButton>
-        <div className="avatar-wrap">
+        {/* The avatar and title open "the page" for this chat: a DM opens the other person's profile card, a group,
+            #general or the Suggestion box opens the info panel (same as the info button). */}
+        <button
+          type="button"
+          className="avatar-wrap chat-head-link"
+          aria-label={headLabel}
+          data-testid="chat-header-avatar"
+          onClick={openHead}
+        >
           <Avatar name={avatar.name} color={avatar.color} url={avatar.url} size={38} />
           {other && <PresenceDot user={other} />}
-        </div>
-        <div className="chat-head-text">
+        </button>
+        <button
+          type="button"
+          className="chat-head-text chat-head-link"
+          aria-label={headLabel}
+          data-testid="chat-header-title"
+          onClick={openHead}
+        >
           <div className="chat-title">{title}</div>
           <div className="chat-sub">{subtitle}</div>
-        </div>
+        </button>
         <div className="chat-head-actions">
           <IconButton
             label={conv.muted ? 'Unmute notifications' : 'Mute notifications'}
@@ -294,8 +329,15 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
         </div>
       </header>
       <PinnedBar conv={conv} />
+      {/* ---- algo ---- Suggestion box: New (the timeline) or Top (ranked by votes); the timeline stays mounted while hidden. */}
+      {conv.globalKind === 'suggestions' && <SuggestionSortBar value={suggestionSort} onChange={setSuggestionSort} />}
+      {conv.globalKind === 'suggestions' && suggestionSort === 'top' && (
+        <div className="messages-stage">
+          <TopSuggestions key={conv.id} conv={conv} me={me} />
+        </div>
+      )}
 
-      <div className="messages-stage">
+      <div className="messages-stage" style={conv.globalKind === 'suggestions' && suggestionSort === 'top' ? { display: 'none' } : undefined}>
         <div
           className="messages"
           ref={scrollRef}
@@ -351,7 +393,13 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
       <div className="typing-slot">
         {typingText && (
           <div className="typing" data-testid="typing-indicator">
-            {typingText}
+            {typingPeople.length === 1 ? (
+              <>{typingLink(typingPeople[0])} is typing…</>
+            ) : typingPeople.length === 2 ? (
+              <>{typingLink(typingPeople[0])} and {typingLink(typingPeople[1])} are typing…</>
+            ) : (
+              typingText
+            )}
             <span className="typing-dots" aria-hidden="true">
               <i />
               <i />

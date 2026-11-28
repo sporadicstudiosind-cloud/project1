@@ -1,6 +1,7 @@
 import { activeCustomStatus } from '../../conv'
 import type { Me } from '../../types'
 import { Avatar, PresenceDot } from '../Avatar'
+import { UserLink } from '../UserLink'
 // ---- v4:CLIENT-ADMIN imports ----
 import { RoleBadge } from '../RoleBadge'
 // ---- end v4:CLIENT-ADMIN imports ----
@@ -29,7 +30,10 @@ export function MeCard({ me, onOpenSettings }: MeCardProps) {
     <div className="me-card-wrap">
       <button type="button" className="me-card" data-testid="me-card" onClick={onOpenSettings} title="Profile & settings">
         <span className="me-avatar">
-          <Avatar name={me.displayName} color={me.avatarColor} url={me.avatarUrl} size={34} />
+          {/* The avatar opens your own profile card; the rest of the card opens settings. */}
+          <UserLink userId={me.id} name={me.displayName} variant="avatar" as="span" testid="me-avatar-profile">
+            <Avatar name={me.displayName} color={me.avatarColor} url={me.avatarUrl} size={34} />
+          </UserLink>
           <PresenceDot user={{ online: me.status !== 'invisible', status: me.status, lastSeen: null }} />
         </span>
         <span className="me-text">

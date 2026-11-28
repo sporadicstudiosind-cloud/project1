@@ -1,0 +1,376 @@
+/* ==========================================================================
+   SillyChat polish layer: materials, spring motion, type and scroll.
+   Imported LAST in main.tsx, so it layers on top of every other stylesheet. It changes no layout and no DOM.
+
+   Effects level: motion.ts sets <html data-effects="full|lite"> (Settings > Appearance > Effects: Auto/Full/Lite).
+     full  frosted glass (backdrop blur) on overlays, translucent chrome, spring curves with a little settle.
+     lite  no backdrop blur, near-solid surfaces, short fades, no overshoot. Built to look finished, not degraded.
+
+   Materials tint from each theme's own tokens (--surface, --bg, --text-1), so every palette and per-chat theme keeps
+   its colours. Token declarations repeat on [data-palette] so a chat that wears another palette re-resolves them.
+   Contrast: chrome glass sits over the theme's own --bg (already AA for every text token); overlay glass is 88%+
+   opaque, so even over a saturated own-bubble the text tokens stay at 4.5:1 or better (checked for every palette).
+
+   Motion rules live behind the same gate as motion.css (OS reduced motion and the in-app Reduce motion setting).
+   Automated browsers get the same CSS timings; only the JS send FLIP is skipped under navigator.webdriver.
+   ========================================================================== */
+
+/* ---------- Tokens ---------- */
+:root {
+  /* Springs as linear() curves (generated from a damped spring; calm ~2% settle, snappy ~1%). */
+  --spring-calm: linear(0, 0.0577, 0.1891, 0.3476, 0.5045, 0.6441, 0.7593, 0.8488, 0.9146, 0.9602, 0.9898, 1.0074, 1.0164, 1.0197, 1.0195, 1.0173, 1.0142, 1.0111, 1.0081, 1.0056, 1.0036, 1.0022, 1.0011, 1.0004, 1);
+  --spring-snappy: linear(0, 0.0766, 0.24, 0.423, 0.5906, 0.7277, 0.8314, 0.9047, 0.9532, 0.9831, 0.9999, 1.008, 1.0109, 1.0108, 1.0093, 1.0072, 1.0053, 1.0036, 1.0023, 1.0014, 1);
+  --spring-soft: linear(0, 0.0739, 0.2235, 0.3849, 0.5305, 0.6508, 0.7452, 0.8168, 0.8699, 0.9084, 0.9361, 0.9557, 0.9694, 0.979, 0.9857, 0.9902, 0.9934, 0.9955, 1);
+  /* The older bouncy --spring (redesign.css) becomes the calm snappy one everywhere it is used. */
+  --spring: var(--spring-snappy);
+
+  --p-dur-press: 140ms;
+  --p-dur-hover: 160ms;
+  --p-dur-pop: 300ms;    /* menus, popovers */
+  --p-dur-sheet: 440ms;  /* dialogs, sheets */
+  --p-dur-msg: 380ms;    /* message arrivals */
+  --p-dur-slide: 380ms;  /* tab indicators, selection */
+
+  /* Glass: opacities are plain percentages so per-chat palettes can re-mix them with their own --surface. */
+  --glass-alpha: 74%;         /* chrome: sidebar, chat header, composer bar */
+  --glass-alpha-strong: 88%;  /* overlays over content: menus, popovers, toasts, profile card */
+  --glass-alpha-sheet: 96%;   /* dialogs and the side panel (no blur on these; see the note below) */
+  --glass-blur: saturate(180%) blur(22px);
+
+  /* Radii: 10 controls / 14 menus and rows / 20 cards and sheets. Bubbles keep --radius-bubble. */
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 20px;
+  --menu-radius: 14px;
+
+  /* Type: SF on Apple devices (-apple-system / BlinkMacSystemFont only resolve there), Figtree everywhere else. */
+  --font: -apple-system, BlinkMacSystemFont, 'Figtree Variable', system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+:root,
+[data-palette] {
+  --glass-bg: color-mix(in srgb, var(--surface) var(--glass-alpha), transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) var(--glass-alpha-strong), transparent);
+  --glass-bg-sheet: color-mix(in srgb, var(--surface) var(--glass-alpha-sheet), transparent);
+  --glass-border: color-mix(in srgb, var(--text-1) 10%, transparent);
+  --glass-highlight: inset 0 1px 0 0 light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07));
+  --glass-shadow:
+    0 0 0 0.5px light-dark(rgba(20, 16, 40, 0.04), rgba(0, 0, 0, 0.3)),
+    0 2px 6px -1px light-dark(rgba(20, 16, 40, 0.06), rgba(0, 0, 0, 0.3)),
+    0 14px 34px -10px light-dark(rgba(20, 16, 40, 0.22), rgba(0, 0, 0, 0.55)),
+    0 32px 64px -28px light-dark(rgba(20, 16, 40, 0.22), rgba(0, 0, 0, 0.6));
+  --glass-shadow-sheet:
+    0 0 0 0.5px light-dark(rgba(20, 16, 40, 0.05), rgba(0, 0, 0, 0.35)),
+    0 24px 60px -18px light-dark(rgba(20, 16, 40, 0.34), rgba(0, 0, 0, 0.7)),
+    0 48px 100px -40px light-dark(rgba(20, 16, 40, 0.3), rgba(0, 0, 0, 0.7));
+  /* A soft wash of the theme's own accent and grape, so the translucent chrome has something to be glass over. */
+  --p-wash:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--accent-solid) 8%, transparent), transparent 62%),
+    radial-gradient(90% 60% at 0% 100%, color-mix(in srgb, var(--grape) 6%, transparent), transparent 60%);
+}
+
+/* No linear(): fall back to cubic-bezier with the same feel (tiny settle on calm, none on soft). */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-calm: cubic-bezier(0.25, 1.08, 0.4, 1);
+    --spring-snappy: cubic-bezier(0.25, 1.04, 0.4, 1);
+    --spring-soft: cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+/* Lite: no overshoot, shorter durations, near-solid surfaces, no blur. */
+html[data-effects='lite'] {
+  --spring-calm: cubic-bezier(0.2, 0, 0, 1);
+  --spring-snappy: cubic-bezier(0.2, 0, 0, 1);
+  --spring-soft: cubic-bezier(0.2, 0, 0, 1);
+  --p-dur-pop: 140ms;
+  --p-dur-sheet: 260ms;
+  --p-dur-msg: 160ms;
+  --p-dur-slide: 200ms;
+  --glass-alpha: 96%;
+  --glass-alpha-strong: 100%; /* without blur, any see-through on overlays reads as ghosted text */
+  --glass-alpha-sheet: 100%;
+  --glass-blur: none;
+}
+
+/* Browsers without backdrop-filter: same as lite surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-alpha: 96%;
+    --glass-alpha-strong: 100%;
+    --glass-alpha-sheet: 100%;
+  }
+}
+
+/* Higher contrast or forced colours: solid surfaces. */
+@media (prefers-contrast: more) {
+  :root {
+    --glass-alpha: 100%;
+    --glass-alpha-strong: 100%;
+    --glass-alpha-sheet: 100%;
+    --glass-blur: none;
+    --glass-border: var(--border-strong);
+  }
+}
+
+/* Automated browsers keep the same CSS timings on purpose: some e2e flows (the user-search dialog) rely on the
+   dialog's entrance giving search results time to load before the first result is clicked. Only the JS send FLIP
+   is skipped under navigator.webdriver (motion.ts). */
+
+/* ---------- Type ---------- */
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:root body { font-family: var(--font); }
+:root :is(h1, h2, h3, .chat-title, .modal-title, .settings-h, .settings-h2, .admin-page-title, .empty-title, .ui-empty-title) {
+  letter-spacing: -0.02em;
+}
+:root .chat-sub,
+:root .msg-time,
+:root .conv-preview { letter-spacing: 0; }
+
+/* ---------- Background wash (the glass sits over this) ---------- */
+:root .app-root,
+:root .admin-overlay {
+  background: var(--p-wash), var(--bg);
+}
+
+/* ---------- Materials: chrome ----------
+   The sidebar and composer bar have nothing scrolling behind them, so translucency over the wash reads the same as
+   blur and costs nothing. They also hold position:fixed children (modals, the floating emoji picker) that a
+   backdrop-filter would trap, so they get no backdrop-filter. */
+:root .sidebar {
+  background: var(--glass-bg);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: inset -1px 0 0 0 light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.03));
+}
+:root .sidebar-filter {
+  background: color-mix(in srgb, var(--field-bg) 80%, transparent);
+  border-radius: var(--radius-md);
+}
+
+/* The chat header already blurs (redesign.css); the chat wallpaper shows through it. */
+:root .chat-header {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 1px 12px -8px light-dark(rgba(20, 16, 40, 0.18), rgba(0, 0, 0, 0.5));
+}
+
+:root .composer-wrap {
+  background: var(--glass-bg);
+  border-top: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+:root .composer {
+  background: color-mix(in srgb, var(--field-bg) 92%, transparent);
+  box-shadow: inset 0 1px 2px light-dark(rgba(20, 16, 40, 0.04), rgba(0, 0, 0, 0.25));
+}
+
+/* Admin console: glass header and side menu over the wash. */
+:root .admin-head {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+  position: relative;
+  z-index: 2;
+}
+:root .admin-sidenav {
+  background: var(--glass-bg);
+  border-right-color: var(--glass-border);
+}
+
+/* ---------- Materials: overlays (real glass: content moves behind these) ---------- */
+:root :is(.ui-menu, .conv-menu-pop, .chat-menu-pop, .reaction-picker, .emoji-picker, .gif-picker,
+  .mention-popup, .shortcode-popup, .profile-card, .ui-toast, .composer-extras.open) {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+:root :is(.ui-menu, .conv-menu-pop, .chat-menu-pop, .mention-popup, .shortcode-popup) { border-radius: var(--menu-radius); }
+:root :is(.emoji-picker, .gif-picker, .profile-card) { border-radius: var(--radius-xl); }
+/* The emoji picker opened from the reaction popover sits in its own glass; don't blur twice. */
+:root .reaction-popover .emoji-picker { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--glass-bg-sheet); }
+:root .ui-menu.is-sheet { border-radius: var(--radius-xl) var(--radius-xl) 0 0; border-bottom: 0; }
+:root .ui-toast.is-emphasis { border-color: var(--accent-solid); }
+
+/* Menu rows: rounded, with colour that eases. */
+:root :is(.ui-menu-item, .conv-menu-pop button) { border-radius: 9px; }
+
+/* Dialogs and the side panel can hold position:fixed children (nested dialogs, floating pickers), which a
+   backdrop-filter would trap, so they stay near-solid and the scrim behind them does the blurring. */
+:root :is(.modal, .ui-dialog) {
+  background: var(--glass-bg-sheet);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-sheet);
+}
+:root .modal-backdrop {
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+  backdrop-filter: blur(6px) saturate(120%);
+}
+:root .side-panel {
+  background: var(--glass-bg-sheet);
+  border-left-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-sheet);
+}
+
+html[data-effects='lite'] :is(.chat-header, .admin-head, .modal-backdrop) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Sidebar rows and tabs: the selected row reads as a raised pill on the glass. */
+:root .conv-list .conv-item.active {
+  box-shadow:
+    var(--glass-highlight),
+    0 0 0 0.5px var(--glass-border),
+    0 6px 18px -10px light-dark(rgba(42, 31, 69, 0.3), rgba(0, 0, 0, 0.6));
+}
+
+/* ---------- Scroll ---------- */
+:where(*) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-3) 38%, transparent) transparent;
+}
+:root :is(.messages, .conv-list, .modal-body, .side-panel, .admin-body, .gif-scroll, .settings-content) {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---------- Send animation support (motion.ts) ----------
+   data-flip: the bubble is flying from the composer; the CSS entrance would fight the FLIP, so it is off.
+   data-settled: the confirmed copy that replaced an optimistic one; it is already in place, so it does not enter again. */
+.message[data-flip],
+.message[data-flip] .bubble,
+.message[data-settled],
+.message[data-settled] .bubble,
+.message[data-settled] .reply-quote,
+.message[data-settled] .mention-name {
+  animation: none !important;
+}
+
+/* ---------- Motion (gated like motion.css) ---------- */
+@keyframes p-pop {
+  from { opacity: 0.2; transform: scale(0.96); }
+}
+@keyframes p-sheet {
+  from { opacity: 0.2; transform: translateY(12px) scale(0.97); }
+}
+@keyframes p-sheet-up {
+  from { opacity: 0.4; transform: translateY(36px); }
+}
+@keyframes p-msg-in {
+  from { opacity: 0.25; transform: translateY(8px) scale(0.985); }
+}
+@keyframes p-fade {
+  from { opacity: 0.2; }
+}
+@keyframes p-marker {
+  from { opacity: 0; transform: scaleY(0.2); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Menus and popovers: spring out of the trigger (motion.ts sets transform-origin to the trigger point). */
+  html:not([data-reduce-motion='true']) .ui-menu.is-placed:not(.is-sheet) {
+    animation: p-pop var(--p-dur-pop) var(--spring-snappy) backwards;
+  }
+  html:not([data-reduce-motion='true']) .ui-menu.is-sheet.is-placed {
+    animation: p-sheet-up var(--p-dur-sheet) var(--spring-calm) backwards;
+  }
+  html:not([data-reduce-motion='true']) :is(.reaction-popover, .conv-menu-pop, .chat-menu-pop, .mention-popup,
+    .shortcode-popup, .emoji-picker, .gif-picker, .profile-card) {
+    animation: p-pop var(--p-dur-pop) var(--spring-snappy) backwards;
+  }
+  /* The picker inside the reaction popover rides its parent's animation. */
+  html:not([data-reduce-motion='true']) .reaction-popover .emoji-picker { animation: none; }
+
+  /* Dialogs and sheets: rise and settle. Phones: slide up. */
+  html:not([data-reduce-motion='true']) :is(.modal, .ui-dialog) {
+    animation: p-sheet var(--p-dur-sheet) var(--spring-calm) backwards;
+  }
+  @media (max-width: 767px) {
+    html:not([data-reduce-motion='true']) :is(.modal, .ui-dialog) { animation-name: p-sheet-up; }
+  }
+  html:not([data-reduce-motion='true']) :is(.modal-backdrop, .ui-menu-scrim) {
+    animation: p-fade var(--p-dur-pop) ease-out backwards;
+  }
+  html:not([data-reduce-motion='true']) .side-panel:not([data-closing]) {
+    animation-duration: var(--p-dur-sheet);
+    animation-timing-function: var(--spring-snappy);
+  }
+  html:not([data-reduce-motion='true']) .ui-toast {
+    animation-duration: var(--p-dur-sheet);
+    animation-timing-function: var(--spring-calm);
+  }
+
+  /* Messages from others ease in from their side. Own messages: the send FLIP (motion.ts) or the same ease-in. */
+  html:not([data-reduce-motion='true']) .message[data-new]:not(.mine) {
+    animation: p-msg-in var(--p-dur-msg) var(--spring-calm) backwards;
+    transform-origin: left bottom;
+  }
+  html:not([data-reduce-motion='true']) .message.mine[data-new] {
+    animation: p-msg-in var(--p-dur-msg) var(--spring-calm) backwards;
+    transform-origin: right bottom;
+  }
+  html:not([data-reduce-motion='true']) .message.mine[data-new] .bubble { animation: none; }
+
+  /* Sidebar selection: colour and lift ease; the marker grows in on a calm spring. */
+  html:not([data-reduce-motion='true']) .conv-list .conv-item {
+    transition:
+      background-color var(--p-dur-slide) var(--spring-soft),
+      box-shadow var(--p-dur-slide) var(--spring-soft),
+      transform var(--p-dur-pop) var(--spring-snappy);
+  }
+  html:not([data-reduce-motion='true']) .conv-list .conv-item.active::before {
+    animation: p-marker var(--p-dur-slide) var(--spring-calm) both;
+  }
+
+  /* Tab and segment indicators: the folder underline glides; selected segments and tabs ease their fill. */
+  html:not([data-reduce-motion='true']) .folder-indicator {
+    transition:
+      transform var(--p-dur-slide) var(--spring-snappy),
+      width var(--p-dur-slide) var(--spring-snappy);
+  }
+  html:not([data-reduce-motion='true']) :is(.segment, .settings-tab, .admin-tab, .admin-navitem, .emoji-tab) {
+    transition:
+      background-color var(--p-dur-hover) ease,
+      color var(--p-dur-hover) ease,
+      box-shadow var(--p-dur-slide) var(--spring-soft),
+      transform var(--p-dur-pop) var(--spring-snappy);
+  }
+
+  /* Hover states ease. */
+  html:not([data-reduce-motion='true']) :is(.ui-menu-item, .conv-menu-pop button, .result-item, .chip, .reaction-more, .link-btn, .fmt-btn) {
+    transition: background-color var(--p-dur-hover) ease, color var(--p-dur-hover) ease;
+  }
+
+  /* Press feedback: a calm 0.97. Icon buttons are small, so they dip a touch more. */
+  html:not([data-reduce-motion='true']) :is(.btn, .icon-btn, .folder-tab, .segment, .settings-tab, .ui-menu-item, .chip) {
+    transition-property: transform, background-color, color, border-color, box-shadow, opacity;
+    transition-duration: var(--p-dur-pop), var(--p-dur-hover), var(--p-dur-hover), var(--p-dur-hover), var(--p-dur-hover), var(--p-dur-hover);
+    transition-timing-function: var(--spring-snappy), ease, ease, ease, ease, ease;
+  }
+  html:not([data-reduce-motion='true']) :is(.btn, .folder-tab, .segment, .settings-tab, .chip):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  html:not([data-reduce-motion='true']) .icon-btn:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+  html:not([data-reduce-motion='true']) .ui-menu-item:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+  /* Press is immediate; release springs back. */
+  html:not([data-reduce-motion='true']) :is(.btn, .icon-btn, .folder-tab, .segment, .settings-tab, .chip):active:not(:disabled) {
+    transition-duration: var(--p-dur-press), var(--p-dur-hover), var(--p-dur-hover), var(--p-dur-hover), var(--p-dur-hover), var(--p-dur-hover);
+  }
+}

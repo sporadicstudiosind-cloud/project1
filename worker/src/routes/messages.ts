@@ -10,7 +10,8 @@ import {
   assertCanPost, body as readBody, HttpError, isBlockedBetween, later, online, query, requireAuth, requireMember, type Ctx,
 } from '../http';
 import { serializeMessage, serializeMessageForViewers, serializeMessages } from '../serialize';
-import { emitToUsers } from '../hub';
+import { emitToUsers, floodGuard } from '../hub';
+import { simhash, dupeEligible } from '../algo/simhash'; // ---- algo ----
 import { getSetting, audit, permissionsFor } from '../settings';
 import { applyCommand } from '../commands'; // ---- chatfx ----
 import { isModerationActive, queueModeration, classifyNow, flagMessage } from '../moderation';
@@ -210,12 +211,13 @@ r.post('/', async (c) => {
   assertCanPost(user);
   assertBodyFits(user, input.body);
   const { convId, conv, member } = await ctx(c);
-  const out = await sendMessage(c, { user, convId, conv, member, input, origin: new URL(c.req.url).origin });
+  const out = await sendMessage(c, { user, convId, conv, member, input, origin: new URL(c.req.url).origin, guard: true });
   return c.json(out.json, out.status);
 });
 
 // ---- schedule ---- The send pipeline, shared by POST / and scheduled delivery (schedule.ts). Throws HttpError.
-export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: any; member: any; input: z.infer<typeof postSchema>; origin: string }) {
+// `guard` (user-initiated sends only, not scheduled delivery): token-bucket flood limit and near-duplicate filter.
+export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: any; member: any; input: z.infer<typeof postSchema>; origin: string; guard?: boolean }) {
   const { user, convId, conv, member, input } = p;
   const db = c.env.DB;
   const me = user.id;
@@ -248,6 +250,13 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
   }
   const hits = await screenBlocklist(c.env, text);
+
+  // ---- algo ---- flood bucket + near-duplicate check in one ChatHub RPC (staff exempt; the bypass_slow_mode perk is not).
+  // The SimHash is computed here and compared in the hub's memory: no D1 query, no extra column write.
+  if (p.guard && !isStaff(user.role)) {
+    const dupeOn = dupeEligible(text) && (await getSetting(c.env, 'spam_dupe_filter')) !== false;
+    await floodGuard(c.env, me, 'msg', dupeOn ? simhash(text) : null);
+  }
 
   const mode = await moderationPlan(c, text);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
@@ -355,6 +364,7 @@ r.delete('/:messageId', async (c) => {
       stmt(c.env.DB, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`, now(), mid),
       stmt(c.env.DB, 'DELETE FROM reactions WHERE message_id = ?', mid),
       stmt(c.env.DB, 'DELETE FROM message_edits WHERE message_id = ?', mid), // ---- chatfx ----
+      stmt(c.env.DB, 'DELETE FROM suggestion_votes WHERE message_id = ?', mid), // ---- algo ----
     ]);
     emitMessage(c, convId, 'message:updated', mid, await online(c));
   }
@@ -403,6 +413,7 @@ r.post('/:messageId/reactions', async (c) => {
   const mid = parseId(c.req.param('messageId'));
   const row = await loadMessage(c, convId, mid);
   if (row.deleted_at != null) throw new HttpError(400, 'Cannot react to a deleted message');
+  if (!isStaff(user.role)) await floodGuard(c.env, user.id, 'rx'); // ---- algo ----
   const { emoji } = input;
   const exists = await first(c.env.DB, 'SELECT 1 AS hit FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', mid, user.id, emoji);
   if (exists) await run(c.env.DB, 'DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', mid, user.id, emoji);

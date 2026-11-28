@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env';
 import { first, all, run } from './db';
+import { MESSAGE_BUCKET, REACTION_BUCKET, RATE_MESSAGE, RATE_REACTION, takeToken, bucketIdle, type BucketState } from './algo/token-bucket'; // ---- algo ----
+import { checkNearDuplicate, DUPE_MESSAGE, DUPE_WINDOW_MS, type RecentHash } from './algo/simhash';
 
 // One global ChatHub Durable Object holds every client WebSocket (Hibernation API, so idle sockets cost nothing).
 // Each socket is tagged `user:<id>` (+ `staff` when its user holds review_flags; computed at /ws upgrade). Routing is by user: the Worker resolves who should receive an
@@ -84,6 +86,43 @@ export class ChatHub extends DurableObject<Env> {
       hubStartedAt: this.startedAt,
     };
   }
+  // ---- algo ---- Flood protection. Every send/reaction already costs the Worker one RPC to this single global object, and a
+  // DO instance is single-threaded and unique, so the buckets are correct across Worker isolates with ZERO D1 queries or
+  // writes. State lives in memory only: if the hub is evicted (only after it has been idle), buckets restart full —
+  // the same state they would have refilled to anyway — and the 2-minute duplicate window starts empty (fail-open).
+  private flood = new Map<number, { msg?: BucketState; rx?: BucketState; recent?: RecentHash[] }>();
+  private floodSweptAt = 0;
+  /**
+   * One call per guarded action. kind 'msg' takes a message token and, when `simhash` is given, refuses a near-duplicate
+   * of the sender's last 5 messages in 2 minutes (recording the hash when it passes); kind 'rx' (reactions, votes) takes
+   * a token from the looser bucket. The caller skips staff.
+   */
+  async guard(userId: number, kind: 'msg' | 'rx', simhash?: string | null): Promise<
+    { ok: true } | { ok: false; reason: 'rate_limited'; error: string; retryAfter: number } | { ok: false; reason: 'duplicate'; error: string }> {
+    const t = Date.now();
+    if (t - this.floodSweptAt > 60_000) {
+      this.floodSweptAt = t;
+      for (const [uid, s] of this.flood) {
+        const fresh = (s.recent ?? []).some((r) => t - r.t < DUPE_WINDOW_MS);
+        if (!fresh && bucketIdle(s.msg, t, MESSAGE_BUCKET) && bucketIdle(s.rx, t, REACTION_BUCKET)) this.flood.delete(uid);
+      }
+    }
+    let s = this.flood.get(userId);
+    if (!s) this.flood.set(userId, (s = {}));
+    const cfg = kind === 'msg' ? MESSAGE_BUCKET : REACTION_BUCKET;
+    const r = takeToken(s[kind], t, cfg);
+    s[kind] = r.state;
+    if (!r.ok) {
+      return { ok: false, reason: 'rate_limited', error: kind === 'msg' ? RATE_MESSAGE : RATE_REACTION, retryAfter: Math.max(1, Math.ceil(r.retryAfterMs / 1000)) };
+    }
+    if (kind === 'msg' && simhash) {
+      const d = checkNearDuplicate(s.recent, simhash, t);
+      s.recent = d.recent;
+      if (d.dupe) return { ok: false, reason: 'duplicate', error: DUPE_MESSAGE };
+    }
+    return { ok: true };
+  }
+
   /** Close every socket of a user (ban, password change, account deletion). */
   async disconnect(userId: number, reason = 'session ended') {
     for (const ws of this.socketsOf(userId)) { try { ws.close(4001, reason); } catch { /* ignore */ } }
@@ -302,6 +341,21 @@ export async function emitToStaff(env: Env, event: string, data: unknown) {
 }
 export async function onlineSet(env: Env): Promise<Set<number>> {
   try { return new Set(await hub(env).online()); } catch { return new Set(); }
+}
+/**
+ * ---- algo ---- Flood guard for a user action (see ChatHub.guard). Throws 429 {error, retryAfter?, reason}. Fails open if the
+ * hub cannot be reached (a flood limit must never take messaging down).
+ */
+export async function floodGuard(env: Env, userId: number, kind: 'msg' | 'rx', simhash?: string | null) {
+  let r: Awaited<ReturnType<ChatHub['guard']>>;
+  try { r = await hub(env).guard(userId, kind, simhash ?? null); } catch (err) {
+    console.warn('[hub] flood guard unavailable', (err as Error)?.message);
+    return;
+  }
+  if (r.ok) return;
+  const { HttpError } = await import('./http');
+  if (r.reason === 'rate_limited') throw new HttpError(429, r.error, { retryAfter: r.retryAfter, reason: r.reason });
+  throw new HttpError(429, r.error, { reason: r.reason });
 }
 export async function disconnectUser(env: Env, userId: number) {
   try { await hub(env).disconnect(userId); } catch { /* ignore */ }

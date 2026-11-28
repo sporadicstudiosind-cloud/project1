@@ -294,8 +294,11 @@ function notifyOwner(req, action, targetType, targetId, label) {
 }
 
 /** Middleware for PATCH /settings: each key needs its own permission (the owner-only keys need the owner). */
+// ---- algo ---- spam_dupe_filter sits with the other pre-send filters (manage_blocklist), like severe_filter; declared here
+// rather than in permissions.js so the settings map stays untouched.
+const settingPermission = (key) => (key === 'spam_dupe_filter' ? 'manage_blocklist' : permissionForSetting(key));
 function requireSettingPerms(req, _res, next) {
-  for (const key of Object.keys(req.body ?? {})) assertPerm(req.user, permissionForSetting(key));
+  for (const key of Object.keys(req.body ?? {})) assertPerm(req.user, settingPermission(key));
   next();
 }
 
@@ -472,6 +475,7 @@ const settingsSchema = z.strictObject({
   allow_username_change: z.boolean().optional(),
   edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
   severe_filter: z.boolean().optional(),
+  spam_dupe_filter: z.boolean().optional(), // ---- algo ---- near-duplicate (SimHash) send filter
   default_theme: z.enum(THEME_IDS).optional(),
   themes_unlock_all: z.boolean().optional(),
   voice_retention_hours: z.number().int().min(0).max(8760).optional(), // ---- media ----

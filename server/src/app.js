@@ -16,6 +16,8 @@ import messagesRouter from './routes/messages.js';
 import uploadsRouter from './routes/uploads.js';
 import featuresRouter from './routes/features.js';
 import adminRouter from './routes/admin.js';
+import graphRouter from './routes/graph.js'; // ---- graph ----
+import adminConversationsRouter from './routes/admin-conversations.js';
 import gifsRouter from './routes/gifs.js';
 import pushRouter from './routes/push.js';
 import emojiRouter from './routes/emoji.js'; // ---- emoji ----
@@ -25,6 +27,7 @@ import scheduleRouter from './schedule.js'; // ---- schedule ----
 import { defaultTheme } from './themes.js';
 import { anyProviderConfigured, configuredProviderLabels } from './ai-providers.js';
 import themesRouter from './routes/themes.js';
+import suggestionsRouter from './routes/suggestions.js'; // ---- algo ----
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
@@ -82,11 +85,14 @@ export function createApp({ io } = {}) {
   app.use('/api/auth', authRouter);
   app.use('/api/themes', themesRouter);
   app.use('/api/users', usersRouter);
+  app.use('/api', suggestionsRouter); // ---- algo ---- /conversations/:id/top, /conversations/:id/messages/:mid/vote
   app.use('/api/conversations/:id/messages', messagesRouter);
   app.use('/api/conversations', conversationsRouter);
   app.use('/api/push', pushRouter);
   app.use('/api/uploads', uploadsRouter);
   app.use(emojiRouter); // ---- emoji ---- (GET /api/emoji, POST/DELETE /api/admin/emoji; before the admin router)
+  app.use('/api/admin/conversations', adminConversationsRouter); // list filters + detail view; unmatched paths fall through to adminRouter
+  app.use('/api/admin/graph', graphRouter); // ---- graph ---- social graph (view_user_graph)
   app.use('/api/admin', adminRouter);
   app.use(featuresRouter);
   app.use(gifsRouter);
@@ -120,6 +126,7 @@ export function createApp({ io } = {}) {
       body.retryAfter = err.retryAfter;
       res.set('Retry-After', String(err.retryAfter));
     }
+    if (status === 429 && typeof err.reason === 'string') body.reason = err.reason; // ---- algo ---- 'rate_limited' | 'duplicate'
     res.status(status).json(body);
   });
   return app;

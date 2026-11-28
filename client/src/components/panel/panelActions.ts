@@ -3,7 +3,7 @@ import { api, errorMessage } from '../../api'
 import { blockUser, setConversationPrefs, unblockUser } from '../../featureActions'
 import { store } from '../../store'
 import type { Conversation, Message, NotifyLevel } from '../../types'
-import { promptDialog, toast } from '../../ui'
+import { confirmDialog, promptDialog, toast } from '../../ui'
 import { dispatchJump } from './panelEvents'
 
 /** Notification level for a conversation. Falls back to `muted` for servers that do not send `notify`. */
@@ -134,4 +134,22 @@ export async function promptNickname(conv: Conversation, member: { id: number; d
   const next = value.trim()
   if (next === (member.nickname ?? '')) return
   await runGroupChange(conv.id, () => api.setNickname(conv.id, member.id, next === '' ? null : next))
+}
+
+/** Group owner/admin power: remove a member after a confirm. Used by the member list and the member's profile card. */
+export async function removeGroupMember(conv: Conversation, member: { id: number; displayName: string }): Promise<boolean> {
+  const ok = await confirmDialog({
+    title: `Remove ${member.displayName}?`,
+    body: 'They will lose access to this group until someone adds them back.',
+    confirmLabel: 'Remove',
+    danger: true,
+  })
+  if (!ok) return false
+  return runGroupChange(conv.id, () => api.removeMember(conv.id, member.id))
+}
+
+/** True when the viewer may remove this member from the group (group owner/admin; never the owner or yourself). */
+export function canRemoveMember(conv: Conversation, meId: number, member: { id: number; role: string }): boolean {
+  if (conv.type !== 'group' || conv.isGlobal) return false
+  return (conv.myRole === 'owner' || conv.myRole === 'admin') && member.id !== meId && member.role !== 'owner'
 }

@@ -8,6 +8,7 @@ import type {
   MediaKind,
   Message,
   UserProfileResponse,
+  StaffActionsResponse,
   NotifyLevel, // ---- v3:SIDEBAR ----
   PublicUser,
   UserStatus,
@@ -183,6 +184,8 @@ export const api = {
   // ---- v3:PANELS ----
   /** Public profile plus bio, join date and conversations the viewer shares with the user. */
   userProfile: (id: number) => req<UserProfileResponse>('GET', `/users/${id}`),
+  /** Staff actions the viewer may take on this person from a profile card ([] for non-staff and without the permission). */
+  staffActions: (id: number) => req<StaffActionsResponse>('GET', `/users/${id}/staff-actions`),
   /** One page of a conversation's media. Pass the smallest messageId seen so far as `before`. */
   media: (conversationId: number, kind: MediaKind, before?: number) => {
     const params = new URLSearchParams({ kind, limit: '30' })

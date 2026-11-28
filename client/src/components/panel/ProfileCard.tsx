@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
@@ -9,7 +9,8 @@ import { CustomRoleBadges, nameColorProps } from '../roles/CustomRoleBadges'
 import { Avatar, PresenceDot } from '../Avatar'
 import { PROFILE_EVENT, type ProfileDetail } from './panelEvents'
 import { setBlockedUser } from './panelActions'
-import { useEscapeAndOutside } from './useDismiss'
+import { useEscape } from '../../ui'
+import { ProfileGroupSection, ProfileStaffSection } from './ProfileStaffSection'
 import { bannerStyle } from './banner'
 import './panel.css'
 
@@ -53,6 +54,10 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const point = anchorPoint(anchor)
 
+  // Bumped after a staff action so the card shows the person as they are now (name, handle, roles).
+  const [seq, setSeq] = useState(0)
+  const refresh = useCallback(() => setSeq((n) => n + 1), [])
+
   useEffect(() => {
     let cancelled = false
     api
@@ -66,7 +71,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
     return () => {
       cancelled = true
     }
-  }, [userId])
+  }, [userId, seq])
 
   // Place the card next to the anchor, then keep it inside the viewport.
   useLayoutEffect(() => {
@@ -82,7 +87,18 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
     setPos({ left, top })
   }, [point.x, point.y, data, error])
 
-  useEscapeAndOutside(cardRef, true, onClose)
+  // Escape goes through the shared overlay stack, so a confirm opened from the card closes first and a dialog under the
+  // card (search, discover) stays open. A press outside closes the card, except inside a dialog the card opened.
+  useEscape(onClose)
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Element | null
+      if (cardRef.current?.contains(t) || t?.closest?.('.ui-layer-top')) return
+      onClose()
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [onClose])
 
   const user = data?.user
   const isMe = userId === me?.id
@@ -123,6 +139,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
       className="profile-card"
       role="dialog"
       aria-label={`Profile of ${name}`}
+      data-ui-overlay=""
       data-testid="profile-card"
       style={{ left: pos?.left ?? point.x, top: pos?.top ?? point.y, visibility: pos ? 'visible' : 'hidden' }}
     >
@@ -191,6 +208,16 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
               </div>
             )}
 
+            {me && (
+              <ProfileGroupSection
+                conv={state.activeId != null ? state.conversations[state.activeId] : undefined}
+                meId={me.id}
+                userId={userId}
+                onDone={onClose}
+              />
+            )}
+            {me && !isMe && <ProfileStaffSection user={user} me={me} onChanged={refresh} onClose={onClose} />}
+
             {error && <div className="form-error">{error}</div>}
 
             <div className="pc-actions">
@@ -225,7 +252,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
   )
 }
 
-/** Mount once in the chat header. Listens for sillychat:profile and shows the popover. */
+/** Mounted once in App. Listens for sillychat:profile (UserLink / openProfile) and shows the popover. */
 export function ProfileLayer() {
   const [target, setTarget] = useState<ProfileDetail | null>(null)
 

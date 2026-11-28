@@ -5,10 +5,10 @@ import type { AppEnv, UserRow } from '../env';
 import { first, all, stmt } from '../db';
 import { toPublicUser, toMe } from '../serialize';
 import { emitToUsers } from '../hub';
-import { getSetting, permissionsFor } from '../settings';
+import { getSetting, permissionsFor, basePermissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
-import { isStaff } from '../permissions';
+import { isStaff, staffActionsFor, assignableRoles } from '../permissions';
 import { canUseTheme, earnedBadges, themeState } from '../themes';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs'; // ---- prefs ----
 
@@ -139,6 +139,33 @@ r.get('/:id', async (c) => {
     badges: await earnedBadges(c.env, row.id),
     // Public stats the user's custom roles turn on (computed here only, never per message).
     customRoleStats: await profileStats(c.env.DB, row, async () => (await themeState(c.env, row.id)).themes.filter((t) => t.unlocked).length),
+  });
+});
+
+// GET /api/users/:id/staff-actions -> {actions, assignableRoles, requireReason, target}. Same as server/src/routes/users.js:
+// the staff actions the caller may take on this person from a profile card ([] for non-staff, yourself and without
+// profile_staff_actions). The admin endpoints the card calls still check everything themselves.
+r.get('/:id/staff-actions', async (c) => {
+  const raw = c.req.param('id');
+  const id = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const row = Number.isSafeInteger(id)
+    ? await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id)
+    : null;
+  if (!row) throw new HttpError(404, 'User not found');
+  const me = c.get('user');
+  if (me.id === row.id) return c.json({ actions: [] });
+  const [perms, basePerms, general] = await Promise.all([
+    permissionsFor(c.env, me),
+    basePermissionsFor(c.env, me.role),
+    first<{ id: number }>(c.env.DB, "SELECT id FROM conversations WHERE global_kind = 'general'"),
+  ]);
+  const actions = staffActionsFor(me, row, perms, basePerms, { generalExists: !!general });
+  if (!actions.length) return c.json({ actions: [] });
+  return c.json({
+    actions,
+    assignableRoles: actions.includes('change_role') ? assignableRoles(me.role) : [],
+    requireReason: !!(await getSetting(c.env, 'safety_require_reason')),
+    target: { id: row.id, role: row.role, bannedAt: row.banned_at ?? null, suspendedUntil: row.suspended_until ?? null },
   });
 });
 

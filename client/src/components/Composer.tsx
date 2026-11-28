@@ -5,7 +5,7 @@ import { actions } from '../actions'
 import { api } from '../api'
 import { compressImageForUpload, isCompressible } from '../media/compressImage' // ---- media ----
 import '../media.css' // ---- media ----
-import { describeSendError, retryAfterSeconds } from '../composerErrors'
+import { describeSendError, refusalReason, retryAfterSeconds } from '../composerErrors'
 import { useAppState } from '../hooks'
 import { store } from '../store'
 import type { Attachment, Message } from '../types'
@@ -59,6 +59,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [staged, setStaged] = useState<Staged[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [slowUntil, setSlowUntil] = useState<number | null>(null)
+  const [slowKind, setSlowKind] = useState<'slow' | 'flood'>('slow') // ---- algo ---- slow mode or the flood limit
   const [now, setNow] = useState(() => Date.now())
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [gifOpen, setGifOpen] = useState(false)
@@ -254,8 +255,10 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
    */
   const giveBack = (err: unknown, body: string, chip: Staged | null) => {
     const seconds = retryAfterSeconds(err)
-    if (seconds !== null) setSlowUntil(Date.now() + seconds * 1000)
-    else setNotice(describeSendError(err))
+    if (seconds !== null) {
+      setSlowKind(refusalReason(err) === 'rate_limited' ? 'flood' : 'slow')
+      setSlowUntil(Date.now() + seconds * 1000)
+    } else setNotice(describeSendError(err))
     if (body) setText((cur) => (cur.trim() ? `${body}\n${cur}` : body))
     if (chip?.attachment) setStaged((cur) => [...cur, { ...chip, key: newKey(), status: 'ready', error: null }])
   }
@@ -503,7 +506,9 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       )}
       {slowLeft > 0 && (
         <div className="composer-notice slow" role="status" data-testid="slow-mode-notice">
-          <span className="composer-notice-text">Slow mode: you can send again in {slowLeft}s</span>
+          <span className="composer-notice-text">
+            {slowKind === 'flood' ? `You're sending messages too fast. You can send again in ${slowLeft}s` : `Slow mode: you can send again in ${slowLeft}s`}
+          </span>
         </div>
       )}
       {notice && (
@@ -597,7 +602,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         <HoldSendButton
           canSend={canSend}
           canSchedule={!!text.trim() && suspendedUntil === null && editing === null && staged.length === 0}
-          title={slowLeft > 0 ? `Slow mode: ${slowLeft}s` : 'Send'}
+          title={slowLeft > 0 ? `${slowKind === 'flood' ? 'Too fast' : 'Slow mode'}: ${slowLeft}s` : 'Send'}
           onSend={send}
           onHold={() => setWheelOpen(true)}
         />

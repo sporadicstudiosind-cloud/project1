@@ -12,6 +12,8 @@ import { toast, Tooltip } from '../ui'
 import { AudioPlayer } from './AudioPlayer'
 import { CustomRoleBadges, nameColorProps } from './roles/CustomRoleBadges'
 import { Avatar } from './Avatar'
+import { UserLink } from './UserLink'
+import { ReactorsDialog } from './chat/ReactorsDialog'
 import { FIcon } from './featureIcons'
 import { ForwardDialog } from './ForwardDialog'
 import { Icon, IconButton } from './Icon'
@@ -38,14 +40,13 @@ import {
 } from './chat/MessageMenu'
 import './chat/message.css'
 import { EditedButton } from './chat/EditHistory' // ---- chatfx ----
+import { SuggestionVotes } from './chat/SuggestionVotes' // ---- algo ----
+import { quickReactions, recordEmojiUse } from '../lib/frecency' // ---- algo ----
 import '../chatfx.css'
 // ---- v4:CLIENT-ADMIN imports ----
 import { isStaff } from './admin/access'
 import { RoleBadge } from './RoleBadge'
 // ---- end v4:CLIENT-ADMIN imports ----
-
-/** Quick reactions shown in the reaction popover; "+" opens the full emoji picker. */
-const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🎉']
 
 /** Composer-owned optimistic-send actions (may not exist yet; guarded at call sites). */
 const composerActions = actions as unknown as {
@@ -78,6 +79,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
   const [reactMode, setReactMode] = useState<ReactMode>(null)
   const [menu, setMenu] = useState<MenuAnchor | null>(null)
   const [forwardOpen, setForwardOpen] = useState(false)
+  const [reactorsOpen, setReactorsOpen] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -187,6 +189,9 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
         break
       case 'replies':
         dispatchOpenThread(conv.id, msg.id)
+        break
+      case 'reactions':
+        setReactorsOpen(true)
         break
       case 'edit':
         startEdit()
@@ -394,7 +399,9 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       )}
       <div className="msg-avatar">
         {first && !mine && (
-          <Avatar name={msg.author.displayName} color={msg.author.avatarColor} url={msg.author.avatarUrl} size={32} />
+          <UserLink userId={msg.userId} name={msg.author.displayName} variant="avatar" testid="message-author-avatar">
+            <Avatar name={msg.author.displayName} color={msg.author.avatarColor} url={msg.author.avatarUrl} size={32} />
+          </UserLink>
         )}
         {!first && !mine && <MessageTimeGutter ts={msg.createdAt} />}
       </div>
@@ -404,7 +411,11 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
           <div className="msg-head">
             {(() => {
               const nc = nameColorProps(msg.author)
-              return <span className={`msg-author${nc.className ? ` ${nc.className}` : ''}`} style={nc.style}>{nameIn(conv, msg.userId, msg.author.displayName)}</span>
+              return (
+                <UserLink userId={msg.userId} name={msg.author.displayName} className={`msg-author${nc.className ? ` ${nc.className}` : ''}`} style={nc.style} testid="message-author">
+                  {nameIn(conv, msg.userId, msg.author.displayName)}
+                </UserLink>
+              )
             })()}
             {/* ---- v4:CLIENT-ADMIN ---- */}
             <RoleBadge role={msg.author.role} />
@@ -484,7 +495,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
                 )}
                 {msg.body && !msg.poll && (
                   <div className="msg-body" data-testid="message-body">
-                    {msg.command === 'shrug' ? msg.body : renderMarkdown(msg.body, me.username)}
+                    {msg.command === 'shrug' ? msg.body : renderMarkdown(msg.body, me.username, conv.id)}
                   </div>
                 )}
               </>
@@ -498,6 +509,8 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
             )}
           </div>
         )}
+
+        <SuggestionVotes msg={msg} conv={conv} me={me} />{/* ---- algo ---- Suggestion box only */}
 
         {!msg.deleted && msg.reactions.length > 0 && (
           <div className="reactions">
@@ -642,13 +655,16 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
                 btns[(i + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]?.focus()
               }}
             >
-              {QUICK_REACTIONS.map((emoji) => (
+              {quickReactions().map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
                   data-testid="reaction-option"
                   aria-label={`React with ${emoji}`}
-                  onClick={() => toggleReaction(emoji)}
+                  onClick={() => {
+                    recordEmojiUse(emoji)
+                    toggleReaction(emoji)
+                  }}
                 >
                   {emoji}
                 </button>
@@ -681,6 +697,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
         />
       )}
       {forwardOpen && <ForwardDialog messageId={msg.id} onClose={() => setForwardOpen(false)} />}
+      {reactorsOpen && <ReactorsDialog msg={msg} conv={conv} me={me} onClose={() => setReactorsOpen(false)} />}
       {lightboxOpen && msg.attachment && (
         <Lightbox conversationId={conv.id} messageId={msg.id} onClose={() => setLightboxOpen(false)} />
       )}

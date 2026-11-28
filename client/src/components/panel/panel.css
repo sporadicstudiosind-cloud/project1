@@ -391,7 +391,8 @@
 }
 
 .thread-parent-head .avatar,
-.thread-reply .avatar {
+.thread-reply .avatar,
+.thread-parent-head > .user-link-avatar {
   align-self: center;
 }
 
@@ -578,6 +579,43 @@
   display: flex;
   gap: 8px;
   margin-top: 10px;
+}
+
+/* Staff and group sections: compact wrapped buttons. The card scrolls if they make it taller than the screen. */
+.profile-card {
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pc-staff {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.pc-staff-state {
+  color: var(--text-2, var(--text-muted));
+}
+.pc-staff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pc-staff-select.input {
+  width: auto;
+  min-width: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 13px;
+  height: auto;
+}
+.pc-staff-roles .drawer-section {
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.pc-staff-roles .drawer-section h4 {
+  display: none;
 }
 
 /* ---------- mobile: full-screen sheet ---------- */

@@ -56,7 +56,7 @@ r.get('/api/gifs/media', requireAuth, async (c) => {
   if (!GIF_URL_RE.test(u)) throw new HttpError(400, 'Not a KLIPY GIF URL');
   let up: Response;
   try {
-    up = await fetch(u, { signal: AbortSignal.timeout(10_000), cf: { cacheEverything: true, cacheTtl: 86_400 } } as RequestInit);
+    up = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(10_000), cf: { cacheEverything: true, cacheTtl: 86_400 } } as RequestInit);
   } catch {
     return c.json({ error: 'GIF could not be loaded' }, 502);
   }

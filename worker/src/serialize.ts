@@ -84,7 +84,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const replyIds = [...new Set(rows.map((m) => m.reply_to_id).filter(Boolean))];
   const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
-  const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts] = await Promise.all([
+  const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts, suggestionVotes] = await Promise.all([
     userIds.length ? all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
     all<any>(db, `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`, JSON.stringify(ids)),
     all<any>(db, `SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
@@ -94,7 +94,11 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     isStaffViewer(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
     viewer ? all<any>(db, `SELECT message_id FROM stars WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
     all<any>(db, `SELECT reply_to_id AS id, COUNT(*) AS n FROM messages WHERE reply_to_id IN (SELECT value FROM json_each(?)) GROUP BY reply_to_id`, JSON.stringify(ids)),
+    // ---- algo ---- Suggestion box votes: aggregate counts plus the viewer's own vote, one query for the whole page.
+    all<any>(db, `SELECT message_id, SUM(value = 1) AS up, SUM(value = -1) AS down, MAX(CASE WHEN user_id = ? THEN value END) AS mine
+      FROM suggestion_votes WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, viewer?.id ?? 0, JSON.stringify(ids)),
   ]);
+  const voteTally = new Map(suggestionVotes.map((x) => [x.message_id, { up: Number(x.up) || 0, down: Number(x.down) || 0, mine: Number(x.mine ?? 0) }]));
   const starred = new Set(starRows.map((x) => x.message_id));
   const replyCountMap = new Map(replyCounts.map((x) => [x.id, x.n]));
   const userMap = new Map(users.map((u) => [u.id, u]));
@@ -147,6 +151,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
       clientId: m.client_id ?? null,
       starred: starred.has(m.id),
       replyCount: replyCountMap.get(m.id) ?? 0,
+      votes: deleted ? undefined : voteTally.get(m.id), // ---- algo ---- {up, down, mine} when the message has votes
     };
   });
 }
@@ -261,6 +266,9 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     : [];
   const quizRow = full.poll ? await first<any>(env.DB, 'SELECT quiz_correct, quiz_explanation FROM polls WHERE message_id = ?', row.id) : null;
   const starrers = new Set((await all<{ user_id: number }>(env.DB, 'SELECT user_id FROM stars WHERE message_id = ?', row.id)).map((x) => x.user_id));
+  // ---- algo ---- each viewer's own suggestion vote (only when the message has votes at all)
+  const voteRows = full.votes ? await all<{ user_id: number; value: number }>(env.DB, 'SELECT user_id, value FROM suggestion_votes WHERE message_id = ?', row.id) : [];
+  const voteOf = new Map(voteRows.map((x) => [x.user_id, x.value]));
   const out: Record<number, any> = {};
   for (const v of viewers) {
     const admin = isStaffViewer(v);
@@ -269,6 +277,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     out[v.id] = {
       ...full,
       starred: starrers.has(v.id),
+      votes: full.votes ? { ...full.votes, mine: voteOf.get(v.id) ?? 0 } : undefined,
       replyTo: viewerReplyTo(full, v),
       body: blank ? '' : full.body,
       attachment: blank ? null : full.attachment,

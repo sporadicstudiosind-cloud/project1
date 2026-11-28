@@ -1,5 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CustomEmojiImg } from './customEmoji'
+import { UserLink, userIdByUsername } from './components/UserLink'
+
+/** Set when rendering a chat message: @mentions of known people become profile links. */
+interface MentionCtx {
+  conversationId: number
+}
 
 // Inline tokens. Order matters: code spans win over emphasis, URLs are matched after emphasis
 // (so "*see https://x*" becomes italics around a link), and the @mention alternative is last so
@@ -23,7 +29,7 @@ function trimUrl(url: string): string {
   return href
 }
 
-function renderInline(text: string, keyPrefix: string, myUsername?: string): ReactNode[] {
+function renderInline(text: string, keyPrefix: string, myUsername?: string, mentionCtx?: MentionCtx): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   let i = 0
@@ -39,11 +45,11 @@ function renderInline(text: string, keyPrefix: string, myUsername?: string): Rea
     } else if (code !== undefined) {
       out.push(<code key={key}>{code}</code>)
     } else if (strike !== undefined) {
-      out.push(<del key={key}>{renderInline(strike, key, myUsername)}</del>)
+      out.push(<del key={key}>{renderInline(strike, key, myUsername, mentionCtx)}</del>)
     } else if (bold !== undefined) {
-      out.push(<strong key={key}>{renderInline(bold, key, myUsername)}</strong>)
+      out.push(<strong key={key}>{renderInline(bold, key, myUsername, mentionCtx)}</strong>)
     } else if (italic !== undefined) {
-      out.push(<em key={key}>{renderInline(italic, key, myUsername)}</em>)
+      out.push(<em key={key}>{renderInline(italic, key, myUsername, mentionCtx)}</em>)
     } else if (url !== undefined) {
       const href = trimUrl(url)
       end = start + href.length
@@ -55,10 +61,18 @@ function renderInline(text: string, keyPrefix: string, myUsername?: string): Rea
     } else if (mention !== undefined) {
       const lower = mention.toLowerCase()
       const forMe = lower === myUsername?.toLowerCase() || lower === 'everyone' || lower === 'all'
+      // In a chat, a mention of someone you know is a chip that opens their profile card.
+      const userId = mentionCtx && lower !== 'everyone' && lower !== 'all' ? userIdByUsername(mention, mentionCtx.conversationId) : undefined
       out.push(
-        <span key={key} className={forMe ? 'mention mention-me' : 'mention'}>
-          {full}
-        </span>,
+        userId !== undefined ? (
+          <UserLink key={key} userId={userId} name={`@${mention}`} className={forMe ? 'mention mention-me' : 'mention'} testid="mention-link">
+            {full}
+          </UserLink>
+        ) : (
+          <span key={key} className={forMe ? 'mention mention-me' : 'mention'}>
+            {full}
+          </span>
+        ),
       )
     }
     last = end
@@ -149,9 +163,11 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
 /**
  * Markdown-lite as React nodes: fenced code blocks, blockquotes, inline code, bold, italic,
  * strikethrough, links and @mentions. Never builds HTML strings: every piece of user text is a
- * React text child, so React escapes it.
+ * React text child, so React escapes it. With `conversationId` (chat messages), @mentions of people you share a chat
+ * with open their profile card.
  */
-export function renderMarkdown(text: string, myUsername?: string): ReactNode[] {
+export function renderMarkdown(text: string, myUsername?: string, conversationId?: number): ReactNode[] {
+  const mentionCtx: MentionCtx | undefined = conversationId !== undefined ? { conversationId } : undefined
   return parseBlocks(text).map((block, idx) => {
     const key = `b${idx}`
     if (block.kind === 'code') {
@@ -160,10 +176,10 @@ export function renderMarkdown(text: string, myUsername?: string): ReactNode[] {
     if (block.kind === 'quote') {
       return (
         <blockquote key={key} className="md-quote">
-          {renderInline(block.text, key, myUsername)}
+          {renderInline(block.text, key, myUsername, mentionCtx)}
         </blockquote>
       )
     }
-    return <Fragment key={key}>{renderInline(block.text, key, myUsername)}</Fragment>
+    return <Fragment key={key}>{renderInline(block.text, key, myUsername, mentionCtx)}</Fragment>
   })
 }

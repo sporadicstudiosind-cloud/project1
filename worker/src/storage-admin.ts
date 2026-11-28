@@ -26,7 +26,7 @@ export type ListKind = (typeof LIST_KINDS)[number];
 export type PurgeKind = (typeof PURGE_KINDS)[number];
 export type ListSort = (typeof LIST_SORTS)[number];
 export const PAGE_SIZE = 50;
-export const PURGE_BATCH = 25;
+export const PURGE_BATCH = 10; // keeps one request well under the free plan's ~50 subrequests
 const DAY_MS = 86_400_000;
 
 export type Refs = { messages: number; avatars: number; groupPhotos: number; emoji: number };
@@ -191,7 +191,7 @@ async function objectMeta(env: Env, keys: string[]): Promise<Map<string, { type:
   return out;
 }
 
-const MAX_MESSAGE_EMITS = 30; // one hub call each
+const MAX_MESSAGE_EMITS = 10; // one hub call each
 const MAX_PROFILE_EMITS = 3; // ~4 queries each
 
 /**
@@ -219,12 +219,13 @@ export async function deleteFiles(env: Env, keys: string[], { at = now(), origin
   const msgIds = idsOf('messages'), userIds = idsOf('avatars'), convIds = idsOf('groupPhotos');
   const live = JSON.stringify(files.map((f) => `/uploads/${f.key}`));
 
-  await removeUploadObjects(env, files.map((f) => f.key), origin);
   const { statements } = await clearAttachmentStatements(env, msgIds, { at });
   if (userIds.length) statements.push(stmt(env.DB, 'UPDATE users SET avatar_url = NULL WHERE avatar_url IN (SELECT value FROM json_each(?))', live));
   if (convIds.length) statements.push(stmt(env.DB, 'UPDATE conversations SET avatar_url = NULL WHERE avatar_url IN (SELECT value FROM json_each(?))', live));
   if (idsOf('emoji').length) statements.push(stmt(env.DB, 'DELETE FROM custom_emoji WHERE url IN (SELECT value FROM json_each(?))', live));
   if (statements.length) await batch(env.DB, statements);
+  // Objects go only after nothing points at them, so a failure can't leave messages linking to a missing file.
+  await removeUploadObjects(env, files.map((f) => f.key), origin);
 
   try {
     if (msgIds.length) await emitMessages(env, msgIds.slice(0, MAX_MESSAGE_EMITS));
@@ -259,5 +260,5 @@ export async function purgeFiles(env: Env, { kinds, olderThanDays, dryRun }: { k
   if (dryRun) return { count: cand.length, bytes: cand.reduce((a, e) => a + e.size, 0) };
   const chunk = cand.slice(0, PURGE_BATCH);
   const r = await deleteFiles(env, chunk.map((e) => e.key), { at, origin });
-  return { removed: r.removed, bytes: chunk.reduce((a, e) => a + e.size, 0), more: cand.length > PURGE_BATCH, refs: r.refs };
+  return { removed: r.removed, bytes: chunk.reduce((a, e) => a + e.size, 0), more: cand.length > PURGE_BATCH && r.removed > 0, refs: r.refs };
 }

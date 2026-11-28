@@ -36,6 +36,12 @@ export const SWATCH: Record<string, [string, string, string, string]> = {
   candy: ['#fdf0fb', '#ffffff', '#a21caf', '#7dd3fc'],
   space: ['#070816', '#10122a', '#6d4aff', '#ffb86b'],
   ember: ['#150c09', '#221410', '#c2410c', '#fbbf24'],
+  peach: ['#fff3ec', '#ffffff', '#b8432a', '#ffcba4'],
+  glacier: ['#eef5fb', '#ffffff', '#2563a8', '#bfe6ff'],
+  lavender: ['#f6f1fc', '#ffffff', '#7c3fc2', '#e7d4ff'],
+  midnight: ['#0b0d14', '#131722', '#3e5bd0', '#c9d4ff'],
+  golden: ['#fff8e6', '#fffdf6', '#9a5b00', '#ffd36b'],
+  deepsea: ['#04141a', '#082127', '#0b7a82', '#5eead4'],
 }
 
 const CACHE = 'sillychat-palette'

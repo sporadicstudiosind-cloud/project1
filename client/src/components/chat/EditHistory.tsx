@@ -5,7 +5,9 @@ import { toast } from '../../ui'
 import { renderMarkdown } from '../../markdown'
 import type { Me, Message } from '../../types'
 import { can } from '../admin/access'
+import { diffWords, diffStats } from '../../lib/diff' // ---- algo ---- Myers word diff
 import '../../chatfx.css'
+import './editdiff.css'
 
 // ---- chatfx ---- The "edited" label as a button that opens the message's earlier versions (oldest to newest).
 interface Edit {
@@ -16,11 +18,44 @@ interface Edit {
 const when = (ts: number) =>
   new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
+/** ---- algo ---- One revision as a word-level diff against the previous one: <del>/<ins> plus screen-reader labels. */
+function DiffBody({ before, after }: { before: string; after: string }) {
+  const ops = diffWords(before, after)
+  const { added, removed } = diffStats(ops)
+  return (
+    <>
+      <div className="edit-diff-summary" data-testid="edit-diff-summary">
+        {added === 0 && removed === 0 ? 'No word changes' : `${added ? `+${added} added` : ''}${added && removed ? ', ' : ''}${removed ? `−${removed} removed` : ''}`}
+      </div>
+      <div className="edit-history-body edit-diff" data-testid="edit-diff">
+        {ops.map((op, i) =>
+          op.type === 'insert' ? (
+            <ins key={i} className="edit-diff-ins" data-testid="edit-diff-ins">
+              <span className="sr-only">added: </span>
+              {op.text}
+              <span className="sr-only"> (end added)</span>
+            </ins>
+          ) : op.type === 'delete' ? (
+            <del key={i} className="edit-diff-del" data-testid="edit-diff-del">
+              <span className="sr-only">removed: </span>
+              {op.text}
+              <span className="sr-only"> (end removed)</span>
+            </del>
+          ) : (
+            <span key={i}>{op.text}</span>
+          ),
+        )}
+      </div>
+    </>
+  )
+}
+
 const isHistoryStaff = (me: Me) => me.role === 'owner' || me.role === 'admin' || can(me, 'delete_messages')
 
 function HistorySheet({ msg, me, onClose }: { msg: Message; me: Me; onClose: () => void }) {
   const [edits, setEdits] = useState<Edit[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [showDiff, setShowDiff] = useState(true) // ---- algo ---- changes (diff) or full text
   const base = `/conversations/${msg.conversationId}/messages/${msg.id}/edits`
 
   useEffect(() => {
@@ -67,6 +102,16 @@ function HistorySheet({ msg, me, onClose }: { msg: Message; me: Me; onClose: () 
       >
         <div className="edit-history-head">
           <strong>Edit history</strong>
+          {edits && edits.length > 0 && (
+            <div className="edit-diff-toggle" role="radiogroup" aria-label="Show">
+              <button type="button" role="radio" aria-checked={showDiff} className={showDiff ? 'on' : ''} data-testid="edit-diff-mode-changes" onClick={() => setShowDiff(true)}>
+                Changes
+              </button>
+              <button type="button" role="radio" aria-checked={!showDiff} className={!showDiff ? 'on' : ''} data-testid="edit-diff-mode-text" onClick={() => setShowDiff(false)}>
+                Full text
+              </button>
+            </div>
+          )}
           <button type="button" className="edit-history-close" aria-label="Close" onClick={onClose}>
             ×
           </button>
@@ -84,7 +129,11 @@ function HistorySheet({ msg, me, onClose }: { msg: Message; me: Me; onClose: () 
                 <div className="edit-history-when">
                   {v.current ? 'Current' : i === 0 ? 'Original' : `Version ${i + 1}`} · {when(v.at)}
                 </div>
-                <div className="edit-history-body">{renderMarkdown(v.body, me.username)}</div>
+                {showDiff && i > 0 ? (
+                  <DiffBody before={versions[i - 1].body} after={v.body} />
+                ) : (
+                  <div className="edit-history-body">{renderMarkdown(v.body, me.username)}</div>
+                )}
               </li>
             ))}
           </ol>

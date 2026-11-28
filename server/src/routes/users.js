@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { db } from '../db.js';
+import { db, globalConversationId } from '../db.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
-import { isStaff } from '../permissions.js';
+import { isStaff, staffActionsFor, assignableRoles } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
 import { canUseTheme, earnedBadges, themeState } from '../themes.js';
@@ -126,6 +126,24 @@ router.get('/:id', (req, res) => {
     badges: earnedBadges(row.id),
     // Public stats the user's custom roles turn on (computed here only, never per message).
     customRoleStats: profileStats(row.id, (uid) => themeState(uid).themes.filter((t) => t.unlocked).length),
+  });
+});
+
+// GET /api/users/:id/staff-actions -> {actions, assignableRoles, requireReason, target}. The staff actions the caller may
+// take on this person from a profile card (permissions.staffActionsFor; [] for non-staff, for yourself and without the
+// profile_staff_actions permission). `target` carries the moderation state the card needs to label its buttons and is
+// only sent with a non-empty list. The admin endpoints the card calls still check everything themselves.
+router.get('/:id/staff-actions', (req, res) => {
+  const id = /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
+  const row = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) : undefined;
+  if (!row) throw new HttpError(404, 'User not found');
+  const actions = staffActionsFor(req.user, row, { generalExists: !!globalConversationId('general') });
+  if (!actions.length) return res.json({ actions: [] });
+  res.json({
+    actions,
+    assignableRoles: actions.includes('change_role') ? assignableRoles(req.user) : [],
+    requireReason: !!getSetting('safety_require_reason'),
+    target: { id: row.id, role: row.role, bannedAt: row.banned_at ?? null, suspendedUntil: row.suspended_until ?? null },
   });
 });
 

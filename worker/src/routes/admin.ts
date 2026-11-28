@@ -199,7 +199,7 @@ function keyPermission(k: string): string {
   if (AI_KEYS.has(k)) return 'manage_ai';
   if (k === 'announcement' || k === 'announcement_starts_at' || k === 'announcement_ends_at') return 'broadcast';
   if (k === 'registration_open' || k === 'registration_mode') return 'manage_invites';
-  if (k === 'blocklist' || k === 'severe_filter') return 'manage_blocklist';
+  if (k === 'blocklist' || k === 'severe_filter' || k === 'spam_dupe_filter') return 'manage_blocklist';
   if (k === 'voice_retention_hours') return 'delete_messages'; // ---- media ----
   return 'manage_settings';
 }
@@ -374,6 +374,7 @@ const settingsSchema = z.strictObject({
   allow_username_change: z.boolean().optional(),
   edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
   severe_filter: z.boolean().optional(),
+  spam_dupe_filter: z.boolean().optional(), // ---- algo ---- near-duplicate (SimHash) send filter
   default_theme: z.enum(THEME_IDS as [string, ...string[]]).optional(),
   themes_unlock_all: z.boolean().optional(),
   voice_retention_hours: z.number().int().min(0).max(8760).optional(), // ---- media ----

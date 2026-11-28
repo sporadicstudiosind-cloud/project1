@@ -16,11 +16,11 @@ interface Area {
 
 /** Permission keys grouped by the area they touch, with plain-language descriptions. */
 export const AREAS: Area[] = [
-  { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles', 'assign_custom_roles', 'manage_custom_roles'] },
+  { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles', 'assign_custom_roles', 'manage_custom_roles', 'profile_staff_actions'] },
   { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'manage_blocklist'] },
   { id: 'content', title: 'Content', blurb: 'Reading private conversations and sending announcements.', keys: ['view_conversations', 'broadcast'] },
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
-  { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_system'] },
+  { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_user_graph', 'view_system'] },
 ]
 
 export const DESCRIPTIONS: Record<string, string> = {
@@ -32,6 +32,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   reset_passwords: 'Set a new password for an account. Its sessions end.',
   logout_users: 'Sign an account out of every device.',
   manage_roles: 'Move people between user, mod and admin. Hierarchy rules still apply.',
+  profile_staff_actions: 'Show a Staff menu on profile cards with the user actions this role already has. The admin console is unaffected.',
   assign_custom_roles: 'Give people custom roles and take them away. Only roles whose permissions you hold yourself.',
   manage_custom_roles: 'Create, edit, reorder and delete custom roles: their symbol, colour, permissions, perks and stats.',
   review_flags: 'Uphold or dismiss AI and member reports in the moderation queue.',
@@ -47,6 +48,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   view_audit: 'The audit log of every admin action.',
   export_data: 'Download CSV exports of users and the audit log.',
   view_analytics: 'In-depth activity analytics for people, conversations and the whole site (counts and flagged excerpts).',
+  view_user_graph: 'A map of who talks to whom: shared groups, DMs, replies, mentions and reactions (counts only, never message text). Reveals private relationships, so grant with care.',
   view_system: 'Storage use, background jobs, live connections and service status, with "Run now" buttons.',
   manage_permissions: 'Choose what admins and mods may do. Owner only.',
   manage_safety: 'Reason rules, action limits and the other safety switches. Owner only.',

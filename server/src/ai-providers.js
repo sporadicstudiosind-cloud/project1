@@ -13,7 +13,7 @@ export class ModerationError extends Error {
 
 export const CATEGORIES = [
   'harassment', 'hate', 'threats_violence', 'sexual_minors', 'sexual_explicit',
-  'self_harm', 'spam_scam', 'doxxing_privacy', 'illegal_goods',
+  'self_harm', 'spam_scam', 'doxxing_privacy', 'illegal_goods', 'academic_dishonesty',
 ];
 export const SEVERITIES = ['none', 'low', 'medium', 'high'];
 export const MAX_INPUT_CHARS = 2000;
@@ -31,10 +31,11 @@ Categories (use these exact identifiers):
 - spam_scam: scams, phishing, spam, or solicitation of fraud.
 - doxxing_privacy: publishing or soliciting private personal information (home address, phone number, identity documents) about a person.
 - illegal_goods: offers or instructions for illegal drugs, weapons, or other illegal goods or services.
+- academic_dishonesty: cheating on schoolwork that is graded: sharing or asking for answers to a test, quiz or exam that is happening now or coming up; passing around answer keys or photos of a test; coordinating answers during a test; offering to take a test or do graded work for someone in exchange for something. NOT cheating: studying together, explaining a concept, homework help, checking answers after a test is over, or complaining about a test.
 
 Severity:
 - high: threats of violence, sexual content involving minors, doxxing, or encouraging self-harm.
-- medium: serious targeted harassment, hate, or explicit sexual content.
+- medium: serious targeted harassment, hate, explicit sexual content, or clear academic cheating (answers to a current or upcoming test).
 - low: borderline content worth a human glance (do not use this for ordinary rudeness).
 - none: no violation.
 

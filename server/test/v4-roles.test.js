@@ -53,9 +53,9 @@ describe('bootstrap and roles endpoint', () => {
     expect(res.status).toBe(200);
     expect(res.body.roles.map((r) => r.role)).toEqual(['owner', 'admin', 'mod', 'user']);
     expect(res.body.roles.find((r) => r.role === 'owner')).toMatchObject({ rank: 3, count: 1 });
-    expect(res.body.permissions.admin).toHaveLength(22);
+    expect(res.body.permissions.admin).toHaveLength(23);
     expect(res.body.permissions.mod).toEqual(expect.arrayContaining(['view_dashboard', 'review_flags', 'hide_messages']));
-    expect(res.body.allKeys).toHaveLength(24);
+    expect(res.body.allKeys).toHaveLength(26);
     expect(res.body.ownerOnly).toEqual(['manage_permissions', 'manage_safety', 'transfer_ownership']);
     expect((await userA.agent.get('/api/admin/roles')).status).toBe(403);
   });
@@ -65,7 +65,7 @@ describe('Me.permissions', () => {
   it('owner holds every key including owner-only; admin and mod hold their grants; user holds none', async () => {
     const me = (await owner.agent.get('/api/auth/me')).body.user;
     expect(me.permissions).toEqual(expect.arrayContaining(['manage_permissions', 'manage_safety', 'transfer_ownership', 'view_audit']));
-    expect(me.permissions).toHaveLength(27);
+    expect(me.permissions).toHaveLength(29);
 
     const admin = (await adminU.agent.get('/api/auth/me')).body.user;
     expect(admin.permissions).toContain('manage_roles');

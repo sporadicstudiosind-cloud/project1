@@ -5,6 +5,7 @@ import { store } from '../../store'
 import type { Message } from '../../types'
 import { EmptyState, Skeleton, toast } from '../../ui'
 import { Icon, IconButton } from '../Icon'
+import { UserLink } from '../UserLink'
 import { shortDate, uniqueBy } from './format'
 import { jumpTo, setStarred } from './panelActions'
 
@@ -131,20 +132,25 @@ export function StarredTab({ conversationId, meId }: StarredTabProps) {
         <ul className="star-list" data-testid="panel-starred-list">
           {visible.map((m) => (
             <li key={m.id} className="star-row" data-testid="panel-starred-item">
-              <button
-                type="button"
-                className="star-jump"
-                onClick={() => void jumpTo(m.conversationId, m.id)}
-                title="Show in chat"
-              >
+              {/* The row jumps to the message; the author's name opens their profile (see .stretch-host). */}
+              <div className="star-jump stretch-host" title="Show in chat">
+                <button
+                  type="button"
+                  className="stretch-hit"
+                  aria-label={`Show in chat: message from ${m.author.displayName}`}
+                  onClick={() => void jumpTo(m.conversationId, m.id)}
+                />
                 <span className="star-meta">
                   {allChats && <span>{titleFor(m)} · </span>}
-                  {m.author.displayName} · {shortDate(m.createdAt)}
+                  <UserLink userId={m.author.id} name={m.author.displayName} testid="starred-author">
+                    {m.author.displayName}
+                  </UserLink>{' '}
+                  · {shortDate(m.createdAt)}
                 </span>
                 <span className="star-body">
                   {m.deleted ? 'Message deleted' : m.body || (m.attachment ? `Attachment: ${m.attachment.name}` : '')}
                 </span>
-              </button>
+              </div>
               <IconButton label="Unstar message" testid="panel-unstar" onClick={() => void unstar(m)}>
                 <Icon name="close" size={14} />
               </IconButton>

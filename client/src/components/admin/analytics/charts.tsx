@@ -132,7 +132,7 @@ const levelOf = (v: number, max: number) => (v <= 0 ? 0 : Math.min(5, Math.max(1
 const cellColor = (lvl: number) => (lvl === 0 ? 'var(--surface-inset)' : `color-mix(in srgb, var(--accent-solid) ${LEVELS[lvl]}%, var(--surface))`)
 
 /** Weekday x hour (UTC) heatmap: single-hue sequential scale, roving keyboard cursor, legend and a hidden table. */
-export function HeatmapChart({ title, cells, days, unit = 'message' }: { title: string; cells: number[][]; days: number; unit?: string }) {
+export function HeatmapChart({ title, cells, days, unit = 'message', caption }: { title: string; cells: number[][]; days: number; unit?: string; caption?: string }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [cursor, setCursor] = useState<number | null>(null)
   const { tip, pos } = useTip(wrap, cursor)
@@ -152,7 +152,7 @@ export function HeatmapChart({ title, cells, days, unit = 'message' }: { title: 
   return (
     <Frame
       title={title}
-      caption={`UTC · last ${days} days · ${nf(total)} total`}
+      caption={caption ?? `UTC · last ${days} days · ${nf(total)} total`}
       legend={
         <div className="an-legend" aria-hidden="true">
           <span>Low</span>

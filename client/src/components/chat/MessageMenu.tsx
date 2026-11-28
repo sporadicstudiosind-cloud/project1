@@ -1,4 +1,5 @@
 import { actions } from '../../actions'
+import { quickReactions, recordEmojiUse } from '../../lib/frecency' // ---- algo ---- quick row ranked by frecency
 import { useEffect, useRef, type TouchEvent } from 'react'
 import { api, errorMessage } from '../../api'
 import { store } from '../../store'
@@ -18,6 +19,7 @@ export type MessageAction =
   | 'pin'
   | 'forward'
   | 'replies'
+  | 'reactions'
   | 'edit'
   | 'hide'
   | 'delete'
@@ -63,6 +65,7 @@ export function messageMenuItems(
     item(msg.starred ? 'Unstar' : 'Star', 'star', msg.starred ? 'star-filled' : 'star'),
     item(msg.pinned ? 'Unpin' : 'Pin', 'pin', <FIcon name="pin" size={16} />, { hidden: !canPin }),
     item(`Jump to thread (${replies} ${replies === 1 ? 'reply' : 'replies'})`, 'replies', 'thread', { hidden: replies === 0 }),
+    item('Who reacted', 'reactions', 'smile', { hidden: msg.reactions.length === 0 }),
     sep,
     item('Edit', 'edit', 'edit', { hidden: !mine }),
     item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !staffHide }),
@@ -80,7 +83,6 @@ interface MessageMenuProps {
   onClose: () => void
 }
 
-const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🔥']
 
 export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: MessageMenuProps) {
   const items = messageMenuItems(msg, conv, me, (action) => {
@@ -89,7 +91,7 @@ export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: Messag
   })
   const quick = !msg.deleted && msg.kind !== 'system' ? (
     <div className="ui-menu-quick" role="group" aria-label="Quick reactions">
-      {QUICK.map((e) => (
+      {quickReactions().map((e) => (
         <button
           key={e}
           type="button"
@@ -98,6 +100,7 @@ export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: Messag
           data-testid="quick-react"
           onClick={() => {
             onClose()
+            recordEmojiUse(e)
             void actions.toggleReaction(msg.conversationId, msg.id, e).catch(() => {})
           }}
         >

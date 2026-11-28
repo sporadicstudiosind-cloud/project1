@@ -15,6 +15,7 @@ import { formatListTime } from '../../format'
 import { useDraft } from '../../drafts'
 import type { Conversation } from '../../types'
 import { Avatar, PresenceDot } from '../Avatar'
+import { UserLink } from '../UserLink'
 import { ConvMenu, ConvMenuButton, type MenuAnchor } from '../ConvMenu'
 import { FIcon } from '../featureIcons'
 import { Icon } from '../Icon'
@@ -106,7 +107,14 @@ export function ConversationRow({ conv, meId, active, mentioned, typingNames }: 
         onKeyDown={onMainKey}
       >
         <span className="avatar-wrap">
-          <Avatar name={avatar.name} color={avatar.color} url={avatar.url} />
+          {/* In a DM the avatar alone opens the other person's profile; the rest of the row opens the chat. */}
+          {other ? (
+            <UserLink userId={other.id} name={other.displayName} variant="avatar" as="span" testid="conv-avatar-profile">
+              <Avatar name={avatar.name} color={avatar.color} url={avatar.url} />
+            </UserLink>
+          ) : (
+            <Avatar name={avatar.name} color={avatar.color} url={avatar.url} />
+          )}
           {other && <PresenceDot user={other} />}
         </span>
         <span className="conv-body">

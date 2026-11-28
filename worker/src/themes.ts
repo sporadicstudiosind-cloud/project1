@@ -3,7 +3,7 @@ import { all, first } from './db';
 import { getAllSettings } from './settings';
 
 // Theme catalog and unlock rules. Mirrors server/src/themes.js; palettes live in client/src/themes.css.
-type Req = { stat: 'messages' | 'reactions' | 'people' | 'groups' | 'days'; count: number; label: string };
+type Req = { stat: 'messages' | 'reactions' | 'people' | 'groups' | 'replies' | 'gifs' | 'days'; count: number; label: string };
 export const THEMES: { id: string; name: string; req: Req | null; achievement?: { title: string; emoji: string } }[] = [
   { id: 'bubblegum', name: 'Bubblegum', req: null },
   { id: 'ocean', name: 'Ocean', req: null },
@@ -20,6 +20,12 @@ export const THEMES: { id: string; name: string; req: Req | null; achievement?: 
   { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
   { id: 'space', name: 'Space', req: { stat: 'messages', count: 1000, label: 'Send 1000 messages' }, achievement: { title: 'Cosmic Chatter', emoji: '🚀' } },
   { id: 'ember', name: 'Ember', req: { stat: 'days', count: 30, label: 'Be a member for 30 days' }, achievement: { title: 'Keeper of the Flame', emoji: '🔥' } },
+  { id: 'peach', name: 'Peach Fuzz', req: { stat: 'messages', count: 10, label: 'Send 10 messages' }, achievement: { title: 'Icebreaker', emoji: '🍑' } },
+  { id: 'glacier', name: 'Glacier', req: { stat: 'replies', count: 25, label: 'Send 25 replies' }, achievement: { title: 'Thread Puller', emoji: '🧊' } },
+  { id: 'lavender', name: 'Lavender Haze', req: { stat: 'gifs', count: 10, label: 'Send 10 GIFs' }, achievement: { title: 'GIF Goblin', emoji: '🪄' } },
+  { id: 'midnight', name: 'Midnight Ink', req: { stat: 'messages', count: 250, label: 'Send 250 messages' }, achievement: { title: 'Ink Slinger', emoji: '🖋️' } },
+  { id: 'golden', name: 'Golden Hour', req: { stat: 'days', count: 60, label: 'Be a member for 60 days' }, achievement: { title: 'Long Shadows', emoji: '🌅' } },
+  { id: 'deepsea', name: 'Deep Sea', req: { stat: 'messages', count: 2500, label: 'Send 2500 messages' }, achievement: { title: 'Abyssal Orator', emoji: '🐙' } },
 ];
 export const THEME_IDS = THEMES.map((t) => t.id);
 
@@ -31,9 +37,11 @@ export async function themeStats(env: Env, userId: number) {
     (SELECT COUNT(DISTINCT message_id) FROM reactions WHERE user_id = ?1) AS reactions,
     (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1
        AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1)) AS people,
-    (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_n`, userId);
+    (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_n,
+    (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user' AND reply_to_id IS NOT NULL) AS replies,
+    (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user' AND attachment_url LIKE 'https://static.klipy.com/%') AS gifs`, userId);
   return {
-    messages: r?.messages ?? 0, reactions: r?.reactions ?? 0, people: r?.people ?? 0, groups: r?.groups_n ?? 0,
+    messages: r?.messages ?? 0, reactions: r?.reactions ?? 0, people: r?.people ?? 0, groups: r?.groups_n ?? 0, replies: r?.replies ?? 0, gifs: r?.gifs ?? 0,
     days: r?.created_at ? Math.floor((Date.now() - r.created_at) / 86400000) : 0,
   };
 }
@@ -76,10 +84,12 @@ export async function themesUnlockedForAll(env: Env, userIds: number[]): Promise
     (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS reactions,
     (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
        AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = u.id)) AS people,
-    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS groups_n
+    (SELECT COUNT(*) FROM conversations c WHERE c.created_by = u.id AND c.type = 'group') AS groups_n,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user' AND m.reply_to_id IS NOT NULL) AS replies,
+    (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user' AND m.attachment_url LIKE 'https://static.klipy.com/%') AS gifs
     FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds));
   for (const r of rows) {
-    const stats: Record<string, number> = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, days: Math.floor((Date.now() - r.created_at) / 86400000) };
+    const stats: Record<string, number> = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, replies: r.replies, gifs: r.gifs, days: Math.floor((Date.now() - r.created_at) / 86400000) };
     const granted = parseGranted(r.granted_themes);
     for (const t of THEMES) if (t.req && !granted.includes(t.id) && stats[t.req.stat] < t.req.count) ok.delete(t.id);
   }

@@ -4,6 +4,7 @@ import { actions } from '../actions'
 import { api, errorMessage } from '../api'
 import type { PublicUser } from '../types'
 import { Avatar } from './Avatar'
+import { UserLink } from './UserLink'
 import { Modal } from './Modal'
 import { RoleBadge } from './RoleBadge'
 
@@ -71,12 +72,14 @@ export function DiscoverDialog({ onClose }: { onClose: () => void }) {
           {users.map((u) => (
             <li key={u.id} className="discover-card" data-testid="discover-card">
               <div className="discover-avatar">
-                <Avatar name={u.displayName} color={u.avatarColor} url={u.avatarUrl} size={48} />
+                <UserLink userId={u.id} name={u.displayName} variant="avatar" testid="discover-avatar">
+                  <Avatar name={u.displayName} color={u.avatarColor} url={u.avatarUrl} size={48} />
+                </UserLink>
                 {u.online && <span className="discover-online" aria-label="Online" />}
               </div>
               <div className="discover-info">
                 <div className="discover-name">
-                  <span>{u.displayName}</span> <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={2} />
+                  <UserLink userId={u.id} name={u.displayName} testid="discover-name">{u.displayName}</UserLink> <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={2} />
                 </div>
                 <div className="muted-text">@{u.username}</div>
                 {u.bio && <p className="discover-bio">{u.bio}</p>}

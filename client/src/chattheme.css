@@ -19,6 +19,12 @@
   --bubble-other: light-dark(#ffffff, #2a2140);
   --lemon: #ffd84d; --lemon-ink: #3a2a00;
   --grape: light-dark(#5b2a86, #c9a7ff);
+  --on-solid: #ffffff;
+  --border-strong: light-dark(#8a7da3, #7a6d96);
+  --text-4: light-dark(#8a7da3, #75698f);
+  --shadow-color-1: light-dark(rgba(18, 20, 40, 0.08), rgba(0, 0, 0, 0.35));
+  --shadow-color-2: light-dark(rgba(18, 20, 40, 0.12), rgba(0, 0, 0, 0.4));
+  --shadow-color-3: light-dark(rgba(18, 20, 40, 0.16), rgba(0, 0, 0, 0.5));
 }
 
 .chat[data-palette] {

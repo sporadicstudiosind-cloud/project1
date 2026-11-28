@@ -18,11 +18,14 @@ import gifRoutes from './routes/gifs';
 import pushRoutes from './routes/push';
 import { vapidConfig } from './push';
 import adminRoutes from './routes/admin';
+import graphRoutes from './routes/graph'; // ---- graph ----
+import adminConversationRoutes from './routes/admin-conversations';
 import scheduleRoutes from './schedule'; // ---- schedule ----
 import emojiRoutes from './routes/emoji'; // ---- emoji ----
 import { EMBEDDED } from './embedded-assets';
 import { THEME_IDS } from './themes';
 import themeRoutes from './routes/themes';
+import suggestionRoutes from './routes/suggestions'; // ---- algo ----
 
 export { ChatHub } from './hub';
 
@@ -101,11 +104,14 @@ app.get('/api/meta', async (c) => {
 app.route('/api/auth', authRoutes);
 app.route('/api/themes', themeRoutes);
 app.route('/api/users', userRoutes);
+app.route('/', suggestionRoutes); // ---- algo ---- full paths: /api/conversations/:id/top, .../messages/:mid/vote (before messages)
 app.route('/api/conversations/:id/messages', messageRoutes);
 app.route('/api/conversations', conversationRoutes);
 app.route('/api/push', pushRoutes);
 app.route('/api/uploads', uploadRoutes);
 app.route('/', emojiRoutes); // ---- emoji ---- GET /api/emoji, POST/DELETE /api/admin/emoji (before the admin router)
+app.route('/api/admin/conversations', adminConversationRoutes); // list filters + detail view; unmatched paths fall through
+app.route('/api/admin/graph', graphRoutes); // ---- graph ---- social graph (view_user_graph)
 app.route('/api/admin', adminRoutes);
 app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)

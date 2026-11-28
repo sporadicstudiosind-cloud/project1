@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { EMOJI_CATEGORY_IDS, EMOJI_CATEGORY_LABELS, EMOJI_DATA, type EmojiCategoryId } from './emojiData'
 import { EmojiGlyph, useCustomEmoji } from '../../customEmoji'
+import { frecentEmoji, recordEmojiUse } from '../../lib/frecency' // ---- algo ----
 import './composer.css'
 import '../../emoji.css'
 
@@ -14,7 +15,6 @@ export interface EmojiEntry {
 
 const COLS = 8
 const MAX_RESULTS = 240
-const RECENT_KEY = 'sc_emoji_recent'
 const RECENT_MAX = 24
 
 /** Parsed once, on first use: the dataset is about 30 KB of text. */
@@ -71,23 +71,9 @@ export function emojiByShortcode(name: string): EmojiEntry | undefined {
   return load().byName.get(name.toLowerCase())
 }
 
+/** Used emoji, best first by frecency (see lib/frecency.ts). Replaces the old most-recent-first list. */
 export function readRecentEmoji(): string[] {
-  try {
-    const raw = window.localStorage.getItem(RECENT_KEY)
-    const value: unknown = raw ? JSON.parse(raw) : []
-    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').slice(0, RECENT_MAX) : []
-  } catch {
-    return []
-  }
-}
-
-function pushRecentEmoji(char: string): void {
-  try {
-    const next = [char, ...readRecentEmoji().filter((c) => c !== char)].slice(0, RECENT_MAX)
-    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next))
-  } catch {
-    // Storage unavailable: recents are simply not kept.
-  }
+  return frecentEmoji(RECENT_MAX)
 }
 
 // ---- emoji ---- 'custom' is the server's uploaded emoji; it is the first tab whenever any exist.
@@ -174,8 +160,8 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
   }
 
   const pick = (char: string) => {
-    pushRecentEmoji(char)
-    setRecents((cur) => [char, ...cur.filter((c) => c !== char)].slice(0, RECENT_MAX))
+    recordEmojiUse(char)
+    setRecents(readRecentEmoji())
     onPick(char)
     onClose()
   }
@@ -229,7 +215,7 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
     ...(recents.length > 0 ? (['recent'] as Tab[]) : []),
     ...EMOJI_CATEGORY_IDS,
   ]
-  const label = (t: Tab) => (t === 'recent' ? 'Recent' : t === 'custom' ? 'Custom' : EMOJI_CATEGORY_LABELS[t])
+  const label = (t: Tab) => (t === 'recent' ? 'Frequently used' : t === 'custom' ? 'Custom' : EMOJI_CATEGORY_LABELS[t])
 
   return (
     <div
@@ -283,7 +269,7 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
       )}
       <div className="emoji-grid" role="group" aria-label={query.trim() ? 'Search results' : label(tab)} onKeyDown={onGridKey}>
         {list.length === 0 && (
-          <p className="emoji-empty">{query.trim() ? `No emoji match “${query.trim()}”` : 'No recent emoji yet'}</p>
+          <p className="emoji-empty">{query.trim() ? `No emoji match “${query.trim()}”` : 'No frequently used emoji yet'}</p>
         )}
         {list.map((e, i) => (
           <button

@@ -1,4 +1,4 @@
-import { can as canPerm } from '../permissions.js';
+import { can as canPerm, basePermissions } from '../permissions.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,7 +146,8 @@ router.post('/wake', validate(wakeSchema), async (req, res) => {
 // Listing needs view_system (the router gate above); deleting also needs delete_messages.
 
 function requireDelete(req, _res, next) {
-  if (!canPerm(req.user, 'delete_messages')) return next(new HttpError(403, 'You need the delete messages permission to delete files'));
+  // Base role only: files belong to anyone (staff included), so a custom-role grant (which only reaches plain users) isn't enough.
+  if (!basePermissions(req.user).includes('delete_messages')) return next(new HttpError(403, 'You need the delete messages permission (from your role) to delete files'));
   next();
 }
 

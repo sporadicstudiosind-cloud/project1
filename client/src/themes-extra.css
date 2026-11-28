@@ -1,0 +1,129 @@
+/* Achievement-unlocked palettes (peach, glacier, lavender, golden, midnight, deepsea). Same token set as themes.css.
+   White text on every --accent-solid stays at 4.5:1 or better. Loaded right after themes.css. */
+
+[data-palette='peach'] {
+  --bg: light-dark(#fff3ec, #1c1210);
+  --surface: light-dark(#ffffff, #271a16);
+  --surface-hover: light-dark(#ffe6d8, #35241d);
+  --surface-inset: light-dark(#ffece1, #2e201a);
+  --field-bg: light-dark(#ffffff, #1c1210);
+  --border: light-dark(#f8d8c6, #47302a);
+  --text-1: light-dark(#3b2118, #fdeee6);
+  --text-2: light-dark(#6a4437, #dcbcae);
+  --text-3: light-dark(#78503f, #c8a595);
+  --accent-solid: #b8432a;
+  --accent-hover: #9d3822;
+  --accent-text: light-dark(#a93d25, #ffa88f);
+  --accent-tint: light-dark(#fddccd, #4a2519);
+  --focus-ring: light-dark(#a93d25, #ffa88f);
+  --bubble-other: light-dark(#ffffff, #35241d);
+  --lemon: #ffcba4; --lemon-ink: #3d1f0d;
+  --grape: light-dark(#a93d25, #ffa88f);
+  --border-strong: light-dark(#977565, #8f6f60);
+  --text-4: light-dark(#ad8f82, #79594c);
+  --shadow-color-1: light-dark(rgba(58, 30, 22, 0.08), rgba(8, 4, 3, 0.4));
+  --shadow-color-2: light-dark(rgba(58, 30, 22, 0.12), rgba(8, 4, 3, 0.45));
+  --shadow-color-3: light-dark(rgba(58, 30, 22, 0.16), rgba(8, 4, 3, 0.55));
+}
+
+[data-palette='glacier'] {
+  --bg: light-dark(#eef5fb, #0c1520);
+  --surface: light-dark(#ffffff, #121f2e);
+  --surface-hover: light-dark(#e1edf8, #1a2d42);
+  --surface-inset: light-dark(#e7f0f9, #16273a);
+  --field-bg: light-dark(#ffffff, #0c1520);
+  --border: light-dark(#d3e3f1, #243a52);
+  --text-1: light-dark(#10253a, #e6f1fb);
+  --text-2: light-dark(#3f5a74, #adc4da);
+  --text-3: light-dark(#4d6882, #98b2cb);
+  --accent-solid: #2563a8;
+  --accent-hover: #1d5189;
+  --accent-text: light-dark(#1f5ca0, #8cc4ff);
+  --accent-tint: light-dark(#d8e8f8, #17385c);
+  --focus-ring: light-dark(#1f5ca0, #8cc4ff);
+  --bubble-other: light-dark(#ffffff, #1a2d42);
+  --lemon: #bfe6ff; --lemon-ink: #08304d;
+  --grape: light-dark(#1f5ca0, #8cc4ff);
+  --border-strong: light-dark(#6c8199, #5d7692);
+  --text-4: light-dark(#8497ad, #4f6985);
+  --shadow-color-1: light-dark(rgba(16, 37, 58, 0.08), rgba(3, 6, 10, 0.4));
+  --shadow-color-2: light-dark(rgba(16, 37, 58, 0.12), rgba(3, 6, 10, 0.45));
+  --shadow-color-3: light-dark(rgba(16, 37, 58, 0.16), rgba(3, 6, 10, 0.55));
+}
+
+[data-palette='lavender'] {
+  --bg: light-dark(#f6f1fc, #16111f);
+  --surface: light-dark(#ffffff, #201830);
+  --surface-hover: light-dark(#ece2f8, #2d2243);
+  --surface-inset: light-dark(#f0e8fa, #261c3a);
+  --field-bg: light-dark(#ffffff, #16111f);
+  --border: light-dark(#e2d5f2, #3c2d58);
+  --text-1: light-dark(#2a1b3f, #f1eafb);
+  --text-2: light-dark(#5a4673, #cbbde3);
+  --text-3: light-dark(#675382, #b6a5d2);
+  --accent-solid: #7c3fc2;
+  --accent-hover: #6a33a8;
+  --accent-text: light-dark(#7138b5, #cfa9ff);
+  --accent-tint: light-dark(#e9dcf8, #3a2560);
+  --focus-ring: light-dark(#7138b5, #cfa9ff);
+  --bubble-other: light-dark(#ffffff, #2d2243);
+  --lemon: #e7d4ff; --lemon-ink: #34195a;
+  --grape: light-dark(#7138b5, #cfa9ff);
+  --border-strong: light-dark(#8a7aa3, #7d6c9d);
+  --text-4: light-dark(#9d90b3, #6a5a8a);
+  --shadow-color-1: light-dark(rgba(42, 27, 63, 0.08), rgba(5, 3, 10, 0.4));
+  --shadow-color-2: light-dark(rgba(42, 27, 63, 0.12), rgba(5, 3, 10, 0.45));
+  --shadow-color-3: light-dark(rgba(42, 27, 63, 0.16), rgba(5, 3, 10, 0.55));
+}
+
+[data-palette='golden'] {
+  --bg: light-dark(#fff8e6, #1a1408);
+  --surface: light-dark(#fffdf6, #261d0d);
+  --surface-hover: light-dark(#fdeebf, #352a14);
+  --surface-inset: light-dark(#fff1cc, #2e2410);
+  --field-bg: light-dark(#fffdf6, #1a1408);
+  --border: light-dark(#f2e0b0, #4a3b1c);
+  --text-1: light-dark(#35260a, #fdf1d6);
+  --text-2: light-dark(#654c1a, #dcc597);
+  --text-3: light-dark(#725726, #c6ad7e);
+  --accent-solid: #9a5b00;
+  --accent-hover: #824d00;
+  --accent-text: light-dark(#8c5300, #ffc857);
+  --accent-tint: light-dark(#fbe8b8, #4a3510);
+  --focus-ring: light-dark(#8c5300, #ffc857);
+  --bubble-other: light-dark(#fffdf6, #352a14);
+  --lemon: #ffd36b; --lemon-ink: #3d2800;
+  --grape: light-dark(#8c5300, #ffc857);
+  --border-strong: light-dark(#8a7448, #7e6a3f);
+  --text-4: light-dark(#a08d63, #6d5a33);
+  --shadow-color-1: light-dark(rgba(53, 38, 10, 0.08), rgba(8, 6, 2, 0.4));
+  --shadow-color-2: light-dark(rgba(53, 38, 10, 0.12), rgba(8, 6, 2, 0.45));
+  --shadow-color-3: light-dark(rgba(53, 38, 10, 0.16), rgba(8, 6, 2, 0.55));
+}
+
+/* Midnight Ink is dark-only on purpose. */
+[data-palette='midnight'] {
+  color-scheme: dark;
+  --bg: #0b0d14; --surface: #131722; --surface-hover: #1d2232; --surface-inset: #181c2a; --field-bg: #0b0d14;
+  --border: #272d42; --border-strong: #8d97b8;
+  --text-1: #e9ecf6; --text-2: #b5bcd3; --text-3: #9aa3c0;
+  --accent-solid: #3e5bd0; --accent-hover: #3249b0; --accent-text: #9db2ff; --accent-tint: #1b2552;
+  --focus-ring: #9db2ff; --bubble-other: #1d2232;
+  --lemon: #c9d4ff; --lemon-ink: #111a4a; --grape: #9db2ff;
+  --text-4: #5a6488;
+  --shadow-color-1: rgba(4, 5, 9, 0.4); --shadow-color-2: rgba(4, 5, 9, 0.45); --shadow-color-3: rgba(4, 5, 9, 0.55);
+}
+
+/* Deep Sea is dark-only on purpose. */
+[data-palette='deepsea'] {
+  color-scheme: dark;
+  --bg: #04141a; --surface: #082127; --surface-hover: #0e3138; --surface-inset: #0b292f; --field-bg: #04141a;
+  --border: #14424b; --border-strong: #7fb3bc;
+  --text-1: #e2f7f8; --text-2: #a9d2d6; --text-3: #8fbdc2;
+  --accent-solid: #0b7a82; --accent-hover: #09656c; --accent-text: #5eead4; --accent-tint: #0c3f45;
+  --focus-ring: #5eead4; --bubble-other: #0e3138;
+  --lemon: #5eead4; --lemon-ink: #03302b; --grape: #5eead4;
+  --text-4: #3f7480;
+  --shadow-color-1: rgba(1, 8, 10, 0.4); --shadow-color-2: rgba(1, 8, 10, 0.45); --shadow-color-3: rgba(1, 8, 10, 0.55);
+}
+[data-palette='deepsea'] .message.mine .bubble { box-shadow: 0 0 18px -6px rgba(94, 234, 212, 0.45); }

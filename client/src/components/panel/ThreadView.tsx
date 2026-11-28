@@ -5,6 +5,7 @@ import { store } from '../../store'
 import { useAppState } from '../../hooks'
 import type { Message } from '../../types'
 import { Avatar } from '../Avatar'
+import { UserLink } from '../UserLink'
 import { Skeleton } from '../../ui'
 import { shortDate, uniqueBy } from './format'
 import { jumpTo } from './panelActions'
@@ -128,9 +129,13 @@ export function ThreadView({ conversationId, messageId, meId }: ThreadViewProps)
           <>
             <div className="thread-parent-head">
               {parentAuthor && (
-                <Avatar name={parentAuthor.displayName} color={parentAuthor.avatarColor} url={parentAuthor.avatarUrl} size={28} />
+                <UserLink userId={parent.userId} name={parentAuthor.displayName} variant="avatar">
+                  <Avatar name={parentAuthor.displayName} color={parentAuthor.avatarColor} url={parentAuthor.avatarUrl} size={28} />
+                </UserLink>
               )}
-              <span className="thread-author">{parent.author.displayName}</span>
+              <UserLink userId={parent.userId} name={parent.author.displayName} className="thread-author" testid="thread-author">
+                {parent.author.displayName}
+              </UserLink>
               <span className="muted-text">{shortDate(parent.createdAt)}</span>
             </div>
             <div className="thread-parent-body">{deleted ? 'Message deleted' : parent.body || (parent.attachment ? `Attachment: ${parent.attachment.name}` : '')}</div>
@@ -158,10 +163,14 @@ export function ThreadView({ conversationId, messageId, meId }: ThreadViewProps)
       <div className="thread-replies" role="log" aria-live="polite" aria-label="Replies" data-testid="thread-replies">
         {replies.map((r) => (
           <div key={r.id} className="thread-reply" data-testid="thread-reply">
-            <Avatar name={r.author.displayName} color={r.author.avatarColor} url={r.author.avatarUrl} size={28} />
+            <UserLink userId={r.userId} name={r.author.displayName} variant="avatar" className="thread-reply-avatar">
+              <Avatar name={r.author.displayName} color={r.author.avatarColor} url={r.author.avatarUrl} size={28} />
+            </UserLink>
             <div className="thread-reply-text">
               <div className="thread-reply-head">
-                <span className="thread-author">{r.author.displayName}</span>
+                <UserLink userId={r.userId} name={r.author.displayName} className="thread-author" testid="thread-author">
+                  {r.author.displayName}
+                </UserLink>
                 <span className="muted-text">{shortDate(r.createdAt)}</span>
               </div>
               <div className="thread-reply-body">{r.deleted ? 'Message deleted' : r.body || (r.attachment ? `Attachment: ${r.attachment.name}` : '')}</div>

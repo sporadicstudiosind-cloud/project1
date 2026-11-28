@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { currentTheme, setThemeSetting } from '../../theme'
 import { ThemeGallery } from './ThemeGallery'
 import { ChatBackgroundPicker } from './ChatBackgroundPicker'
+import { EffectsSetting } from './EffectsSetting'
 import type { Me } from '../../types'
 import {
   effectiveReduceMotion,
@@ -155,6 +156,8 @@ export function AppearanceSection({ me }: { me?: Me }) {
           ))}
         </div>
       </fieldset>
+
+      <EffectsSetting />
 
       <div className="settings-block">
         <label className="toggle-row">

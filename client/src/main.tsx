@@ -11,10 +11,14 @@ import './motion.css'
 import './motion2.css'
 import './redesign.css'
 import './themes.css'
+import './themes-extra.css'
 import './mobilefix.css'
 import './chatbg.css'
 import './chattheme.css'
 import './menus.css'
+import './polish.css' // keep last: glass, spring motion and type polish layer on top (see motion.ts)
+import { initMotion } from './motion'
+initMotion()
 import { initChatBg } from './chatbg'
 initChatBg()
 // Remember the last input type so touch/mouse users don't get keyboard focus rings on menus.

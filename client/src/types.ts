@@ -105,7 +105,7 @@ export type Dialog =
   | { kind: 'settings' }
   | { kind: 'search' }
   | { kind: 'group'; conversationId: number }
-  | { kind: 'admin' }
+  | { kind: 'admin'; /** Opens the Users section with this person's drawer. */ userId?: number }
   | { kind: 'discover' }
 
 // ---- admin & moderation ----
@@ -460,3 +460,29 @@ export interface Me {
   limits?: { messageMax: number; uploadMax: number }
 }
 // ---- end custom roles ----
+
+// ---- profile staff actions ----
+/** Actions a profile card's Staff section can offer (GET /api/users/:id/staff-actions). */
+export type StaffAction = 'suspend' | 'ban' | 'logout' | 'reset_password' | 'edit' | 'change_role' | 'custom_roles' | 'restore_general'
+export interface StaffActionsResponse {
+  actions: StaffAction[]
+  /** Roles the viewer may give (only with change_role). */
+  assignableRoles?: UserRole[]
+  /** safety_require_reason: ban and suspend need a reason of at least 3 characters. */
+  requireReason?: boolean
+  /** Moderation state of the person (only with a non-empty list). */
+  target?: { id: number; role: UserRole; bannedAt: number | null; suspendedUntil: number | null }
+}
+
+// ---- algo ---- Suggestion box votes (present on a message once it has any votes).
+export interface SuggestionVotes {
+  up: number
+  down: number
+  /** The viewer's own vote: 1, -1 or 0. */
+  mine: number
+  /** Client overlay only: whether `mine` is known from this viewer's own vote response. */
+  mineKnown?: boolean
+}
+export interface Message {
+  votes?: SuggestionVotes
+}

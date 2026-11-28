@@ -1,0 +1,86 @@
+/* ---- algo ---- Suggestion box votes and the Top / New sort. Colours come from theme tokens; state is also carried by
+   aria-pressed and a bolder outline, not colour alone. */
+.suggestion-votes {
+  display: inline-flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.sv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.sv-btn:hover:not(:disabled) { background: var(--surface-hover); }
+.sv-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sv-btn:disabled { cursor: default; opacity: 0.75; }
+.sv-btn.on {
+  border-width: 2px;
+  padding: 1px 9px;
+  background: var(--accent-tint);
+  color: var(--text-1);
+  font-weight: 700;
+}
+.sv-btn.on.up { border-color: var(--success-text); }
+.sv-btn.on.down { border-color: var(--danger-text); }
+.sv-count { font-variant-numeric: tabular-nums; }
+
+.suggestion-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.suggestion-sort-btn {
+  padding: 4px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.suggestion-sort-btn.on {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--on-solid);
+  font-weight: 700;
+}
+.suggestion-sort-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.suggestion-sort-hint {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-suggestions { overflow-y: auto; }
+.top-suggestion {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.top-rank {
+  flex: none;
+  min-width: 2.2em;
+  padding-top: 14px;
+  color: var(--text-3);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.top-suggestion-body { flex: 1; min-width: 0; }
+.top-more, .top-refresh { align-self: center; margin: 8px auto; display: block; }

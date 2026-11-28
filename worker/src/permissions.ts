@@ -12,7 +12,8 @@ export const ALL_KEYS = [
   'view_dashboard', 'view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords',
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
-  'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles',
+  'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles', 'profile_staff_actions',
+  'view_user_graph',
 ] as const;
 export type PermKey = (typeof ALL_KEYS)[number];
 
@@ -25,8 +26,8 @@ export const MOD_DEFAULTS: readonly PermKey[] = [
 
 export interface RolePermissions { admin: string[]; mod: string[] }
 
-// Analytics and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
-const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles']);
+// Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
+const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles', 'view_user_graph']);
 export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS] };
 
 const GRANTABLE = new Set<string>(ALL_KEYS);
@@ -108,4 +109,24 @@ export function assignableRoles(role: string | null | undefined): Role[] {
   if (role === 'owner') return ['admin', 'mod', 'user'];
   if (role === 'admin') return ['mod', 'user'];
   return [];
+}
+
+/**
+ * Staff actions offered on a profile card (GET /api/users/:id/staff-actions), in display order. Each uses the same
+ * permission and canActOn rule as the admin endpoint it calls. Nothing without profile_staff_actions (the owner always
+ * holds it) and nothing on yourself. `perms`/`basePerms` are the actor's effective and base-role lists. Mirrors
+ * server/src/permissions.js staffActionsFor (see there for the endpoint each action maps to).
+ */
+export const STAFF_ACTIONS: readonly (readonly [string, PermKey])[] = [
+  ['suspend', 'suspend_users'], ['ban', 'ban_users'], ['logout', 'logout_users'], ['reset_password', 'reset_passwords'],
+  ['edit', 'edit_users'], ['change_role', 'manage_roles'], ['custom_roles', 'assign_custom_roles'], ['restore_general', 'edit_users'],
+];
+export function staffActionsFor(actor: Person, target: Person, perms: string[], basePerms: string[], opts: { generalExists?: boolean } = {}): string[] {
+  if (actor.id === target.id || !perms.includes('profile_staff_actions')) return [];
+  return STAFF_ACTIONS.filter(([action, perm]) => {
+    if (!perms.includes(perm) || !canActOn(actor, target, perm, basePerms)) return false;
+    if (action === 'change_role') return assignableRoles(actor.role).some((r) => r !== target.role);
+    if (action === 'restore_general') return opts.generalExists !== false;
+    return true;
+  }).map(([action]) => action);
 }

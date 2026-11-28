@@ -3,7 +3,6 @@ import { errorMessage } from '../api'
 import { unblockUser } from '../featureActions'
 import type { Conversation } from '../types'
 import { ConvMenu } from './ConvMenu'
-import { ProfileLayer } from './panel/ProfileCard'
 import { SidePanel } from './panel/SidePanel'
 import { togglePanel, usePanelState } from './panel/panelState'
 import { FIcon } from './featureIcons'
@@ -22,7 +21,7 @@ function InfoIcon() {
 
 /**
  * Chat header actions: the details-panel toggle (every chat), and for DMs the Block menu.
- * Also mounts the side panel and the profile popover layer, which render through portals.
+ * Also mounts the side panel, which renders through a portal. (The profile popover layer is mounted once in App.)
  */
 export function ChatMenu({ conv, meId }: { conv: Conversation; meId: number }) {
   const panel = usePanelState()
@@ -55,7 +54,6 @@ export function ChatMenu({ conv, meId }: { conv: Conversation; meId: number }) {
       {anchor && <ConvMenu conv={conv} meId={meId} anchor={anchor} variant="header" onClose={() => setAnchor(null)} />}
 
       <SidePanel conv={conv} meId={meId} />
-      <ProfileLayer />
     </>
   )
 }
