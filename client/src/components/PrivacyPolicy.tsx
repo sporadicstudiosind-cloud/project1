@@ -51,6 +51,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
           <li><strong>What you post:</strong> messages, edits, reactions, polls, files and images you upload, and scheduled messages until they send.</li>
           <li><strong>Activity:</strong> online status and last seen, read receipts (you can turn these off), and simple counts used to unlock themes.</li>
           <li><strong>One sign-in cookie</strong> keeps you logged in. Display preferences (theme, text size) are saved in your browser only.</li>
+          <li><strong>A device cookie</strong> holds a random ID (also kept in your browser's storage); we store only a scrambled (hashed) copy, linked to the accounts used on this device, and use it for one thing: stopping new accounts from a device while an account on it is banned or suspended. No fingerprinting.</li>
         </ul>
         <p>Your IP address is used briefly to limit repeated sign-in attempts. It isn't saved with your account.</p>
 

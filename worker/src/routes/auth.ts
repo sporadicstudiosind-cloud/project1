@@ -6,7 +6,8 @@ import type { UserRow } from '../env';
 import { first, all, batch, stmt, inList, run } from '../db';
 import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } from '../security';
 import { toMe, perMemberConversations, serializeMessageForViewers } from '../serialize';
-import { getSetting, hasOwner, permissionsFor } from '../settings';
+import { getSetting, hasOwner, permissionsFor, audit } from '../settings';
+import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices';
 import { emitConversationRefresh, disconnectUser, emitToUsers, conversationMemberIds } from '../hub';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
@@ -95,6 +96,13 @@ r.post('/register', async (c) => {
   if (!isFirst && mode === 'closed') {
     throw new HttpError(403, 'Registration is currently closed');
   }
+  // Device bans: no new accounts from a device while an account used on it is banned or suspended.
+  const deviceId = ensureDevice(c);
+  const blocker = isFirst ? null : await blockingAccountFor(db, deviceId);
+  if (blocker != null) {
+    await audit(c.env, null, 'device.signup_blocked', 'user', blocker, { username });
+    throw new HttpError(403, DEVICE_BLOCKED_MESSAGE);
+  }
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PICK();
   let consumedInvite: string | null = null;
@@ -148,6 +156,7 @@ r.post('/register', async (c) => {
     const stepped = await run(db, "UPDATE users SET role = 'admin' WHERE id = ? AND role = 'owner' AND EXISTS (SELECT 1 FROM users WHERE role = 'owner' AND id < ?)", user.id, user.id);
     if (stepped.changes) user.role = 'admin';
   }
+  await linkDevice(db, deviceId, user.id);
   await setSession(c, user.id);
   return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) }, 201);
 });
@@ -160,6 +169,8 @@ r.post('/login', async (c) => {
   // Always run one PBKDF2 verification so unknown usernames are not distinguishable by timing.
   const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
+  // Linked even for a banned account (right password), so its device cannot then be used to sign up again.
+  await linkDevice(c.env.DB, ensureDevice(c), user.id);
   if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
   await setSession(c, user.id);
   return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) });
@@ -174,6 +185,8 @@ r.post('/logout', (c) => {
 // GET /api/auth/me
 r.get('/me', requireAuth, async (c) => {
   const me = c.get('user');
+  // Session refresh: throttled to one write per device+user per day (and per isolate memo), after the response.
+  later(c, linkDevice(c.env.DB, ensureDevice(c), me.id));
   return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me)) });
 });
 

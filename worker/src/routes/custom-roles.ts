@@ -79,27 +79,28 @@ function assertHoldsAll(c: Ctx, keys: string[]) {
 }
 
 /**
- * Live update for role holders: their public profile to everyone who shares a (non-global) conversation with them,
- * and their account (permissions) to themselves. Three queries and one hub call, whatever the number of holders.
+ * Live update for role holders: their public profile (badges) to every online user, since badges also show in the
+ * site-wide chats everyone sees; their account (permissions) to themselves; and their hub staff flag (a custom role
+ * can grant review_flags), so already-connected sockets start/stop getting staff events. Two queries (holders and
+ * role permissions) and one hub call, whatever the number of holders.
  */
 async function refreshHolders(env: Env, on: Set<number>, holderIds: number[]) {
   const ids = [...new Set(holderIds)];
   if (!ids.length) return;
-  const J = JSON.stringify(ids);
-  const [rows, links, rp] = await Promise.all([
-    all<any>(env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, J),
-    all<{ holder: number; id: number }>(env.DB, `SELECT DISTINCT a.user_id AS holder, b.user_id AS id
-      FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id
-      WHERE a.user_id IN (SELECT value FROM json_each(?)) AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`, J),
+  const [rows, rp] = await Promise.all([
+    all<any>(env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
     rolePermissionsOf(env),
   ]);
-  const contacts = new Map<number, number[]>();
-  for (const l of links) { if (!contacts.has(l.holder)) contacts.set(l.holder, []); contacts.get(l.holder)!.push(l.id); }
-  const items = rows.flatMap((u) => [
-    { userIds: [...new Set([u.id, ...(contacts.get(u.id) ?? [])])], event: 'user:updated', data: toPublicUser(u, on) },
-    { userIds: [u.id], event: 'account:updated', data: toMe(u, on, effectivePermissions(u.role, rp, u)) },
-  ]);
-  await emitMany(env, items);
+  const staff: Record<number, boolean> = {};
+  const items = rows.flatMap((u) => {
+    const perms = effectivePermissions(u.role, rp, u);
+    staff[u.id] = perms.includes('review_flags');
+    return [
+      { userIds: [...new Set([u.id, ...on])], event: 'user:updated', data: toPublicUser(u, on) },
+      { userIds: [u.id], event: 'account:updated', data: toMe(u, on, perms) },
+    ];
+  });
+  await emitMany(env, items, staff);
 }
 const holdersOf = async (db: D1Database, roleId: number) =>
   (await all<{ user_id: number }>(db, 'SELECT user_id FROM user_custom_roles WHERE role_id = ?', roleId)).map((x) => x.user_id);

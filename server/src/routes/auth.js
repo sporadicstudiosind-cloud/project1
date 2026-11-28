@@ -10,6 +10,8 @@ import { toMe, serializeConversation } from '../serialize.js';
 import { getRegistrationMode } from '../settings.js';
 import { emitToUser } from '../socket.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
+import { audit } from '../settings.js';
+import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices.js';
 
 const router = Router();
 
@@ -97,6 +99,13 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
   }
   const isFirst = db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0;
   if (!isFirst && getRegistrationMode() === 'closed') throw new HttpError(403, 'Registration is currently closed');
+  // Device bans: no new accounts from a device while an account used on it is banned or suspended.
+  const deviceId = ensureDevice(req, res);
+  const blocker = blockingAccountFor(deviceId);
+  if (blocker != null) {
+    audit(null, 'device.signup_blocked', 'user', blocker, { username });
+    throw new HttpError(403, DEVICE_BLOCKED_MESSAGE);
+  }
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
   let id;
@@ -130,6 +139,7 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, generalId);
     emitMessageToMembers(req.app.get('io'), generalId, 'message:new', mid);
   }
+  linkDevice(deviceId, id);
   setSession(res, id);
   res.status(201).json({ user: toMe(user) });
 });
@@ -141,6 +151,8 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
   // Always run one scrypt verification so unknown usernames are not distinguishable by timing.
   const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
+  // Linked even for a banned account (right password), so its device cannot then be used to sign up again.
+  linkDevice(ensureDevice(req, res), user.id);
   if (user.banned_at) return res.status(403).json({ error: 'This account has been banned', reason: user.ban_reason ?? '' });
   setSession(res, user.id);
   res.json({ user: toMe(user) });
@@ -154,6 +166,7 @@ router.post('/logout', (_req, res) => {
 
 // GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
+  linkDevice(ensureDevice(req, res), req.user.id); // session refresh (throttled to one write per device+user per day)
   res.json({ user: toMe(req.user) });
 });
 

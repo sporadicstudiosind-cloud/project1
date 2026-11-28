@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { validate, assertPerm, HttpError } from '../middleware.js';
 import { audit } from '../settings.js';
-import { toMe, broadcastUserUpdated } from '../serialize.js';
+import { toMe, toPublicUser } from '../serialize.js';
 import { emitToUser, syncStaffRoom } from '../socket.js';
 import { ALL_KEYS, OWNER_ONLY, canActOn, effectivePermissions, isOwner, isSiteAdmin } from '../permissions.js';
 import {
@@ -77,9 +77,13 @@ function refreshHolders(io, userIds) {
 }
 function refreshUser(io, uid) {
   if (!io) return;
-  broadcastUserUpdated(io, uid);
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
-  if (u) emitToUser(io, uid, 'account:updated', toMe(u));
+  if (u) {
+    // Role badges show on messages in the site-wide (global) chats too, where every signed-in user can see them, so
+    // the public profile goes to every connected socket (not only people sharing a private conversation).
+    io.emit('user:updated', toPublicUser(u));
+    emitToUser(io, uid, 'account:updated', toMe(u));
+  }
   syncStaffRoom(io, uid);
 }
 const holdersOf = (roleId) => db.prepare('SELECT user_id FROM user_custom_roles WHERE role_id = ?').all(roleId).map((r) => r.user_id);

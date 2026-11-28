@@ -13,7 +13,9 @@ import { dispatchOpenAdmin } from './panelEvents'
  * Profile card "Staff" section: the site actions the viewer may take on this person, as returned by
  * GET /api/users/:id/staff-actions (the same permission and hierarchy checks as the admin endpoints these buttons
  * call, so nothing offered here is refused for lack of rights). Every destructive action asks first, and the card
- * reloads afterwards. "Open in admin console" is shown to anyone who can view users.
+ * reloads afterwards. "Open in admin console" is shown to anyone who can view users. The whole section is hidden when
+ * the server says the viewer may not see this person's staff data (visible: false: mods and custom-role holders see
+ * plain users only, admins see mods and users, the owner sees everyone).
  */
 
 const SUSPEND_OPTIONS: { hours: number; label: string }[] = [
@@ -48,7 +50,8 @@ export function ProfileStaffSection({ user, me, onChanged, onClose }: Props) {
         if (!cancelled) setData(res)
       })
       .catch(() => {
-        if (!cancelled) setData({ actions: [] })
+        // Not allowed or unavailable: hide the section quietly (no toast).
+        if (!cancelled) setData({ actions: [], visible: false })
       })
     return () => {
       cancelled = true
@@ -64,7 +67,8 @@ export function ProfileStaffSection({ user, me, onChanged, onClose }: Props) {
   const has = (a: StaffActionsResponse['actions'][number]) => actions.includes(a)
   const target = data?.target
   const openAdmin = can(me, 'view_users')
-  if (!data || (actions.length === 0 && !openAdmin)) return null
+  // Staff data on someone the viewer may not see (an admin/mod/owner above them): no section at all.
+  if (!data || data.visible === false || (actions.length === 0 && !openAdmin)) return null
 
   const handle = `@${user.username}`
   const requireReason = !!data.requireReason

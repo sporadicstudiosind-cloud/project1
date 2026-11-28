@@ -17,7 +17,7 @@ import {
 import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
-  customRoleOutranks,
+  customRoleOutranks, canViewStaffInfo,
 } from '../permissions';
 import { crCol } from '../custom-roles';
 import customRoleRoutes from './custom-roles';
@@ -25,6 +25,7 @@ import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
 import systemRoutes from './system';
+import { deviceSummary, applyDeviceAction } from '../devices';
 
 // Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
 // user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
@@ -601,23 +602,43 @@ r.get('/users/:id', requirePerm('view_users'), async (c) => {
   const uid = idParam(c, 'id');
   const [row, on] = await Promise.all([userWithCount(db, uid), online(c)]);
   if (!row) throw new HttpError(404, 'User not found');
-  const [flagRows, convRows, noteRows, general] = await Promise.all([
-    all<any>(db, `${flagSelect} WHERE f.user_id = ? ORDER BY f.id DESC LIMIT 100`, uid),
+  // Moderation history (flags) and staff notes only for people the viewer may see staff data on (canViewStaffInfo).
+  const staffInfo = canViewStaffInfo(c.get('user'), row);
+  const [flagRows, convRows, noteRows, general, devices] = await Promise.all([
+    staffInfo ? all<any>(db, `${flagSelect} WHERE f.user_id = ? ORDER BY f.id DESC LIMIT 100`, uid) : Promise.resolve([]),
     all<any>(db, `SELECT c.id, c.type, c.name,
         (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id) AS member_count
       FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
       WHERE cm.user_id = ? ORDER BY c.updated_at DESC`, uid),
-    notesOf(db, uid),
+    staffInfo ? notesOf(db, uid) : Promise.resolve([]),
     generalState(db, uid),
+    staffInfo ? deviceSummary(db, uid) : Promise.resolve(null),
   ]);
   return c.json({
     general,
+    devices,
     user: adminUser(row, on),
     flags: await serializeFlags(c.env, flagRows),
     conversations: convRows.map((cv) => ({ id: cv.id, type: cv.type, name: cv.name, memberCount: cv.member_count })),
     notes: noteRows.map(noteOut),
+    ...(staffInfo ? {} : { staffInfoHidden: true }),
   });
 });
+
+// ---- device bans ----
+// POST /users/:id/devices {action: 'exempt'|'unexempt'|'clear'} -> {devices}. manage_safety (owner). Exempt links are
+// ignored when a device's sign-ups are checked; clear forgets every device this user was seen on.
+const deviceActionSchema = z.object({ action: z.enum(['exempt', 'unexempt', 'clear']) });
+r.post('/users/:id/devices', requirePerm('manage_safety'), async (c) => {
+  const db = c.env.DB;
+  const uid = idParam(c, 'id');
+  const { action } = await body(c, deviceActionSchema);
+  if (!(await userRow(db, uid))) throw new HttpError(404, 'User not found');
+  await applyDeviceAction(db, uid, action);
+  await audit(c.env, c.get('user').id, `user.devices_${action}`, 'user', uid, {});
+  return c.json({ devices: await deviceSummary(db, uid) });
+});
+// ---- end device bans ----
 
 /** The user's own #general state: hidden from their sidebar (archived) and their notification level. */
 async function generalState(db: D1Database, uid: number) {
@@ -759,7 +780,10 @@ r.patch('/users/:id', async (c) => {
   if (willBan) await disconnectUser(env, uid);
   const [updated, on] = await Promise.all([userWithCount(db, uid), online(c)]);
   if (!updated) throw new HttpError(404, 'User not found');
-  await emitToUser(env, uid, 'account:updated', toMe(updated, on, effectivePermissions(updated.role, s.role_permissions, updated)));
+  const updatedPerms = effectivePermissions(updated.role, s.role_permissions, updated);
+  await emitToUser(env, uid, 'account:updated', toMe(updated, on, updatedPerms));
+  // Already-connected sockets start/stop receiving staff (moderation) events without reconnecting.
+  if (roleChange) later(c, hub(env).setStaff({ [uid]: updatedPerms.includes('review_flags') }).catch(() => { /* ignore */ }));
   if (changedKeys.length || roleChange) {
     later(c, (async () => {
       const shared = await all<{ id: number }>(db, `SELECT DISTINCT b.user_id AS id
@@ -981,7 +1005,10 @@ r.post('/users/:id/logout-all', requirePerm('logout_users'), async (c) => {
 // GET /users/:id/notes -> {notes}
 r.get('/users/:id/notes', requirePerm('view_users'), async (c) => {
   const uid = idParam(c, 'id');
-  if (!(await first(c.env.DB, 'SELECT id FROM users WHERE id = ?', uid))) throw new HttpError(404, 'User not found');
+  const target = await first<{ id: number; role: string }>(c.env.DB, 'SELECT id, role FROM users WHERE id = ?', uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  // Staff notes on admins/mods/the owner stay hidden from those below them (canViewStaffInfo): an empty list, not an error.
+  if (!canViewStaffInfo(c.get('user'), target)) return c.json({ notes: [], staffInfoHidden: true });
   return c.json({ notes: (await notesOf(c.env.DB, uid)).map(noteOut) });
 });
 
@@ -1431,6 +1458,18 @@ r.patch('/settings', async (c) => {
   if (keys.some((k) => AI_KEYS.has(k as string))) {
     try { await hub(env).scheduleModeration(0); } catch (err) { console.warn('[admin] could not wake moderation', (err as Error)?.message); }
   }
+  // Base role permissions changed: re-flag connected admins/mods as staff or not (mirrors server syncStaffRooms).
+  // Only those roles depend on role_permissions; one query for the online ones, one hub call.
+  if (b.role_permissions) later(c, (async () => {
+    const on = await online(c);
+    if (!on.size) return;
+    const rows = await all<UserRow>(db, `SELECT u.id, u.role, ${crCol('u')} FROM users u
+      WHERE u.role IN ('admin', 'mod') AND u.id IN (SELECT value FROM json_each(?))`, JSON.stringify([...on]));
+    if (!rows.length) return;
+    const staff: Record<number, boolean> = {};
+    for (const u of rows) staff[u.id] = effectivePermissions(u.role, s.role_permissions, u).includes('review_flags');
+    await hub(env).setStaff(staff);
+  })().catch((err) => console.warn('[admin] staff re-sync failed', (err as Error)?.message)));
   // ---- media ---- retention changed: wake the hub alarm so the voice sweeper runs now
   if (keys.includes('voice_retention_hours' as any)) {
     try { await hub(env).wakeVoice(true); } catch (err) { console.warn('[admin] could not wake voice sweeper', (err as Error)?.message); }

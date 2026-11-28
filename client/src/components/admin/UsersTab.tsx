@@ -21,6 +21,7 @@ import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, reportError, Sev
 import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSections'
 import { AdminThemeGrants } from './AdminThemeGrants'
 import { GeneralReset } from './GeneralReset'
+import { DeviceBan } from './DeviceBan'
 import { UserCustomRoles } from './UserCustomRoles'
 import { CustomRoleBadges } from '../roles/CustomRoleBadges'
 import { AdminUserStats } from './AdminUserStats'
@@ -892,6 +893,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       <AdminUserStats me={me} userId={user.id} onOpenFull={onOpenAnalytics ? () => { onClose(); onOpenAnalytics(user.id) } : undefined} />
       <AdminThemeGrants me={me} user={user} />
       <GeneralReset me={me} user={user} />
+      <DeviceBan me={me} user={user} />
 
       <NotesSection
         userId={userId}

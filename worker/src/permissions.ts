@@ -104,6 +104,19 @@ export function canActOn(actor: Person, target: Person, perm?: string, basePerms
   return byRank || customRoleOutranks(actor, target);
 }
 
+/**
+ * Who may VIEW a person's staff-only profile data (moderation notes and flags, the profile card's Staff section).
+ * The owner sees everyone. Otherwise the viewer needs console access (a staff role or any custom-role permission) and
+ * either strictly outranks the target (admins see mods and users) or the target's base role is plain 'user' (mods and
+ * custom-role holders see users only). Pass the actor's user row (custom_roles_json). Mirrors
+ * server/src/permissions.js canViewStaffInfo.
+ */
+export function canViewStaffInfo(actor: Person & object, target: Person) {
+  if (actor.role === 'owner') return true;
+  if (actor.id === target.id || !hasConsoleAccess(actor)) return false;
+  return rankOf(actor.role) > rankOf(target.role) || (target.role ?? 'user') === 'user';
+}
+
 /** Roles an actor may assign: owner assigns admin/mod/user; admin assigns mod/user; mod and user assign nothing. */
 export function assignableRoles(role: string | null | undefined): Role[] {
   if (role === 'owner') return ['admin', 'mod', 'user'];
@@ -122,7 +135,7 @@ export const STAFF_ACTIONS: readonly (readonly [string, PermKey])[] = [
   ['edit', 'edit_users'], ['change_role', 'manage_roles'], ['custom_roles', 'assign_custom_roles'], ['restore_general', 'edit_users'],
 ];
 export function staffActionsFor(actor: Person, target: Person, perms: string[], basePerms: string[], opts: { generalExists?: boolean } = {}): string[] {
-  if (actor.id === target.id || !perms.includes('profile_staff_actions')) return [];
+  if (actor.id === target.id || !perms.includes('profile_staff_actions') || !canViewStaffInfo(actor, target)) return [];
   return STAFF_ACTIONS.filter(([action, perm]) => {
     if (!perms.includes(perm) || !canActOn(actor, target, perm, basePerms)) return false;
     if (action === 'change_role') return assignableRoles(actor.role).some((r) => r !== target.role);

@@ -130,7 +130,7 @@ app.get('/ws', async (c) => {
     const m = await maintenanceState(c.env);
     if (m.on) return c.json({ error: m.message, maintenance: true }, 503);
   }
-  // Staff sockets (the `staff` tag) receive moderation events: users who hold review_flags (base or custom role).
+  // Staff sockets (the `staff` attachment flag) receive moderation events: users who hold review_flags (base or custom role).
   const staff = (await permissionsFor(c.env, user)).includes('review_flags');
   const req = new Request(c.req.raw);
   req.headers.set('x-user-id', String(user.id));

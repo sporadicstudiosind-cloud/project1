@@ -8,7 +8,7 @@ import { emitToUsers } from '../hub';
 import { getSetting, permissionsFor, basePermissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
-import { isStaff, staffActionsFor, assignableRoles } from '../permissions';
+import { isStaff, staffActionsFor, assignableRoles, canViewStaffInfo } from '../permissions';
 import { canUseTheme, earnedBadges, themeState } from '../themes';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs'; // ---- prefs ----
 
@@ -144,7 +144,8 @@ r.get('/:id', async (c) => {
 
 // GET /api/users/:id/staff-actions -> {actions, assignableRoles, requireReason, target}. Same as server/src/routes/users.js:
 // the staff actions the caller may take on this person from a profile card ([] for non-staff, yourself and without
-// profile_staff_actions). The admin endpoints the card calls still check everything themselves.
+// profile_staff_actions). `visible` is canViewStaffInfo; `target` is only sent when visible. The admin endpoints the
+// card calls still check everything themselves.
 r.get('/:id/staff-actions', async (c) => {
   const raw = c.req.param('id');
   const id = /^\d+$/.test(raw) ? Number(raw) : NaN;
@@ -153,15 +154,17 @@ r.get('/:id/staff-actions', async (c) => {
     : null;
   if (!row) throw new HttpError(404, 'User not found');
   const me = c.get('user');
-  if (me.id === row.id) return c.json({ actions: [] });
+  // Staff data on admins/mods/the owner stays hidden from those below them (permissions.canViewStaffInfo): the card
+  // then hides its Staff section entirely (visible: false).
+  if (me.id === row.id || !canViewStaffInfo(me, row)) return c.json({ actions: [], visible: false });
   const [perms, basePerms, general] = await Promise.all([
     permissionsFor(c.env, me),
     basePermissionsFor(c.env, me.role),
     first<{ id: number }>(c.env.DB, "SELECT id FROM conversations WHERE global_kind = 'general'"),
   ]);
   const actions = staffActionsFor(me, row, perms, basePerms, { generalExists: !!general });
-  if (!actions.length) return c.json({ actions: [] });
   return c.json({
+    visible: true,
     actions,
     assignableRoles: actions.includes('change_role') ? assignableRoles(me.role) : [],
     requireReason: !!(await getSetting(c.env, 'safety_require_reason')),

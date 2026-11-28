@@ -466,11 +466,16 @@ export interface Me {
 export type StaffAction = 'suspend' | 'ban' | 'logout' | 'reset_password' | 'edit' | 'change_role' | 'custom_roles' | 'restore_general'
 export interface StaffActionsResponse {
   actions: StaffAction[]
+  /**
+   * Whether the viewer may see this person's staff data at all (mods and custom-role holders: plain users only;
+   * admins: mods and users; the owner: everyone). false hides the card's Staff section. Absent on older servers.
+   */
+  visible?: boolean
   /** Roles the viewer may give (only with change_role). */
   assignableRoles?: UserRole[]
   /** safety_require_reason: ban and suspend need a reason of at least 3 characters. */
   requireReason?: boolean
-  /** Moderation state of the person (only with a non-empty list). */
+  /** Moderation state of the person (only when visible). */
   target?: { id: number; role: UserRole; bannedAt: number | null; suspendedUntil: number | null }
 }
 

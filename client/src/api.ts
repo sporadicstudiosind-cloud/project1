@@ -37,9 +37,33 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong'
 }
 
+// Device id (device bans): the server keeps it in the HttpOnly `sc_dev` cookie and echoes it in the `x-sc-dev` response
+// header; we mirror it here and send it back as a fallback in case the cookie was cleared. A random id, nothing more.
+const DEVICE_KEY = 'sillychat-dev'
+const DEVICE_RE = /^[0-9a-f]{32}$/
+function storedDevice(): string | null {
+  try {
+    const v = localStorage.getItem(DEVICE_KEY)
+    return v && DEVICE_RE.test(v) ? v : null
+  } catch {
+    return null
+  }
+}
+function rememberDevice(res: Response) {
+  const v = res.headers.get('x-sc-dev')
+  if (!v || !DEVICE_RE.test(v)) return
+  try {
+    if (localStorage.getItem(DEVICE_KEY) !== v) localStorage.setItem(DEVICE_KEY, v)
+  } catch {
+    // storage unavailable: the cookie alone still works
+  }
+}
+
 /** Shared fetch wrapper (also used by adminApi.ts). Throws ApiError with the server's `error` text. */
 export async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
+  const dev = path.startsWith('/auth/') ? storedDevice() : null
+  if (dev) headers['x-sc-dev'] = dev
   let payload: BodyInit | undefined
   if (body instanceof FormData) {
     payload = body
@@ -48,6 +72,7 @@ export async function req<T>(method: string, path: string, body?: unknown): Prom
     payload = JSON.stringify(body)
   }
   const res = await fetch(`/api${path}`, { method, credentials: 'include', headers, body: payload })
+  rememberDevice(res)
   if (res.status === 204) return undefined as T
   const text = await res.text()
   let data: unknown = undefined

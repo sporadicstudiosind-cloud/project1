@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db, globalConversationId } from '../db.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
-import { isStaff, staffActionsFor, assignableRoles } from '../permissions.js';
+import { isStaff, staffActionsFor, assignableRoles, canViewStaffInfo } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
 import { canUseTheme, earnedBadges, themeState } from '../themes.js';
@@ -131,15 +131,18 @@ router.get('/:id', (req, res) => {
 
 // GET /api/users/:id/staff-actions -> {actions, assignableRoles, requireReason, target}. The staff actions the caller may
 // take on this person from a profile card (permissions.staffActionsFor; [] for non-staff, for yourself and without the
-// profile_staff_actions permission). `target` carries the moderation state the card needs to label its buttons and is
-// only sent with a non-empty list. The admin endpoints the card calls still check everything themselves.
+// profile_staff_actions permission). `visible` says whether the caller may see this person's staff data at all
+// (canViewStaffInfo); `target` carries the moderation state the card needs and is only sent when visible. The admin endpoints the card calls still check everything themselves.
 router.get('/:id/staff-actions', (req, res) => {
   const id = /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
   const row = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) : undefined;
   if (!row) throw new HttpError(404, 'User not found');
+  // Staff data on admins/mods/the owner stays hidden from those below them (permissions.canViewStaffInfo): the card
+  // then hides its Staff section entirely (visible: false).
+  if (row.id === req.user.id || !canViewStaffInfo(req.user, row)) return res.json({ actions: [], visible: false });
   const actions = staffActionsFor(req.user, row, { generalExists: !!globalConversationId('general') });
-  if (!actions.length) return res.json({ actions: [] });
   res.json({
+    visible: true,
     actions,
     assignableRoles: actions.includes('change_role') ? assignableRoles(req.user) : [],
     requireReason: !!getSetting('safety_require_reason'),

@@ -5,7 +5,8 @@ import { MESSAGE_BUCKET, REACTION_BUCKET, RATE_MESSAGE, RATE_REACTION, takeToken
 import { checkNearDuplicate, DUPE_MESSAGE, DUPE_WINDOW_MS, type RecentHash } from './algo/simhash';
 
 // One global ChatHub Durable Object holds every client WebSocket (Hibernation API, so idle sockets cost nothing).
-// Each socket is tagged `user:<id>` (+ `staff` when its user holds review_flags; computed at /ws upgrade). Routing is by user: the Worker resolves who should receive an
+// Each socket is tagged `user:<id>`; its attachment carries `staff` (the user holds review_flags), computed at /ws upgrade
+// and kept current by setStaff (WebSocket tags are fixed at accept, so staff routing reads the attachment). Routing is by user: the Worker resolves who should receive an
 // event (e.g. a conversation's members from D1) and calls hub.send(userIds, event, data).
 // Wire protocol (both directions): JSON text frames {"event": string, "data": any}.
 // Client → server events handled here: typing, message:delivered, presence:refresh (reply event 'presence:list').
@@ -26,7 +27,7 @@ export class ChatHub extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     const wasOnline = this.socketsOf(userId).length > 0;
-    this.ctx.acceptWebSocket(server, staff ? [`user:${userId}`, 'staff'] : [`user:${userId}`]);
+    this.ctx.acceptWebSocket(server, [`user:${userId}`]);
     server.serializeAttachment({ userId, staff } satisfies Attachment);
     if (!wasOnline) this.ctx.waitUntil(this.announcePresence(userId, true));
     this.ctx.waitUntil(this.wakeVoice(false)); // ---- media ---- keep the voice sweeper alarm chain alive
@@ -47,13 +48,29 @@ export class ChatHub extends DurableObject<Env> {
       for (const ws of sockets) this.sendRaw(ws, frame);
     }
   }
-  /** Several sends in one RPC: each item goes to its users (keeps fan-outs to many people at one subrequest). */
-  async sendMany(items: { userIds: number[]; event: string; data: unknown }[]) {
+  /**
+   * Several sends in one RPC: each item goes to its users (keeps fan-outs to many people at one subrequest).
+   * `staff` (user id → holds review_flags) first updates who receives staff events, for role/permission changes.
+   */
+  async sendMany(items: { userIds: number[]; event: string; data: unknown }[], staff?: Record<number, boolean>) {
+    if (staff) this.setStaff(staff);
     for (const it of items) await this.send(it.userIds, it.event, it.data);
+  }
+  /** Re-flags the open sockets of these users as staff or not (already-connected users join/leave without reconnecting). */
+  async setStaff(staff: Record<number, boolean>) {
+    for (const [id, on] of Object.entries(staff)) {
+      for (const ws of this.socketsOf(Number(id))) {
+        const a = ws.deserializeAttachment() as Attachment | null;
+        if (a && a.staff !== !!on) ws.serializeAttachment({ ...a, staff: !!on } satisfies Attachment);
+      }
+    }
+  }
+  private staffSockets() {
+    return this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment | null)?.staff);
   }
   async sendToStaff(event: string, data: unknown) {
     const frame = JSON.stringify({ event, data });
-    for (const ws of this.ctx.getWebSockets('staff')) this.sendRaw(ws, frame);
+    for (const ws of this.staffSockets()) this.sendRaw(ws, frame);
   }
   async broadcast(event: string, data: unknown) {
     const frame = JSON.stringify({ event, data });
@@ -80,7 +97,7 @@ export class ChatHub extends DurableObject<Env> {
     return {
       connections: this.ctx.getWebSockets().length,
       onlineUsers: users.size,
-      staffSockets: this.ctx.getWebSockets('staff').length,
+      staffSockets: this.staffSockets().length,
       pendingReceipts: Object.keys(this.pending).length,
       nextAlarmAt: (await this.ctx.storage.getAlarm()) ?? null,
       hubStartedAt: this.startedAt,
@@ -319,11 +336,12 @@ export async function emitToUsers(env: Env, userIds: number[], event: string, da
   if (!userIds.length) return;
   try { await hub(env).send(userIds, event, data, perUser); } catch (err) { console.warn('[hub] emit failed', (err as Error)?.message); }
 }
-/** Many different payloads in one hub call (e.g. one profile per role holder to their contacts). */
-export async function emitMany(env: Env, items: { userIds: number[]; event: string; data: unknown }[]) {
+/** Many different payloads in one hub call (e.g. one profile per role holder to their contacts), optionally with
+ *  staff-flag updates for those users (see ChatHub.setStaff). */
+export async function emitMany(env: Env, items: { userIds: number[]; event: string; data: unknown }[], staff?: Record<number, boolean>) {
   const list = items.filter((it) => it.userIds.length);
-  if (!list.length) return;
-  try { await hub(env).sendMany(list); } catch (err) { console.warn('[hub] emit failed', (err as Error)?.message); }
+  if (!list.length && !staff) return;
+  try { await hub(env).sendMany(list, staff); } catch (err) { console.warn('[hub] emit failed', (err as Error)?.message); }
 }
 export async function emitToUser(env: Env, userId: number, event: string, data: unknown) {
   return emitToUsers(env, [userId], event, data);
@@ -335,7 +353,7 @@ export async function conversationMemberIds(env: Env, convId: number) {
 export async function emitToConversation(env: Env, convId: number, event: string, data: unknown) {
   return emitToUsers(env, await conversationMemberIds(env, convId), event, data);
 }
-/** Event to every socket of a user who holds review_flags (the `staff` tag). */
+/** Event to every socket of a user who holds review_flags (the `staff` attachment flag). */
 export async function emitToStaff(env: Env, event: string, data: unknown) {
   try { await hub(env).sendToStaff(event, data); } catch { /* ignore */ }
 }

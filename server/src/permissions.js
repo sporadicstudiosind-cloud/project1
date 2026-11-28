@@ -114,6 +114,20 @@ export function canActOn(actor, target, perm) {
   return byRank || customRoleOutranks(actor, target);
 }
 
+/**
+ * Who may VIEW a person's staff-only profile data (moderation notes and flags, the profile card's Staff section).
+ * The owner sees everyone. Otherwise the viewer needs console access (a staff role or any custom-role permission) and
+ * either strictly outranks the target (admins see mods and users) or the target's base role is plain 'user' (mods and
+ * custom-role holders see users only). Admin, mod and owner targets stay hidden from those below them; never yourself
+ * (except the owner). Mirrored in worker/src/permissions.ts (canViewStaffInfo).
+ */
+export function canViewStaffInfo(actor, target) {
+  if (!actor || !target) return false;
+  if (actor.role === 'owner') return true;
+  if (actor.id === target.id || !hasConsoleAccess(actor)) return false;
+  return rankOf(actor.role) > rankOf(target.role) || (target.role ?? 'user') === 'user';
+}
+
 /** Roles the actor may assign: strictly below their own rank. */
 export const assignableRoles = (actor) => ROLES.filter((r) => rankOf(r) < rankOf(actor?.role));
 
@@ -136,7 +150,7 @@ export const STAFF_ACTIONS = Object.freeze([
   ['edit', 'edit_users'], ['change_role', 'manage_roles'], ['custom_roles', 'assign_custom_roles'], ['restore_general', 'edit_users'],
 ]);
 export function staffActionsFor(actor, target, { generalExists = true } = {}) {
-  if (!actor || !target || actor.id === target.id || !can(actor, 'profile_staff_actions')) return [];
+  if (!actor || !target || actor.id === target.id || !can(actor, 'profile_staff_actions') || !canViewStaffInfo(actor, target)) return [];
   const held = new Set(effectivePermissions(actor));
   return STAFF_ACTIONS.filter(([action, perm]) => {
     if (!held.has(perm) || !canActOn(actor, target, perm)) return false;

@@ -14,13 +14,14 @@ import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js
 import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms } from '../socket.js';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
-  mergeRolePermissions, basePermissions, customRoleOutranks,
+  mergeRolePermissions, basePermissions, customRoleOutranks, canViewStaffInfo,
 } from '../permissions.js';
 import customRolesRouter from './custom-roles.js';
 import { invalidateCustomRoles } from '../custom-roles.js';
 import { usernameSchema } from './auth.js';
 import { THEMES, THEME_IDS, parseGranted } from '../themes.js';
 import analyticsRouter from './analytics.js';
+import { deviceSummary, applyDeviceAction } from '../devices.js';
 import systemRouter from './system.js';
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
@@ -826,14 +827,29 @@ router.get('/users/:id', requirePerm('view_users'), (req, res) => {
   const uid = parseId(req.params.id);
   const row = userWithCount(uid);
   if (!row) throw new HttpError(404, 'User not found');
-  const flags = db.prepare(`${flagSelect} WHERE f.user_id = ? ORDER BY f.id DESC LIMIT 100`).all(uid).map((r) => serializeFlag(r.id));
+  // Moderation history (flags) and staff notes only for people the viewer may see staff data on (canViewStaffInfo).
+  const staffInfo = canViewStaffInfo(req.user, row);
+  const flags = staffInfo ? db.prepare(`${flagSelect} WHERE f.user_id = ? ORDER BY f.id DESC LIMIT 100`).all(uid).map((r) => serializeFlag(r.id)) : [];
   const conversations = db.prepare(`SELECT c.id, c.type, c.name,
       (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id) AS member_count
     FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
     WHERE cm.user_id = ? ORDER BY c.updated_at DESC`).all(uid)
     .map((c) => ({ id: c.id, type: c.type, name: c.name, memberCount: c.member_count }));
-  res.json({ user: adminUser(row), flags, conversations, notes: notesOf(uid), general: generalState(uid) });
+  res.json({ user: adminUser(row), flags, conversations, notes: staffInfo ? notesOf(uid) : [], general: generalState(uid), devices: staffInfo ? deviceSummary(uid) : null, ...(staffInfo ? {} : { staffInfoHidden: true }) });
 });
+
+// ---- device bans ----
+// POST /users/:id/devices {action: 'exempt'|'unexempt'|'clear'} -> {devices}. manage_safety (owner). Exempt links are
+// ignored when a device's sign-ups are checked; clear forgets every device this user was seen on.
+const deviceActionSchema = z.object({ action: z.enum(['exempt', 'unexempt', 'clear']) });
+router.post('/users/:id/devices', requirePerm('manage_safety'), validate(deviceActionSchema), (req, res) => {
+  const uid = parseId(req.params.id);
+  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  applyDeviceAction(uid, req.body.action);
+  audit(req.user.id, `user.devices_${req.body.action}`, 'user', uid, {});
+  res.json({ devices: deviceSummary(uid) });
+});
+// ---- end device bans ----
 
 /** The user's own #general state: hidden from their sidebar (archived) and their notification level. */
 function generalState(uid) {
@@ -1080,7 +1096,10 @@ router.post('/owner/transfer', requirePerm('transfer_ownership'), validate(trans
 // GET /users/:id/notes
 router.get('/users/:id/notes', requirePerm('view_users'), (req, res) => {
   const uid = parseId(req.params.id);
-  if (!userRow(uid)) throw new HttpError(404, 'User not found');
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  // Staff notes on admins/mods/the owner stay hidden from those below them (canViewStaffInfo): an empty list, not an error.
+  if (!canViewStaffInfo(req.user, target)) return res.json({ notes: [], staffInfoHidden: true });
   res.json({ notes: notesOf(uid) });
 });
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createApp, makeUser } from './helpers.js';
-import { defaultRolePermissions } from '../src/permissions.js';
+import { defaultRolePermissions, canViewStaffInfo } from '../src/permissions.js';
 
 // GET /api/users/:id/staff-actions: the staff actions a profile card may offer. Same permission and hierarchy rules as
 // the admin endpoints; [] without the profile_staff_actions permission. The first account of this file is the owner.
@@ -135,5 +135,85 @@ describe('GET /api/users/:id/staff-actions', () => {
     expect(await actionsOf(owner, owner)).toEqual([]);
     expect(await actionsOf(adminU, adminU)).toEqual([]);
     expect(await actionsOf(helper, helper)).toEqual([]);
+  });
+});
+
+// Owner decision: mods and custom-role holders may VIEW staff-only profile data (staff section, notes, flags) only on
+// targets whose base role is plain 'user'; admins see mods and users; the owner sees everyone.
+describe('staff data visibility (canViewStaffInfo)', () => {
+  const visibleOf = async (actor, target) => {
+    const res = await actor.agent.get(`/api/users/${target.user.id}/staff-actions`);
+    expect(res.status).toBe(200);
+    return res.body;
+  };
+
+  it('pure helper follows the rank rule', () => {
+    const o = { id: 1, role: 'owner' };
+    const a = { id: 2, role: 'admin' };
+    const a2 = { id: 3, role: 'admin' };
+    const m = { id: 4, role: 'mod' };
+    const u = { id: 5, role: 'user' };
+    expect([o, a, a2, m, u].every((t) => canViewStaffInfo(o, t))).toBe(true);
+    expect([canViewStaffInfo(a, o), canViewStaffInfo(a, a2), canViewStaffInfo(a, m), canViewStaffInfo(a, u)]).toEqual([false, false, true, true]);
+    expect([canViewStaffInfo(m, o), canViewStaffInfo(m, a), canViewStaffInfo(m, { id: 9, role: 'mod' }), canViewStaffInfo(m, u)]).toEqual([false, false, false, true]);
+    expect(canViewStaffInfo(a, a)).toBe(false);
+    expect(canViewStaffInfo(null, u)).toBe(false);
+  });
+
+  it('a mod sees the staff section on users only, even without profile_staff_actions', async () => {
+    const onUser = await visibleOf(modU, userB);
+    expect(onUser.visible).toBe(true);
+    expect(onUser.target).toMatchObject({ id: userB.user.id, role: 'user' });
+    for (const t of [adminU, owner]) {
+      const res = await visibleOf(modU, t);
+      expect(res).toEqual({ actions: [], visible: false });
+    }
+  });
+
+  it('a custom-role holder sees users (even ones with a higher custom role) but never staff', async () => {
+    expect((await visibleOf(helper, userB)).visible).toBe(true);
+    const onHigher = await visibleOf(helper, userC);
+    expect(onHigher.visible).toBe(true);
+    expect(onHigher.actions).toEqual([]); // viewing is not acting
+    for (const t of [modU, adminU, owner]) expect(await visibleOf(helper, t)).toEqual({ actions: [], visible: false });
+  });
+
+  it('an admin sees mods and users, not other admins or the owner; the owner sees everyone', async () => {
+    expect((await visibleOf(adminU, modU)).visible).toBe(true);
+    expect((await visibleOf(adminU, userB)).visible).toBe(true);
+    expect((await visibleOf(adminU, adminB)).visible).toBe(false);
+    expect((await visibleOf(adminU, owner)).visible).toBe(false);
+    for (const t of [adminU, modU, userB]) expect((await visibleOf(owner, t)).visible).toBe(true);
+  });
+
+  it('plain users and yourself -> not visible', async () => {
+    expect((await visibleOf(plain, userB)).visible).toBe(false);
+    expect((await visibleOf(modU, modU)).visible).toBe(false);
+  });
+
+  it('admin notes and flags on staff targets come back empty for those below them', async () => {
+    const note = await owner.agent.post(`/api/admin/users/${adminB.user.id}/notes`).send({ body: 'admin-only note' });
+    expect(note.status).toBe(201);
+    const onUser = await owner.agent.post(`/api/admin/users/${userB.user.id}/notes`).send({ body: 'user note' });
+    expect(onUser.status).toBe(201);
+
+    // Owner: everything.
+    expect((await owner.agent.get(`/api/admin/users/${adminB.user.id}/notes`)).body.notes.map((n) => n.id)).toContain(note.body.note.id);
+    // Another admin: hidden (no error).
+    const byAdmin = await adminU.agent.get(`/api/admin/users/${adminB.user.id}/notes`);
+    expect(byAdmin.status).toBe(200);
+    expect(byAdmin.body.notes).toEqual([]);
+    const detail = await adminU.agent.get(`/api/admin/users/${adminB.user.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.notes).toEqual([]);
+    expect(detail.body.flags).toEqual([]);
+    expect(detail.body.staffInfoHidden).toBe(true);
+    // Mod on an admin: hidden; mod on a user: visible.
+    expect((await modU.agent.get(`/api/admin/users/${adminB.user.id}/notes`)).body.notes).toEqual([]);
+    const modOnUser = await modU.agent.get(`/api/admin/users/${userB.user.id}`);
+    expect(modOnUser.body.notes.map((n) => n.id)).toContain(onUser.body.note.id);
+    expect(modOnUser.body.staffInfoHidden).toBeUndefined();
+    // Admin on a user: visible.
+    expect((await adminU.agent.get(`/api/admin/users/${userB.user.id}/notes`)).body.notes.map((n) => n.id)).toContain(onUser.body.note.id);
   });
 });

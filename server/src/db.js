@@ -420,3 +420,16 @@ CREATE INDEX IF NOT EXISTS idx_messages_conv_deleted ON messages(conversation_id
 CREATE INDEX IF NOT EXISTS idx_messages_conv_attach ON messages(conversation_id, id) WHERE attachment_url IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_conv_system ON messages(conversation_id, id) WHERE kind = 'system';`);
 }
+
+// ---- device bans ---- same as worker/migrations/0026_device_links.sql (idempotent): which accounts signed in from which
+// device (SHA-256 of the random sc_dev cookie id; the raw id is never stored). Used only to pause new sign-ups from a
+// device while an account on it is banned or suspended. exempt = staff chose to ignore this link.
+db.exec(`CREATE TABLE IF NOT EXISTS device_links (
+  device_hash TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  exempt INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (device_hash, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_links_user ON device_links(user_id);`);
