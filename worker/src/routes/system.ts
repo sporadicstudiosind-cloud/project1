@@ -1,4 +1,4 @@
-import { permissionsFor } from '../settings';
+import { permissionsFor, basePermissionsFor } from '../settings';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -22,9 +22,11 @@ const r = new Hono<AppEnv>();
 r.use('*', requireAuth);
 r.use('*', async (c, next) => {
   // Who can see it is the owner's choice (Roles & permissions → view_system); admins by default.
-  const perms = await permissionsFor(c.env, c.get('user'));
+  const user = c.get('user');
+  const [perms, basePerms] = await Promise.all([permissionsFor(c.env, user), basePermissionsFor(c.env, user.role)]);
   if (!perms.includes('view_system')) throw new HttpError(403, 'You do not have permission to see the system view');
   c.set('perms', perms);
+  c.set('basePerms', basePerms);
   await next();
 });
 
