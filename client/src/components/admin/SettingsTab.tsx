@@ -12,6 +12,7 @@ import { KlipyKeyField } from './KlipyKeyField'
 import { CustomEmojiAdmin } from './CustomEmojiAdmin'
 import { ThemeAdmin } from './ThemeAdmin'
 import { VoiceRetentionAdmin } from './VoiceRetentionAdmin' // ---- media ----
+import { ImageScanAdmin } from './ImageScanAdmin' // ---- image scan ----
 import { EditHistoryAdmin } from './EditHistoryAdmin' // ---- chatfx ----
 import '../../themegallery.css'
 
@@ -1001,6 +1002,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
               </div>
             </div>
           </fieldset>
+          <ImageScanAdmin /> {/* ---- image scan ---- */}
           </section>
           )}
 

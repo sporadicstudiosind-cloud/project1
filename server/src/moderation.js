@@ -106,9 +106,10 @@ function applyThresholds(userId) {
 export function flagMessage({
   messageId = null, userId, conversationId = null, body = '', categories = [], severity = 'medium',
   reason = '', source = 'ai', reporterId = null, model = null, silent = false,
+  hide: hideOverride, // ---- image scan ---- explicit hide decision (default: hide unless low severity or hide_flagged is off)
 }) {
   const isReport = source === 'report';
-  const hide = !isReport && severity !== 'low' && !!getSetting('hide_flagged');
+  const hide = !isReport && (hideOverride ?? (severity !== 'low' && !!getSetting('hide_flagged')));
   const flagId = tx(() => {
     const info = db.prepare(`INSERT INTO moderation_flags
       (message_id, user_id, conversation_id, message_body, categories, severity, reason, source, reporter_id, model, status, created_at)

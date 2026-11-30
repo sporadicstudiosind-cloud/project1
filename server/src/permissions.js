@@ -190,6 +190,8 @@ const SETTING_PERMISSION = {
   moderation_batch_wait_seconds: 'manage_ai',
   klipy_api_key: 'manage_ai',
   gifs_enabled: 'manage_ai',
+  image_ai_scan: 'manage_ai', image_ai_model: 'manage_ai', image_ai_autohide: 'manage_ai', // ---- image scan ----
+  image_ai_autohide_confidence: 'manage_ai', image_ai_daily_limit: 'manage_ai', // ---- image scan ----
   blocklist: 'manage_blocklist',
   severe_filter: 'manage_blocklist',
   registration_open: 'manage_invites',

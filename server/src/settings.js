@@ -44,6 +44,13 @@ export const SETTING_DEFAULTS = {
   announcement_ends_at: null,        // ms epoch or null
   klipy_api_key: '',                 // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                // effective only when a KLIPY key is set
+  // ---- image scan ---- AI check of sent photos (image-scan.js; manage_ai). On Node the classifier is a hook (none by default).
+  image_ai_scan: true,               // scan image attachments after sending (never blocks sending)
+  image_ai_model: '@cf/google/gemma-4-26b-a4b-it', // vision model id (Workers AI on the worker)
+  image_ai_autohide: true,           // hide the message pending review on a confident severe verdict
+  image_ai_autohide_confidence: 0.85, // confidence needed to auto-hide (sexual/nudity, gore, self-harm only)
+  image_ai_daily_limit: 300,         // scans per UTC day (0 = no cap)
+  image_ai_usage: { day: '', count: 0 }, // internal counter (one row, one write per scan)
   // v4: roles and guardrails. role_permissions is owner-only; safety_* keys are owner-only.
   role_permissions: defaultRolePermissions(), // { admin: string[], mod: string[] } grantable keys per role (owner has all)
   safety_require_reason: true,       // ban, suspend and delete need a reason (>= 3 chars)
@@ -121,6 +128,8 @@ export function getPublicSettings() {
   }
   return {
     ...s, openrouter_api_key: undefined, gemini_api_key: undefined, klipy_api_key: undefined, ai_usage: undefined,
+    image_ai_usage: undefined, // ---- image scan ----
+    image_ai_scanned_today: s.image_ai_usage?.day === new Date().toISOString().slice(0, 10) ? Number(s.image_ai_usage.count) || 0 : 0,
     ...extra,
     openrouter_key_set: !!k, openrouter_key_hint: hint(k), gemini_key_set: !!g, gemini_key_hint: hint(g),
     // KLIPY: the hint shows only the last 4 characters (the key may come from the env fallback).

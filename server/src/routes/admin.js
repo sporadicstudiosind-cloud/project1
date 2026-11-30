@@ -453,6 +453,12 @@ const settingsSchema = z.strictObject({
   klipy_api_key: z.string().trim().max(200).optional(), // write-only
   gifs_enabled: z.boolean().optional(),
   gemini_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
+  // ---- image scan ---- (manage_ai)
+  image_ai_scan: z.boolean().optional(),
+  image_ai_model: z.string().trim().min(1).max(120).regex(/^[@\w.\-/:]+$/, 'invalid model id').optional(),
+  image_ai_autohide: z.boolean().optional(),
+  image_ai_autohide_confidence: z.number().min(0.5).max(1).optional(),
+  image_ai_daily_limit: z.number().int().min(0).max(100000).optional(),
   openrouter_daily_limit: z.number().int().min(0).max(1000000).optional(),
   gemini_daily_limit: z.number().int().min(0).max(1000000).optional(),
   openrouter_zero_retention: z.boolean().optional(),

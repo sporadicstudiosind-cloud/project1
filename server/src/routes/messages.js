@@ -10,6 +10,7 @@ import { takeFloodToken, checkDuplicate } from '../flood.js'; // ---- algo ----
 import { MESSAGE_MAX_LONG, bodyOverLimit, hasPerk } from '../custom-roles.js';
 import { applyCommand } from '../commands.js'; // ---- chatfx ----
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
+import { queueImageScan } from '../image-scan.js'; // ---- image scan ----
 import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
 import { GIF_URL_RE } from '../gifs.js';
@@ -288,6 +289,8 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
   }
   if (!hidden && ids.length && io) emitMentions(io, id, convId, me, ids);
   if (mode === 'async') void moderateMessage(id);
+  // ---- image scan ---- uploaded photos get an AI check in the background (no-op unless a scanner hook is installed).
+  queueImageScan({ messageId: id, userId: me, conversationId: convId, body, attachment });
   if (!hidden) void notifyNewMessage(id, { origin });
 
   return { status: 201, json: { message: serializeMessage(id, user) } };

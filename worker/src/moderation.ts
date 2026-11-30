@@ -74,6 +74,7 @@ export type FlagOpts = {
   messageId?: number | null; userId: number; conversationId?: number | null; body?: string;
   categories?: readonly string[]; severity?: 'low' | 'medium' | 'high'; reason?: string;
   source?: FlagSource; reporterId?: number | null; model?: string | null; silent?: boolean;
+  hide?: boolean; // ---- image scan ---- explicit hide decision (default: hide unless low severity or hide_flagged is off)
 };
 
 export type FlagRow = {
@@ -187,7 +188,7 @@ export async function flagMessage(env: Env, opts: FlagOpts) {
   } = opts;
   const isReport = source === 'report';
   const s = await getAllSettings(env);
-  const hide =!isReport && severity !== 'low' && !!s.hide_flagged;
+  const hide = !isReport && (opts.hide ?? (severity !== 'low' && !!s.hide_flagged));
   const t = now();
 
   const stmts = [stmt(env.DB, `INSERT INTO moderation_flags

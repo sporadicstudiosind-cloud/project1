@@ -63,6 +63,7 @@ const AI_KEYS = new Set([
   'moderation_enabled', 'name_ai_check', 'moderation_model', 'moderation_provider', 'moderation_fallback', 'moderation_mode',
   'moderation_batch_size', 'moderation_batch_wait_seconds', 'openrouter_api_key', 'openrouter_zero_retention',
   'openrouter_daily_limit', 'gemini_api_key', 'gemini_model', 'gemini_daily_limit', 'workers_ai_model', 'workers_ai_daily_limit', 'groq_api_key', 'groq_model', 'groq_daily_limit', 'cerebras_api_key', 'cerebras_model', 'cerebras_daily_limit', 'mistral_api_key', 'mistral_model', 'mistral_daily_limit', 'klipy_api_key', 'gifs_enabled',
+  'image_ai_scan', 'image_ai_model', 'image_ai_autohide', 'image_ai_autohide_confidence', 'image_ai_daily_limit', // ---- image scan ----
 ]);
 
 // ---------- helpers ----------
@@ -387,6 +388,12 @@ const settingsSchema = z.strictObject({
   default_theme: z.enum(THEME_IDS as [string, ...string[]]).optional(),
   themes_unlock_all: z.boolean().optional(),
   voice_retention_hours: z.number().int().min(0).max(8760).optional(), // ---- media ----
+  // ---- image scan ---- (manage_ai)
+  image_ai_scan: z.boolean().optional(),
+  image_ai_model: z.string().trim().min(1).max(120).regex(/^[@\w.\-/:]+$/, 'invalid model id').optional(),
+  image_ai_autohide: z.boolean().optional(),
+  image_ai_autohide_confidence: z.number().min(0.5).max(1).optional(),
+  image_ai_daily_limit: z.number().int().min(0).max(100000).optional(),
 });
 
 // ---------- stats ----------

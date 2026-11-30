@@ -73,6 +73,13 @@ export const SETTING_DEFAULTS = {
   themes_unlock_all: false,             // everyone gets every theme without unlocking          // users may change their own @handle (PATCH /api/users/me {username})
   klipy_api_key: '',                    // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                   // effective only when a KLIPY key is set
+  // ---- image scan ---- AI check of sent photos (image-scan.ts; manage_ai). Needs moderation_enabled and the AI binding.
+  image_ai_scan: true,                  // scan image attachments after sending (never blocks sending)
+  image_ai_model: '@cf/google/gemma-4-26b-a4b-it', // Workers AI vision model (Gemma 4 accepts image_url parts)
+  image_ai_autohide: true,              // hide the message pending review on a confident severe verdict
+  image_ai_autohide_confidence: 0.85,   // confidence needed to auto-hide (sexual/nudity, gore, self-harm only)
+  image_ai_daily_limit: 300,            // scans per UTC day (0 = no cap); keeps the free neuron allocation for text
+  image_ai_usage: { day: '', count: 0 } as { day: string; count: number }, // internal counter (one row, one write per scan)
 };
 export type Settings = typeof SETTING_DEFAULTS;
 export type SettingKey = keyof Settings;
@@ -113,7 +120,7 @@ export async function setSetting(env: Env, key: SettingKey, value: unknown) {
 export async function getPublicSettings(env: Env, preloaded?: Settings) {
   const s = preloaded ?? (await getAllSettings(env));
   const hint = (x: string) => (x ? `${x.slice(0, 6)}…${x.slice(-4)}` : '');
-  const out: any = { ...s, ai_usage: undefined };
+  const out: any = { ...s, ai_usage: undefined, image_ai_usage: undefined };
   for (const k of SECRET_KEYS) out[k] = undefined;
   Object.assign(out, {
     openrouter_key_set: !!s.openrouter_api_key, openrouter_key_hint: hint(s.openrouter_api_key),
@@ -124,6 +131,7 @@ export async function getPublicSettings(env: Env, preloaded?: Settings) {
     // KLIPY: last 4 characters only in the hint.
     klipy_key_set: !!s.klipy_api_key, klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : '',
     workers_ai_available: !!env.AI,
+    image_ai_scanned_today: s.image_ai_usage?.day === new Date().toISOString().slice(0, 10) ? Number(s.image_ai_usage.count) || 0 : 0, // ---- image scan ----
   });
   return out;
 }

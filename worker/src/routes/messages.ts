@@ -22,6 +22,7 @@ import { isSiteAdmin, isStaff } from '../permissions';
 import { MESSAGE_MAX_LONG, hasPerk, messageMaxFor } from '../custom-roles';
 import { GIF_URL_RE } from '../gifs';
 import { notifyNewMessage } from '../push';
+import { scanMessageImage, scannableKey } from '../image-scan'; // ---- image scan ----
 
 const r = new Hono<AppEnv>();
 
@@ -314,6 +315,10 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
   }
   if (!hidden && ids.length) after(c, () => emitMentions(c.env, mid, convId, { id: me, display_name: user.display_name }, ids));
   if (mode === 'async') after(c, () => queueModeration(c.env, mid));
+  // ---- image scan ---- uploaded photos get an AI check after the response (waitUntil); sending never waits for it.
+  if (scannableKey(attachment)) {
+    after(c, () => scanMessageImage(c.env, { messageId: Number(mid), userId: me, conversationId: convId, body: text, attachment }));
+  }
 
   return { status: 201 as const, json: { message: built.copies[me] } };
 }
