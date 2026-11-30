@@ -61,6 +61,7 @@ export const SETTING_DEFAULTS = {
   allow_username_change: true,
   edit_history_visibility: 'everyone', // ---- chatfx ---- 'everyone' | 'staff' | 'off' (owner only)
   name_ai_check: true,              // ---- name holds ---- AI also checks account names (when moderation is on; manage_ai)
+  deleted_retention_days: 30,       // ---- deleted retention ---- days staff can still view deleted messages (0 = keep nothing; owner only)
   spectating_enabled: true,         // ---- spectate ---- staff with spectate_conversations may watch chats live (owner only; the owner always may)
   severe_filter: true,              // built-in pre-AI slur filter (manage_blocklist)
   spam_dupe_filter: true,           // ---- algo ---- refuse near-duplicate repeats (SimHash, 2 min window; staff exempt) (manage_blocklist)

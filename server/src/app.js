@@ -18,6 +18,7 @@ import featuresRouter from './routes/features.js';
 import adminRouter from './routes/admin.js';
 import graphRouter from './routes/graph.js'; // ---- graph ----
 import adminConversationsRouter from './routes/admin-conversations.js';
+import deletedMessagesRouter from './routes/deleted-messages.js'; // ---- deleted retention ----
 import gifsRouter from './routes/gifs.js';
 import pushRouter from './routes/push.js';
 import emojiRouter from './routes/emoji.js'; // ---- emoji ----
@@ -92,6 +93,7 @@ export function createApp({ io } = {}) {
   app.use('/api/uploads', uploadsRouter);
   app.use(emojiRouter); // ---- emoji ---- (GET /api/emoji, POST/DELETE /api/admin/emoji; before the admin router)
   app.use('/api/admin/conversations', adminConversationsRouter); // list filters + detail view; unmatched paths fall through to adminRouter
+  app.use('/api/admin/messages', deletedMessagesRouter); // ---- deleted retention ---- GET /:id/deleted; the rest falls through
   app.use('/api/admin/graph', graphRouter); // ---- graph ---- social graph (view_user_graph)
   app.use('/api/admin', adminRouter);
   app.use(featuresRouter);

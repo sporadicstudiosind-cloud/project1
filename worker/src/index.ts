@@ -21,6 +21,7 @@ import { vapidConfig } from './push';
 import adminRoutes from './routes/admin';
 import graphRoutes from './routes/graph'; // ---- graph ----
 import adminConversationRoutes from './routes/admin-conversations';
+import deletedMessageRoutes from './routes/deleted-messages'; // ---- deleted retention ----
 import scheduleRoutes from './schedule'; // ---- schedule ----
 import emojiRoutes from './routes/emoji'; // ---- emoji ----
 import { EMBEDDED } from './embedded-assets';
@@ -112,6 +113,7 @@ app.route('/api/push', pushRoutes);
 app.route('/api/uploads', uploadRoutes);
 app.route('/', emojiRoutes); // ---- emoji ---- GET /api/emoji, POST/DELETE /api/admin/emoji (before the admin router)
 app.route('/api/admin/conversations', adminConversationRoutes); // list filters + detail view; unmatched paths fall through
+app.route('/api/admin/messages', deletedMessageRoutes); // ---- deleted retention ---- GET /:id/deleted; the rest falls through
 app.route('/api/admin/graph', graphRoutes); // ---- graph ---- social graph (view_user_graph)
 app.route('/api/admin', adminRoutes);
 app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled

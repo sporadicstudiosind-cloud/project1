@@ -13,13 +13,14 @@ export const ALL_KEYS = Object.freeze([
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
   'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles', 'profile_staff_actions',
-  'view_user_graph', 'lock_names', 'spectate_conversations',
+  'view_user_graph', 'lock_names', 'spectate_conversations', 'view_deleted_messages',
 ]);
 /** Never grantable: the owner has them implicitly and nobody else can hold them. */
 export const OWNER_ONLY = Object.freeze(['manage_permissions', 'manage_safety', 'transfer_ownership']);
 
 const MOD_DEFAULTS = Object.freeze([
   'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
+  'view_deleted_messages', // ---- deleted retention ----
 ]);
 
 // Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
@@ -201,6 +202,7 @@ const SETTING_PERMISSION = {
   announcement_ends_at: 'broadcast',
   role_permissions: 'manage_permissions',
   edit_history_visibility: 'manage_safety', // ---- chatfx ----
+  deleted_retention_days: 'manage_safety', // ---- deleted retention ---- owner only
   spectating_enabled: 'manage_safety', // ---- spectate ---- owner only: turns live spectating off for everyone but the owner
 };
 

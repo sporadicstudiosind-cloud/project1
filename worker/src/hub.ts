@@ -411,8 +411,22 @@ export class ChatHub extends DurableObject<Env> {
       this.voiceDueAt = Date.now() + 60_000;
     }
     if (this.voiceDueAt < Number.MAX_SAFE_INTEGER) at = at == null ? this.voiceDueAt : Math.min(at, this.voiceDueAt);
+    // ---- deleted retention ---- purge kept deletes past deleted_retention_days (<= 5 queries, <= 50 rows per tick;
+    // every PURGE_INTERVAL_MS, sooner while a backlog remains). Keeps the alarm chain alive at that cadence.
+    try {
+      if (Date.now() >= this.deletedDueAt) {
+        const { purgeExpiredDeleted, PURGE_INTERVAL_MS } = await import('./deleted-messages');
+        const p = await purgeExpiredDeleted(this.env);
+        this.deletedDueAt = Date.now() + (p.more ? 5000 : PURGE_INTERVAL_MS);
+      }
+    } catch (err) {
+      console.warn('[hub] deleted-retention purge failed, will retry', (err as Error)?.message);
+      this.deletedDueAt = Date.now() + 10 * 60_000;
+    }
+    at = at == null ? this.deletedDueAt : Math.min(at, this.deletedDueAt);
     if (at != null) await this.ctx.storage.setAlarm(at);
   }
+  private deletedDueAt = 0; // ---- deleted retention ----
   // ---- media ----
   private voiceDueAt = 0;
   /** Settings changed (or a socket connected): make sure an alarm runs soon so the voice sweeper starts/stops. */

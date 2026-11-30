@@ -45,6 +45,7 @@ export const REFS_ALL_SQL = `SELECT url, kind, COUNT(*) AS n FROM (
     UNION ALL SELECT avatar_url, 'groupPhotos' FROM conversations WHERE avatar_url LIKE '/uploads/%'
     UNION ALL SELECT url, 'emoji' FROM custom_emoji WHERE url LIKE '/uploads/%'
     UNION ALL SELECT attachment_url, 'messages' FROM messages WHERE attachment_url IS NOT NULL AND attachment_url LIKE '/uploads/%'
+    UNION ALL SELECT attachment_url, 'messages' FROM deleted_messages WHERE attachment_url IS NOT NULL AND attachment_url LIKE '/uploads/%'
   ) GROUP BY url, kind`;
 /** Each referencing row (kind, id, url) for a json_each(?1) list of URLs: what a delete has to clear. */
 export const REF_ROWS_SQL = `SELECT 'messages' AS kind, id, attachment_url AS url FROM messages WHERE attachment_url IN (SELECT value FROM json_each(?1))

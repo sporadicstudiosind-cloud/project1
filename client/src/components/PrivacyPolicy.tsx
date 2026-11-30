@@ -77,7 +77,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
           <li><strong>People in your chats</strong> see what you send there.</li>
           <li><strong>Site staff</strong> (owner, admins and moderators) review reported and flagged messages. Staff with permission can read any conversation, including DMs and groups they're not in, and can watch one live as messages arrive. Members aren't told when this happens. Every view is logged.</li>
           <li>Staff can see moderation history and staff notes only for people ranked below them (regular members, or lower staff). The owner can see all of it.</li>
-          <li>Staff actions (like bans, deleting files, or opening or watching a chat) are written to an <strong>audit log</strong> that the owner and permitted staff can check.</li>
+          <li>Staff actions (like bans, deleting files, opening or watching a chat, or viewing a deleted message) are written to an <strong>audit log</strong> that the owner and permitted staff can check.</li>
           <li>The <strong>owner</strong> can see activity statistics for accounts and conversations (counts, charts and moderation history, not message contents) for safety review. Flagged messages show a short excerpt saved when they were flagged.</li>
           <li>Chats are not end-to-end encrypted. The owner can technically access stored data.</li>
         </ul>
@@ -134,7 +134,8 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
 
         <h2>Your choices</h2>
         <ul>
-          <li>Edit or delete your messages. Deleting removes the text and attachment.</li>
+          <li>Edit or delete your messages. When you delete a message, it disappears for everyone in the chat.</li>
+          <li>For safety, staff with permission can still view a deleted message (its text and attachment) for up to 30 days after it was deleted. Every view is logged. After that it is permanently erased, along with its file. The owner can shorten this period or turn it off, but not make it longer. The same applies when staff delete a message.</li>
           <li>Hide your profile from Discover and turn off read receipts in Settings → Privacy.</li>
           <li>Clear this site's data in your browser to remove the device cookie and its stored copy.</li>
         </ul>
@@ -142,9 +143,12 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
         <h2>Deleting your account</h2>
         <ul>
           <li>You can delete your account in Settings → Account (you'll need your password).</li>
-          <li>This removes your profile, your messages, reactions, poll votes, group memberships, scheduled messages, push sign-ups, custom roles, moderation flags and staff notes about you, and your device links.</li>
-          <li>If you owned a group, the longest-standing member becomes its owner. Chats with nobody left are deleted.</li>
-          <li>Files you uploaded may stay in storage until an admin clears out unused files.</li>
+          <li>This removes your profile, settings and avatar, every message you sent (in DMs and groups), reactions, poll votes, stars, saved messages, group memberships, scheduled messages, push sign-ups, custom roles, moderation flags and staff notes about you, and your device links.</li>
+          <li>Photos, voice messages and other files you uploaded are deleted from storage too, within minutes. A copy someone else forwarded stays with their message.</li>
+          <li>If someone replied to one of your messages, their reply stays and its quote shows the message as deleted.</li>
+          <li>Messages you deleted earlier that staff could still view are erased immediately too.</li>
+          <li>Groups you made are handed to another member (the longest-standing one) and keep everyone else's messages. Chats with nobody left are deleted, and so are DMs where the other person never wrote anything.</li>
+          <li>Device bans stay in place, and if your account was banned or suspended, sign-ups from its devices stay paused as they would have.</li>
           <li>The audit log of staff actions is kept.</li>
           <li>The site owner has to hand over ownership before deleting their own account.</li>
         </ul>

@@ -27,6 +27,7 @@ import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
 import systemRoutes from './system';
+import { retainStatement } from '../deleted-messages'; // ---- deleted retention ----
 import { deviceSummary, applyDeviceAction } from '../devices';
 import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '../devices'; // ---- device ban ----
 
@@ -202,7 +203,7 @@ function notifyOwner(c: Ctx, s: Settings, actor: UserRow, action: string,
 
 /** Which permission guards one settings key. PATCH /settings checks every key it receives. */
 function keyPermission(k: string): string {
-  if (k.startsWith('safety_') || k === 'edit_history_visibility' || k === 'spectating_enabled') return 'manage_safety'; // ---- chatfx / spectate ----
+  if (k.startsWith('safety_') || k === 'edit_history_visibility' || k === 'spectating_enabled' || k === 'deleted_retention_days') return 'manage_safety'; // ---- chatfx / spectate ----
   if (k === 'role_permissions') return 'manage_permissions';
   if (AI_KEYS.has(k)) return 'manage_ai';
   if (k === 'announcement' || k === 'announcement_starts_at' || k === 'announcement_ends_at') return 'broadcast';
@@ -379,6 +380,7 @@ const settingsSchema = z.strictObject({
   safety_destructive_per_hour: z.number().int().min(0).max(1000).optional(), // owner only
   safety_owner_only_delete: z.boolean().optional(),        // owner only
   safety_transcript_reason: z.boolean().optional(),        // owner only
+  deleted_retention_days: z.number().int().min(0).max(30).optional(), // ---- deleted retention ---- owner only (manage_safety)
   spectating_enabled: z.boolean().optional(),              // ---- spectate ---- owner only (manage_safety)
   safety_notify_owner: z.boolean().optional(),             // owner only
   allow_username_change: z.boolean().optional(),
@@ -1299,9 +1301,12 @@ r.delete('/messages/:id', requirePerm('delete_messages'), async (c) => {
   if (row.deleted_at == null) {
     const s = await getAllSettings(env);
     await assertWithinLimit(env, s, actor, 1);
+    const at = now();
+    const keep = retainStatement(env, s, mid, actor.id, at); // ---- deleted retention ---- copy for staff first
     await batch(db, [
+      ...(keep ? [keep] : []),
       stmt(db, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL
-        WHERE id = ?`, now(), mid),
+        WHERE id = ?`, at, mid),
       stmt(db, 'DELETE FROM reactions WHERE message_id = ?', mid),
       stmt(db, 'DELETE FROM bookmarks WHERE message_id = ?', mid),
       auditStmt(env, actor.id, 'message.delete', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id }),

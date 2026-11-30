@@ -41,6 +41,7 @@ import {
 import './chat/message.css'
 import { openReplies } from './chat/RepliesSheet'
 import { EditedButton } from './chat/EditHistory' // ---- chatfx ----
+import { DeletedContent } from './chat/DeletedContent' // ---- deleted retention ----
 import { SuggestionVotes } from './chat/SuggestionVotes' // ---- algo ----
 import { quickReactions, recordEmojiUse } from '../lib/frecency' // ---- algo ----
 import '../chatfx.css'
@@ -540,6 +541,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readO
             {msg.deleted ? (
               <div className="msg-body" data-testid="message-body">
                 <em>Message deleted</em>
+                <DeletedContent messageId={msg.id} me={me} />{/* ---- deleted retention ---- staff with view_deleted_messages */}
               </div>
             ) : hiddenForMe ? (
               <div className="msg-body moderated-notice" data-testid="moderated-notice">

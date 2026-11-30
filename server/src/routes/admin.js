@@ -26,6 +26,7 @@ import analyticsRouter from './analytics.js';
 import { deviceSummary, applyDeviceAction } from '../devices.js';
 import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '../devices.js'; // ---- device ban ----
 import systemRouter from './system.js';
+import { retainDeletedMessage } from '../deleted-messages.js'; // ---- deleted retention ----
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
 // then the permission named on the route (SPEC-v4 "Permissions"). Hierarchy and guardrails are enforced here too.
@@ -178,9 +179,11 @@ function emitAccount(io, userId) {
 }
 
 /** Soft-deletes a message and its reactions (same effect as the author/moderator delete in messages.js). */
-function softDeleteMessage(mid) {
+function softDeleteMessage(mid, deletedBy) {
+  const at = now();
+  retainDeletedMessage(mid, deletedBy, at); // ---- deleted retention ---- copy for staff before the wipe
   db.prepare(`UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL
-    WHERE id = ?`).run(now(), mid);
+    WHERE id = ?`).run(at, mid);
   db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
   db.prepare('DELETE FROM bookmarks WHERE message_id = ?').run(mid);
 }
@@ -487,6 +490,7 @@ const settingsSchema = z.strictObject({
   safety_destructive_per_hour: z.number().int().min(0).max(1000).optional(),
   safety_owner_only_delete: z.boolean().optional(),
   safety_transcript_reason: z.boolean().optional(),
+  deleted_retention_days: z.number().int().min(0).max(30).optional(), // ---- deleted retention ---- owner only (manage_safety)
   spectating_enabled: z.boolean().optional(),                   // ---- spectate ---- owner only (manage_safety)
   safety_notify_owner: z.boolean().optional(),
   allow_username_change: z.boolean().optional(),
@@ -1351,7 +1355,7 @@ router.delete('/messages/:id', requirePerm('delete_messages'), (req, res) => {
   if (row.deleted_at == null) {
     assertActionBudget(req.user, 1);
     tx(() => {
-      softDeleteMessage(mid);
+      softDeleteMessage(mid, req.user.id);
       audit(req.user.id, 'message.delete', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id });
     });
     broadcastMessage(ioOf(req), row.conversation_id, mid);

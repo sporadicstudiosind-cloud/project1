@@ -12,7 +12,8 @@ import {
 import { serializeMessage, serializeMessageForViewers, serializeMessages } from '../serialize';
 import { emitToUsers, floodGuard } from '../hub';
 import { simhash, dupeEligible } from '../algo/simhash'; // ---- algo ----
-import { getSetting, audit, permissionsFor } from '../settings';
+import { getSetting, getAllSettings, audit, permissionsFor } from '../settings';
+import { retainStatement } from '../deleted-messages'; // ---- deleted retention ----
 import { applyCommand } from '../commands'; // ---- chatfx ----
 import { isModerationActive, queueModeration, classifyNow, flagMessage } from '../moderation';
 import { saveMentions, emitMentions } from '../mentions';
@@ -378,8 +379,11 @@ r.delete('/:messageId', async (c) => {
   const isGroupMod = conv.type === 'group' && ['owner', 'admin'].includes(member.role);
   if (!isAuthor && !isGroupMod) throw new HttpError(403, 'Not allowed to delete this message');
   if (row.deleted_at == null) {
+    const at = now();
+    const keep = retainStatement(c.env, await getAllSettings(c.env), mid, user.id, at); // ---- deleted retention ---- copy for staff first
     await batch(c.env.DB, [
-      stmt(c.env.DB, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`, now(), mid),
+      ...(keep ? [keep] : []),
+      stmt(c.env.DB, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`, at, mid),
       stmt(c.env.DB, 'DELETE FROM reactions WHERE message_id = ?', mid),
       stmt(c.env.DB, 'DELETE FROM message_edits WHERE message_id = ?', mid), // ---- chatfx ----
       stmt(c.env.DB, 'DELETE FROM suggestion_votes WHERE message_id = ?', mid), // ---- algo ----

@@ -15,6 +15,7 @@ import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
 import { GIF_URL_RE } from '../gifs.js';
 import { notifyNewMessage } from '../push.js';
+import { retainDeletedMessage } from '../deleted-messages.js'; // ---- deleted retention ----
 
 // Mounted at /api/conversations/:id/messages
 const router = Router({ mergeParams: true });
@@ -352,8 +353,10 @@ router.delete('/:messageId', (req, res) => {
   if (!isAuthor && !isGroupMod) throw new HttpError(403, 'Not allowed to delete this message');
   if (row.deleted_at == null) {
     tx(() => {
+      const at = now();
+      retainDeletedMessage(mid, req.user.id, at); // ---- deleted retention ---- copy for staff before the wipe
       db.prepare(`UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL WHERE id = ?`)
-        .run(now(), mid);
+        .run(at, mid);
       db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
       db.prepare('DELETE FROM message_edits WHERE message_id = ?').run(mid); // ---- chatfx ----
       db.prepare('DELETE FROM suggestion_votes WHERE message_id = ?').run(mid); // ---- algo ----

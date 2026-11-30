@@ -7,6 +7,8 @@ import type { Message } from '../../../types'
 import { confirmDialog } from '../../../ui'
 import { fmtDateTime, Guard, Notice, useNotice } from '../shared'
 import { convApi, lacksPermission, type TranscriptFilter } from './api'
+import { DeletedContent } from '../../chat/DeletedContent' // ---- deleted retention ----
+import { store } from '../../../store' // ---- deleted retention ----
 
 const MSG_PAGE = 50
 /** Within this many px of the top, the transcript loads the next older page. */
@@ -213,7 +215,9 @@ function MessageCard({
         {m.moderation?.status === 'flagged' && <span className="status-chip flag-open"><span aria-hidden="true">⚑ </span>Flagged</span>}
       </header>
       <div className="t-body">
-        {m.deleted ? <em className="muted-text">Message deleted</em> : m.body ? renderMarkdown(m.body) : null}
+        {m.deleted ? (
+          <><em className="muted-text">Message deleted</em><DeletedContent messageId={m.id} me={store.getState().me} /></>
+        ) : m.body ? renderMarkdown(m.body) : null}
       </div>
       {!m.deleted && m.attachment && (
         <a className="cv-attach" href={m.attachment.url} target="_blank" rel="noreferrer">

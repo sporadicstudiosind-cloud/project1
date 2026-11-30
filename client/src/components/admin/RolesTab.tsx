@@ -17,7 +17,7 @@ interface Area {
 /** Permission keys grouped by the area they touch, with plain-language descriptions. */
 export const AREAS: Area[] = [
   { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles', 'assign_custom_roles', 'manage_custom_roles', 'profile_staff_actions', 'lock_names'] },
-  { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'manage_blocklist'] },
+  { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'view_deleted_messages', 'manage_blocklist'] },
   { id: 'content', title: 'Content', blurb: 'Reading private conversations and sending announcements.', keys: ['view_conversations', 'spectate_conversations', 'broadcast'] },
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
   { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_user_graph', 'view_system'] },
@@ -39,6 +39,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   review_flags: 'Uphold or dismiss AI and member reports in the moderation queue.',
   hide_messages: 'Hide a message from members. It can be shown again.',
   delete_messages: 'Delete a message for everyone. This cannot be undone.',
+  view_deleted_messages: 'See what a deleted message said (kept for the retention period, then erased). Each view is logged.',
   manage_blocklist: 'Edit blocked words and phrases, and test them against text.',
   view_conversations: 'Read private conversation transcripts. The owner can require a reason each time.',
   spectate_conversations: 'Watch any chat in real time, read-only.',

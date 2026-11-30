@@ -38,6 +38,7 @@ export const PERMISSION_LABEL: Record<string, string> = {
   profile_staff_actions: 'Use staff actions from profile cards',
   lock_names: 'Lock names',
   spectate_conversations: 'Spectate conversations live',
+  view_deleted_messages: 'View deleted messages',
   manage_permissions: 'Manage role permissions (owner only)',
   manage_safety: 'Manage safety settings (owner only)',
   transfer_ownership: 'Transfer ownership (owner only)',

@@ -1,0 +1,50 @@
+/* ---- deleted retention ---- staff view of a deleted message's kept content (DeletedContent.tsx). */
+.dc-view { display: inline-flex; align-items: baseline; gap: 6px; margin-left: 6px; font-style: normal; }
+.dc-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, #6d5efc);
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dc-link:disabled { opacity: 0.6; cursor: default; }
+.dc-error { color: var(--danger, #e5484d); font-size: 0.85em; }
+.deleted-content {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--danger, #e5484d);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger, #e5484d) 7%, transparent);
+  color: var(--text-muted, inherit);
+  font-style: normal;
+  text-align: left;
+  max-width: 100%;
+}
+.dc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 0.8em; }
+.dc-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger, #e5484d);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.9em;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.dc-muted { color: var(--text-faint, var(--text-muted, inherit)); }
+.dc-body {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.dc-thumb { display: inline-block; margin-top: 6px; }
+.dc-thumb img { display: block; max-width: 180px; max-height: 140px; border-radius: 6px; opacity: 0.75; filter: grayscale(0.4); }
+.dc-file { display: inline-block; margin-top: 6px; color: inherit; font-size: 0.9em; }
+.dc-file-gone { margin-top: 6px; font-size: 0.85em; font-style: italic; }
+.dc-foot { margin-top: 4px; font-size: 0.75em; }

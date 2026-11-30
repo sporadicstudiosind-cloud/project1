@@ -83,7 +83,7 @@ export function TermsOfService({ onClose }: { onClose: () => void }) {
 
         <h2>Moderation</h2>
         <ul>
-          <li>Messages are checked by a word filter and an automated AI, and real people on the staff (the owner, admins and moderators) review what gets flagged or reported. Staff with permission can also read or watch any chat, and every view is logged (see the Privacy Policy).</li>
+          <li>Messages are checked by a word filter and an automated AI, and real people on the staff (the owner, admins and moderators) review what gets flagged or reported. Staff with permission can also read or watch any chat, and can view deleted messages for up to 30 days after they were deleted. Every view is logged (see the Privacy Policy).</li>
           <li>If you break the rules, staff may give you a <strong>warning</strong>, hide or delete messages, or add <strong>strikes</strong> to your account.</li>
           <li>Enough strikes can lead to an automatic <strong>suspension</strong> (a time-out) or a <strong>ban</strong>. Staff can also suspend or ban accounts directly, or delete them.</li>
           <li>While an account on a device is suspended or banned, new sign-ups from that device are paused. Signing in to other existing accounts still works.</li>

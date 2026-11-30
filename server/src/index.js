@@ -5,6 +5,7 @@ import { attachSocket } from './socket.js';
 import { setModerationIo } from './moderation.js';
 import { startVoiceRetentionSweeper } from './voice-retention.js'; // ---- media ----
 import { startScheduleSweeper } from './schedule.js'; // ---- schedule ----
+import { startDeletedRetentionSweeper } from './deleted-messages.js'; // ---- deleted retention ----
 
 const PORT = Number(process.env.PORT || 3001);
 const app = createApp();
@@ -19,6 +20,7 @@ attachSocket(io);
 setModerationIo(io);
 startScheduleSweeper(io); // ---- schedule ----
 startVoiceRetentionSweeper(io); // ---- media ----
+startDeletedRetentionSweeper(); // ---- deleted retention ---- hourly purge of expired kept deletes
 
 const shutdown = () => { io.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); };
 process.on('SIGTERM', shutdown);
