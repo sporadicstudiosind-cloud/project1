@@ -25,6 +25,15 @@ function hiddenUser(u) {
   };
 }
 
+// ---- account purge ---- Author of a reply placeholder (account-purge.js): the message of a deleted account that
+// someone replied to stays as an empty, deleted row with no user, so the reply's quote still resolves.
+export const DELETED_ACCOUNT_NAME = 'Deleted account';
+export const deletedAuthor = () => ({
+  id: 0, username: '', displayName: DELETED_ACCOUNT_NAME, bio: '', avatarColor: '#64748b', avatarUrl: null,
+  status: 'offline', lastSeen: null, online: false, role: 'user', customStatus: null, bannerColor: null,
+  customRoles: [], nameColor: null,
+});
+
 /** `reveal`: the account itself and staff views (admin panel) see the real name of a name-held account. */
 export function toPublicUser(u, { reveal = false } = {}) {
   if (!u) return null;
@@ -131,7 +140,7 @@ export function serializeMessageRow(m, viewer = null) {
   const map = new Map();
   for (const r of rx) { if (!map.has(r.emoji)) map.set(r.emoji, []); map.get(r.emoji).push(r.user_id); }
   return {
-    id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userById.get(m.user_id)),
+    id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userById.get(m.user_id)) ?? (m.user_id == null && m.kind !== 'system' ? deletedAuthor() : null),
     body: blank ? '' : m.body, replyTo,
     attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
     createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,

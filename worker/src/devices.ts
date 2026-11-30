@@ -64,11 +64,17 @@ export async function linkDevice(db: D1Database, deviceId: string, userId: numbe
 
 /** Id of a currently banned/suspended, non-exempt account linked to this device, or null. */
 export async function blockingAccountFor(db: D1Database, deviceId: string): Promise<number | null> {
+  const hash = await hashDevice(deviceId);
+  const t = Date.now();
   const row = await first<{ id: number }>(db, `SELECT u.id FROM device_links d JOIN users u ON u.id = d.user_id
     WHERE d.device_hash = ? AND d.exempt = 0
       AND (u.banned_at IS NOT NULL OR (u.suspended_until IS NOT NULL AND u.suspended_until > ?))
-    LIMIT 1`, await hashDevice(deviceId), Date.now());
-  return row?.id ?? null;
+    LIMIT 1`, hash, t);
+  if (row) return row.id;
+  // ---- account purge ---- a deleted banned/suspended account keeps the pause (device_signup_holds, migration 0033)
+  const hold = await first<{ user_id: number | null }>(db,
+    'SELECT user_id FROM device_signup_holds WHERE device_hash = ? AND (until IS NULL OR until > ?)', hash, t);
+  return hold ? (hold.user_id ?? 0) : null;
 }
 
 /** Admin summary for a user: linked device count, how many are exempt, and whether they currently block sign-ups. */

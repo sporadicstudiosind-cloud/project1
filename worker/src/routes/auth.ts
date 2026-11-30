@@ -13,6 +13,8 @@ import { bannedDeviceFresh, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_
 import { emitConversationRefresh, disconnectUser, emitToUsers, conversationMemberIds } from '../hub';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
+import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
+import { wakeAccountPurge } from '../hub'; // ---- account purge ----
 
 const r = new Hono<AppEnv>();
 
@@ -235,27 +237,11 @@ r.delete('/account', requireAuth, async (c) => {
   if (user.role === 'owner') throw new HttpError(400, 'Transfer ownership before deleting your account');
   const uid = user.id;
   const db = c.env.DB;
-  const memberRows = await all<{ conversation_id: number; role: string }>(db,
-    'SELECT conversation_id, role FROM conversation_members WHERE user_id = ?', uid);
-  const memberOf = memberRows.map((m) => m.conversation_id);
-  const ownedIds = memberRows.filter((m) => m.role === 'owner').map((m) => m.conversation_id);
-
-  // Same order as the Node server, as one atomic batch:
-  //  1. delete the user (cascades memberships, messages, reactions);
-  //  2. if a group they owned has no owner left, promote its oldest member;
-  //  3. drop conversations that have no members left.
-  await batch(db, [
-    stmt(db, 'DELETE FROM user_custom_roles WHERE user_id = ?', uid), // FK cascade covers it too; explicit for clarity
-    stmt(db, 'DELETE FROM users WHERE id = ?', uid),
-    stmt(db, `UPDATE conversation_members SET role = 'owner'
-      WHERE conversation_id IN (SELECT value FROM json_each(?)) AND user_id = (
-        SELECT m2.user_id FROM conversation_members m2 WHERE m2.conversation_id = conversation_members.conversation_id
-        ORDER BY m2.joined_at, m2.user_id LIMIT 1
-      ) AND NOT EXISTS (SELECT 1 FROM conversation_members o WHERE o.conversation_id = conversation_members.conversation_id AND o.role = 'owner')`,
-      JSON.stringify(ownedIds)),
-    stmt(db, `DELETE FROM conversations WHERE id IN (SELECT value FROM json_each(?))
-      AND is_global = 0 AND NOT EXISTS (SELECT 1 FROM conversation_members x WHERE x.conversation_id = conversations.id)`, JSON.stringify(memberOf)),
-  ]);
+  // ---- account purge ---- everything the account owns, in one batch (see account-purge.ts); files and kept deletes
+  // follow in chunks from the ChatHub alarm.
+  const { statements, survivors: memberOf } = await eraseAccountStatements(c.env, uid, { source: 'self' });
+  await batch(db, statements);
+  later(c, wakeAccountPurge(c.env));
   await disconnectUser(c.env, uid);
 
   // Tell the remaining members of each surviving conversation to refetch it (bounded cost, after the response).

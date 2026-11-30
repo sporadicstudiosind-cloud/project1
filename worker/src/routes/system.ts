@@ -9,6 +9,7 @@ import { isSiteAdmin } from '../permissions';
 import { loadAi, providerStatus } from '../ai-providers';
 import { hub } from '../hub';
 import { storageDriver } from '../storage';
+import { purgeStatus } from '../account-purge'; // ---- account purge ----
 import { query, type Ctx } from '../http';
 import {
   LIST_KINDS, LIST_SORTS, PURGE_KINDS, summarize, fullInventory, listFiles, deleteFiles, purgeFiles, isUploadKey,
@@ -76,6 +77,12 @@ r.get('/storage', async (c) => {
     files: { measured, count: f.count, bytes: f.bytes, byKind: f.byKind },
     retention: { voiceRetentionHours: Number(ai.s.voice_retention_hours) || 0 },
   });
+});
+
+// ---- account purge ---- GET /account-purge (owner only): purge jobs, queued files, retroactive sweep progress.
+r.get('/account-purge', async (c) => {
+  if (c.get('user').role !== 'owner') throw new HttpError(403, 'Only the owner can see this');
+  return c.json(await purgeStatus(c.env));
 });
 
 r.get('/status', async (c) => {

@@ -32,6 +32,12 @@ function hiddenUser(u: any) {
 }
 
 /** `reveal`: the account itself and staff views (admin panel) see the real name of a name-held account. */
+// ---- account purge ---- Author of a reply placeholder (account-purge.ts), as on the Node server.
+export const deletedAuthor = () => ({
+  id: 0, username: '', displayName: 'Deleted account', bio: '', avatarColor: '#64748b', avatarUrl: null,
+  status: 'offline', lastSeen: null, online: false, role: 'user', customStatus: null, bannerColor: null,
+  customRoles: [], nameColor: null,
+});
 export function toPublicUser(u: any, online: Set<number> = new Set(), { reveal = false }: { reveal?: boolean } = {}) {
   if (!u) return null;
   if (isNameHeld(u) && !reveal) return hiddenUser(u);
@@ -156,7 +162,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
       };
     }
     return {
-      id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online),
+      id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online) ?? (m.user_id == null && m.kind !== 'system' ? deletedAuthor() : null), // ---- account purge ----
       body: blank ? '' : m.body,
       replyTo: r ? withReplyHidden({ id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra ? (isNameHeld(ra) ? HIDDEN_USER_NAME : ra.display_name) : 'Deleted user' } }, r.hidden_at != null) : null,
       attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,

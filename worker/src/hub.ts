@@ -424,7 +424,29 @@ export class ChatHub extends DurableObject<Env> {
       this.deletedDueAt = Date.now() + 10 * 60_000;
     }
     at = at == null ? this.deletedDueAt : Math.min(at, this.deletedDueAt);
+    // ---- account purge ---- deleted accounts' kept deletes + stored files, then the one-time retroactive sweep
+    // (<= ~6 queries and one storage call per tick; every second while there is work, else every 6 hours).
+    try {
+      if (Date.now() >= this.purgeDueAt) {
+        const { accountPurgeTick } = await import('./account-purge');
+        const next = await accountPurgeTick(this.env);
+        this.purgeDueAt = Date.now() + (next ?? 6 * 60 * 60_000);
+      }
+    } catch (err) {
+      console.warn('[hub] account purge failed, will retry', (err as Error)?.message);
+      this.purgeDueAt = Date.now() + 60_000;
+    }
+    at = at == null ? this.purgeDueAt : Math.min(at, this.purgeDueAt);
     if (at != null) await this.ctx.storage.setAlarm(at);
+  }
+  // ---- account purge ----
+  private purgeDueAt = 0;
+  /** An account was deleted: run the purge within a second. */
+  async wakePurge() {
+    this.purgeDueAt = 0;
+    const at = Date.now() + 1000;
+    const current = await this.ctx.storage.getAlarm();
+    if (current == null || current > at) await this.ctx.storage.setAlarm(at);
   }
   private deletedDueAt = 0; // ---- deleted retention ----
   // ---- media ----
@@ -485,6 +507,10 @@ export async function floodGuard(env: Env, userId: number, kind: 'msg' | 'rx', s
   const { HttpError } = await import('./http');
   if (r.reason === 'rate_limited') throw new HttpError(429, r.error, { retryAfter: r.retryAfter, reason: r.reason });
   throw new HttpError(429, r.error, { reason: r.reason });
+}
+/** ---- account purge ---- Starts the chunked purge of a just-deleted account (ChatHub alarm). */
+export async function wakeAccountPurge(env: Env) {
+  try { await hub(env).wakePurge(); } catch (err) { console.warn('[hub] purge wake failed', (err as Error)?.message); }
 }
 export async function disconnectUser(env: Env, userId: number) {
   try { await hub(env).disconnect(userId); } catch { /* ignore */ }

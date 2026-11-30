@@ -17,6 +17,7 @@ import { onlineUserCount } from '../socket.js';
 import {
   LIST_KINDS, LIST_SORTS, PURGE_KINDS, summarize, fullInventory, listFiles, deleteFiles, purgeFiles, isUploadKey,
 } from '../storage-admin.js';
+import { purgeStatus } from '../account-purge.js'; // ---- account purge ----
 
 // Admin+ (owner or admin) storage and system view. Mounted at /api/admin/system. Mirrored in worker/src/routes/system.ts
 // so both backends return the same JSON (Cloudflare-only fields are null on Node, Node-only fields are null on the Worker).
@@ -70,6 +71,13 @@ router.get('/storage', (_req, res) => {
     files: { measured: true, count: f.count, bytes: f.bytes, byKind: f.byKind },
     retention: { voiceRetentionHours: Number(getSetting('voice_retention_hours')) || 0 },
   });
+});
+
+// ---- account purge ---- GET /account-purge (owner only): deleted-account purge jobs, queued files and the one-time
+// retroactive sweep's progress. Counts and timestamps only.
+router.get('/account-purge', (req, res) => {
+  if (req.user.role !== 'owner') throw new HttpError(403, 'Only the owner can see this');
+  res.json(purgeStatus());
 });
 
 router.get('/status', (req, res) => {

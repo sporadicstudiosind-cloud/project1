@@ -27,6 +27,8 @@ import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
 import systemRoutes from './system';
+import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
+import { wakeAccountPurge } from '../hub'; // ---- account purge ----
 import { retainStatement } from '../deleted-messages'; // ---- deleted retention ----
 import { deviceSummary, applyDeviceAction } from '../devices';
 import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '../devices'; // ---- device ban ----
@@ -989,29 +991,11 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   requireReason(s, reason);
   await assertWithinLimit(env, s, actor, 1);
 
-  // Conversations that will still have members after the delete (their members get a refreshed view below).
-  const survivors = await all<{ id: number }>(db, `SELECT cm.conversation_id AS id FROM conversation_members cm
-    WHERE cm.user_id = ? AND EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = cm.conversation_id AND y.user_id != ?)`, uid, uid);
-  const on = await online(c);
-
-  await batch(db, [
-    // 1. Promote the oldest other member in each group this user owned, when no other owner remains.
-    stmt(db, `UPDATE conversation_members SET role = 'owner'
-      WHERE conversation_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ? AND role = 'owner')
-        AND user_id != ?
-        AND user_id = (SELECT x.user_id FROM conversation_members x WHERE x.conversation_id = conversation_members.conversation_id
-          AND x.user_id != ? ORDER BY x.joined_at, x.user_id LIMIT 1)
-        AND NOT EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = conversation_members.conversation_id
-          AND y.role = 'owner' AND y.user_id != ?)`, uid, uid, uid, uid),
-    // 2. Drop groups/DMs that have no other member (before the user row, and so their memberships, are gone).
-    stmt(db, `DELETE FROM conversations WHERE id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?)
-      AND is_global = 0 AND NOT EXISTS (SELECT 1 FROM conversation_members y WHERE y.conversation_id = conversations.id AND y.user_id != ?)`, uid, uid),
-    // 3. Cascades remove memberships, messages, reactions for this user (custom role assignments explicitly too).
-    stmt(db, 'DELETE FROM user_custom_roles WHERE user_id = ?', uid),
-    stmt(db, 'DELETE FROM users WHERE id = ?', uid),
-    auditStmt(env, actor.id, 'user.delete', 'user', uid, { username: target.username, reason }),
-  ]);
-
+  // ---- account purge ---- everything the account owns + the audit row, in one batch (see account-purge.ts).
+  const { statements, survivors: survivorIds } = await eraseAccountStatements(env, uid, { source: 'admin' });
+  await batch(db, [...statements, auditStmt(env, actor.id, 'user.delete', 'user', uid, { username: target.username, reason })]);
+  later(c, wakeAccountPurge(env));
+  const survivors = survivorIds.map((id) => ({ id }));
   await disconnectUser(env, uid);
   // Refresh each surviving conversation for its remaining members (one serialization per conversation, after the response).
   later(c, (async () => {

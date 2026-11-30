@@ -54,13 +54,27 @@ export function linkDevice(deviceId, userId) {
     WHERE device_links.last_seen < excluded.last_seen - ?`).run(hash, userId, t, t, TOUCH_EVERY_MS);
 }
 
-/** Id of a currently banned/suspended, non-exempt account linked to this device, or null. */
+// ---- account purge ---- Same as worker/migrations/0033_account_purge.sql: when a banned or suspended account is
+// deleted, its device links go with it, so the sign-up pause is kept here instead (until the suspension would have
+// ended; NULL = the account was banned). user_id = the deleted account (no FK). Written by account-purge.js.
+db.exec(`CREATE TABLE IF NOT EXISTS device_signup_holds (
+  device_hash TEXT PRIMARY KEY,
+  user_id INTEGER,
+  until INTEGER,
+  created_at INTEGER NOT NULL
+);`);
+
+/** Id of a currently banned/suspended, non-exempt account linked to this device (or of a deleted one that was), or null. */
 export function blockingAccountFor(deviceId) {
+  const hash = hashDevice(deviceId);
+  const t = now();
   const row = db.prepare(`SELECT u.id FROM device_links d JOIN users u ON u.id = d.user_id
     WHERE d.device_hash = ? AND d.exempt = 0
       AND (u.banned_at IS NOT NULL OR (u.suspended_until IS NOT NULL AND u.suspended_until > ?))
-    LIMIT 1`).get(hashDevice(deviceId), now());
-  return row?.id ?? null;
+    LIMIT 1`).get(hash, t);
+  if (row) return row.id;
+  const hold = db.prepare('SELECT user_id FROM device_signup_holds WHERE device_hash = ? AND (until IS NULL OR until > ?)').get(hash, t);
+  return hold ? (hold.user_id ?? 0) : null;
 }
 
 /** Admin summary for a user: linked device count, how many are exempt, and whether they currently block sign-ups. */

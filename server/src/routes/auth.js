@@ -13,6 +13,7 @@ import { requireAuth, validate, HttpError } from '../middleware.js';
 import { audit } from '../settings.js';
 import { assertNameAllowed } from '../name-holds.js';
 import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices.js';
+import { eraseAccount, kickAccountPurge } from '../account-purge.js'; // ---- account purge ----
 import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from '../devices.js'; // ---- device ban ----
 
 const router = Router();
@@ -208,27 +209,9 @@ router.delete('/account', requireAuth, sensitiveLimiter, validate(deleteAccountS
     throw new HttpError(401, 'Password is incorrect');
   }
   const uid = req.user.id;
-  tx(() => {
-    const memberOf = db.prepare('SELECT conversation_id FROM conversation_members WHERE user_id = ?').all(uid)
-      .map((r) => r.conversation_id);
-    const ownedIds = db.prepare("SELECT conversation_id FROM conversation_members WHERE user_id = ? AND role = 'owner'")
-      .all(uid).map((r) => r.conversation_id);
-
-    // Cascades remove membership, messages, reactions for this user.
-    db.prepare('DELETE FROM users WHERE id = ?').run(uid);
-
-    // If the deleted user owned a group with members left and no other owner, promote the oldest member.
-    const promote = db.prepare(`UPDATE conversation_members SET role = 'owner'
-      WHERE conversation_id = ? AND user_id = (
-        SELECT user_id FROM conversation_members WHERE conversation_id = ? ORDER BY joined_at, user_id LIMIT 1
-      ) AND NOT EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = ? AND role = 'owner')`);
-    for (const cid of ownedIds) promote.run(cid, cid, cid);
-
-    // Drop conversations that have no members left.
-    const count = db.prepare('SELECT COUNT(*) AS n FROM conversation_members WHERE conversation_id = ?');
-    const delConv = db.prepare('DELETE FROM conversations WHERE id = ? AND is_global = 0');
-    for (const cid of memberOf) if (count.get(cid).n === 0) delConv.run(cid);
-  });
+  // ---- account purge ---- everything the account owns (see account-purge.js); files go in chunks right after.
+  const memberOf = eraseAccount(uid, { source: 'self' });
+  kickAccountPurge();
   invalidateCustomRoles(); // their custom role assignments went with the cascade
   const io = req.app.get('io');
   if (io) {
