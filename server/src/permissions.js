@@ -13,7 +13,7 @@ export const ALL_KEYS = Object.freeze([
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
   'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles', 'profile_staff_actions',
-  'view_user_graph',
+  'view_user_graph', 'lock_names',
 ]);
 /** Never grantable: the owner has them implicitly and nobody else can hold them. */
 export const OWNER_ONLY = Object.freeze(['manage_permissions', 'manage_safety', 'transfer_ownership']);
@@ -23,7 +23,7 @@ const MOD_DEFAULTS = Object.freeze([
 ]);
 
 // Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
-const ADMIN_OFF = new Set(['view_analytics', 'manage_custom_roles', 'view_user_graph']);
+const ADMIN_OFF = new Set(['view_analytics', 'manage_custom_roles', 'view_user_graph', 'lock_names']);
 export const defaultRolePermissions = () => ({ admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS] });
 
 export const rankOf = (role) => RANK[role] ?? 0;
@@ -143,11 +143,13 @@ export const assignableRoles = (actor) => ROLES.filter((r) => rankOf(r) < rankOf
  *   change_role     PATCH /admin/users/:id {role}                 manage_roles (+ a role it may assign other than the current one)
  *   custom_roles    POST/DELETE /admin/users/:id/custom-roles     assign_custom_roles
  *   restore_general POST  /admin/users/:id/general/reset          edit_users (+ #general exists)
+ *   lock_name       POST  /admin/users/:id/name-lock {locked}     lock_names
  * Mirrored in worker/src/permissions.ts (staffActionsFor).
  */
 export const STAFF_ACTIONS = Object.freeze([
   ['suspend', 'suspend_users'], ['ban', 'ban_users'], ['logout', 'logout_users'], ['reset_password', 'reset_passwords'],
   ['edit', 'edit_users'], ['change_role', 'manage_roles'], ['custom_roles', 'assign_custom_roles'], ['restore_general', 'edit_users'],
+  ['lock_name', 'lock_names'],
 ]);
 export function staffActionsFor(actor, target, { generalExists = true } = {}) {
   if (!actor || !target || actor.id === target.id || !can(actor, 'profile_staff_actions') || !canViewStaffInfo(actor, target)) return [];
@@ -176,6 +178,7 @@ const SETTING_PERMISSION = {
   mistral_model: 'manage_ai',
   mistral_daily_limit: 'manage_ai',
   moderation_enabled: 'manage_ai',
+  name_ai_check: 'manage_ai',
   moderation_model: 'manage_ai',
   moderation_provider: 'manage_ai',
   moderation_fallback: 'manage_ai',

@@ -74,8 +74,11 @@ export function StrikesTimeline({ flags, strikes }: { flags: Flag[] | null; stri
 
 /** Private notes and formal warnings. A warning is pushed to the user live. */
 // ---- v4:CLIENT-ADMIN ----
-/** `warnReason` explains why warnings are unavailable (they need Suspend users); notes stay open to anyone who can view the user. */
-export function NotesSection({ userId, onChanged, warnReason = null }: { userId: number; onChanged: () => void; warnReason?: string | null }) {
+/**
+ * Notes stay open to anyone who can view the user. Warnings (sending and deleting) need Suspend users: without `canWarn`
+ * those controls are not rendered at all. `warnReason` explains a hierarchy block on an otherwise permitted warning.
+ */
+export function NotesSection({ userId, onChanged, canWarn = false, warnReason = null }: { userId: number; onChanged: () => void; canWarn?: boolean; warnReason?: string | null }) {
   const notes = useLoader(() => adminUx2Api.userNotes(userId), [userId])
   const [body, setBody] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -152,11 +155,13 @@ export function NotesSection({ userId, onChanged, warnReason = null }: { userId:
               <span className="muted-text">{fmtDateTime(n.createdAt)}</span>
             </div>
             <p className="ux2-note-body">{n.body}</p>
-            <div className="ux2-note-foot">
-              <button type="button" className="btn small ghost danger" data-testid="admin-note-delete" onClick={() => void remove(n)}>
-                Delete
-              </button>
-            </div>
+            {(n.kind !== 'warning' || canWarn) && (
+              <div className="ux2-note-foot">
+                <button type="button" className="btn small ghost danger" data-testid="admin-note-delete" onClick={() => void remove(n)}>
+                  Delete
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -191,11 +196,13 @@ export function NotesSection({ userId, onChanged, warnReason = null }: { userId:
         <button type="button" className="btn" data-testid="admin-note-add" disabled={busy || !body.trim() || over} onClick={() => void submit('note')}>
           Save note
         </button>
-        <Guard allowed={!warnReason} reason={warnReason}>
-          <button type="button" className="btn danger" data-testid="admin-note-warn" disabled={busy || !body.trim() || over} onClick={() => void submit('warning')}>
-            Send warning...
-          </button>
-        </Guard>
+        {canWarn && (
+          <Guard allowed={!warnReason} reason={warnReason}>
+            <button type="button" className="btn danger" data-testid="admin-note-warn" disabled={busy || !body.trim() || over} onClick={() => void submit('warning')}>
+              Send warning...
+            </button>
+          </Guard>
+        )}
       </div>
     </section>
   )

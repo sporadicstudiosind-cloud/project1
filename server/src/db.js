@@ -433,3 +433,27 @@ db.exec(`CREATE TABLE IF NOT EXISTS device_links (
   PRIMARY KEY (device_hash, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_device_links_user ON device_links(user_id);`);
+
+// ---- device ban ---- same as worker/migrations/0028_device_bans.sql (idempotent): devices the owner blocked outright
+// (no register, login or session). user_id = account the ban was issued through (no FK: deleting it keeps the ban).
+db.exec(`CREATE TABLE IF NOT EXISTS device_bans (
+  device_hash TEXT PRIMARY KEY,
+  user_id INTEGER,
+  banned_by INTEGER,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_device_bans_user ON device_bans(user_id);`);
+
+// ---- name holds ---- same as worker/migrations/0027_name_holds.sql (idempotent): an account whose username or display
+// name failed the word filter / AI name check is "name-held": hidden from everyone else ("Hidden user") and limited to
+// renaming itself until the new name passes or staff approve / reset it. Plus name locks (name_locked).
+{
+  const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  addCol('users', cols, 'name_held_at', 'name_held_at INTEGER');
+  addCol('users', cols, 'name_held_reason', 'name_held_reason TEXT');
+  // name_locked = staff locked the username + display name: the user cannot change either (staff still can).
+  addCol('users', cols, 'name_locked', 'name_locked INTEGER NOT NULL DEFAULT 0');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_users_name_held ON users(name_held_at) WHERE name_held_at IS NOT NULL');
+}

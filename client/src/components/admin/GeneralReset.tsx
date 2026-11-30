@@ -19,7 +19,8 @@ const stateLabel = (g: GeneralState) => {
 export function GeneralReset({ me, user }: { me: Me; user: AdminUser }) {
   const [general, setGeneral] = useState<GeneralState | null>(null)
   const [busy, setBusy] = useState(false)
-  const permitted = can(me, 'edit_users') && (me.id === user.id ? me.role === 'owner' : canActOn(me, user))
+  const hasPerm = can(me, 'edit_users')
+  const permitted = hasPerm && (me.id === user.id ? me.role === 'owner' : canActOn(me, user))
 
   useEffect(() => {
     let live = true
@@ -51,9 +52,12 @@ export function GeneralReset({ me, user }: { me: Me; user: AdminUser }) {
         <h4>#general</h4>
         <span className="ag-state" data-testid="admin-general-state">{stateLabel(general)}</span>
       </div>
-      <button type="button" className="btn" data-testid="admin-general-reset" disabled={busy || isDefault || !permitted} onClick={() => void reset()}>
-        Restore #general
-      </button>
+      {/* Not rendered at all without edit_users (staff only see what they may use). */}
+      {hasPerm && (
+        <button type="button" className="btn" data-testid="admin-general-reset" disabled={busy || isDefault || !permitted} onClick={() => void reset()}>
+          Restore #general
+        </button>
+      )}
     </section>
   )
 }

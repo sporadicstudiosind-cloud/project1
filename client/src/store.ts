@@ -446,7 +446,8 @@ export function reducer(state: State, action: Action): State {
           ),
         }
       }
-      const me = state.me && state.me.id === user.id ? { ...state.me, ...user } : state.me
+      // A name-held account still sees its own real name (the masked "Hidden user" payload is for everyone else).
+      const me = state.me && state.me.id === user.id && !user.nameHidden ? { ...state.me, ...user } : state.me
       return { ...state, me, conversations, messages }
     }
     default:

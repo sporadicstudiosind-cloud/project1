@@ -395,3 +395,7 @@
     animation: none;
   }
 }
+
+/* ---- name holds ---- inline rename form on the held-account screen */
+.name-held-form { width: 100%; margin: 12px 0 4px; text-align: left; }
+.name-held-form .btn { width: 100%; }

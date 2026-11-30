@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { assertNameAllowed, liftNameHold, NAME_HELD_MESSAGE, NAME_LOCKED_MESSAGE } from '../name-holds';
 import { crCol, profileStats } from '../custom-roles';
 import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
@@ -65,7 +66,7 @@ r.get('/search', async (c: Ctx) => {
   const prefix = `${esc}%`;
   const rows = await all<UserRow>(c.env.DB, `
     SELECT users.*, ${crCol('users')} FROM users
-    WHERE id != ? AND banned_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
+    WHERE id != ? AND banned_at IS NULL AND name_held_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY
       CASE WHEN username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
       username COLLATE NOCASE
@@ -92,7 +93,7 @@ r.get('/suggested', async (c) => {
       WHERE m.deleted_at IS NULL AND m.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1) AND (m.user_id = a.user_id OR m.user_id = b.user_id)
       GROUP BY uid
     ) x ON x.uid = u.id
-    WHERE u.id != ? AND u.banned_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
+    WHERE u.id != ? AND u.banned_at IS NULL AND u.name_held_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
     ORDER BY COALESCE(x.msgs, 0) DESC, COALESCE(s.shared, 0) DESC, u.last_seen DESC, u.id DESC
     LIMIT 20`, me, me, me, me);
   const on = await online(c);
@@ -105,7 +106,7 @@ r.get('/discover', async (c) => {
   const { q, offset } = query(c, discoverQuery);
   const me = c.get('user');
   const like = `%${escapeLike(q)}%`;
-  const rows = await all<UserRow>(c.env.DB, `SELECT users.*, ${crCol('users')} FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL
+  const rows = await all<UserRow>(c.env.DB, `SELECT users.*, ${crCol('users')} FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL AND name_held_at IS NULL
     AND (? = '' OR username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY CASE WHEN status = 'invisible' THEN NULL ELSE last_seen END DESC, id DESC LIMIT 31 OFFSET ?`, me.id, q, like, like, offset);
   const on = await online(c);
@@ -168,7 +169,7 @@ r.get('/:id/staff-actions', async (c) => {
     actions,
     assignableRoles: actions.includes('change_role') ? assignableRoles(me.role) : [],
     requireReason: !!(await getSetting(c.env, 'safety_require_reason')),
-    target: { id: row.id, role: row.role, bannedAt: row.banned_at ?? null, suspendedUntil: row.suspended_until ?? null },
+    target: { id: row.id, role: row.role, bannedAt: row.banned_at ?? null, suspendedUntil: row.suspended_until ?? null, nameLocked: !!row.name_locked },
   });
 });
 
@@ -176,6 +177,13 @@ r.get('/:id/staff-actions', async (c) => {
 r.patch('/me', async (c) => {
   const input = await body(c, patchMeSchema);
   const me = c.get('user');
+  // ---- name holds ---- locked names, held accounts (name fields only) and the name check on a rename.
+  const nameChange = (input.username !== undefined && input.username !== me.username)
+    || (input.displayName !== undefined && input.displayName !== me.display_name);
+  const held = me.name_held_at != null;
+  if (held && Object.entries(input).some(([k, v]) => v !== undefined && k !== 'username' && k !== 'displayName')) throw new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' });
+  if (nameChange && me.name_locked) throw new HttpError(403, NAME_LOCKED_MESSAGE, { code: 'name_locked' });
+  if (nameChange || held) await assertNameAllowed(c.env, input.username ?? me.username, input.displayName ?? me.display_name);
   if (input.theme !== undefined && !(await canUseTheme(c.env, me.id, input.theme))) throw new HttpError(403, 'That theme is still locked');
   const sets: string[] = [];
   const vals: unknown[] = [];
@@ -220,6 +228,11 @@ r.patch('/me', async (c) => {
       throw e;
     }
     if (updated) row = { ...updated, custom_roles_json: me.custom_roles_json }; // RETURNING * has no custom roles column
+  }
+  // A held account whose new name passed is released (account:updated + user:updated go out with the payload below).
+  if (held) {
+    await liftNameHold(c.env, me.id, 'renamed', null, false);
+    row = { ...row, name_held_at: null, name_held_reason: null };
   }
   const on = await online(c);
   const payload = toPublicUser(row, on);

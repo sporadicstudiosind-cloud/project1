@@ -122,11 +122,13 @@ export function createApp({ io } = {}) {
     if (status >= 500) console.error(err);
     const body = { error: status >= 500 ? 'Internal server error' : err.message };
     if (status < 500 && err.permission) body.permission = err.permission;
+    if (status < 500 && typeof err.code === 'string' && err.code.startsWith('name_')) body.code = err.code; // name holds/locks
     if (status === 429 && err.retryAfter != null) {
       body.retryAfter = err.retryAfter;
       res.set('Retry-After', String(err.retryAfter));
     }
     if (status === 429 && typeof err.reason === 'string') body.reason = err.reason; // ---- algo ---- 'rate_limited' | 'duplicate'
+    if (status === 403 && err.deviceBlocked) body.deviceBlocked = true; // ---- device ban ----
     res.status(status).json(body);
   });
   return app;

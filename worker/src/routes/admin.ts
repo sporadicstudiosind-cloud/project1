@@ -21,11 +21,14 @@ import {
 } from '../permissions';
 import { crCol } from '../custom-roles';
 import customRoleRoutes from './custom-roles';
+import nameHoldRoutes from './name-holds'; // ---- name holds ----
+import { NAME_FLAG_MODEL, isNameFlag, pushUsers } from '../name-holds';
 import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
 import systemRoutes from './system';
 import { deviceSummary, applyDeviceAction } from '../devices';
+import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '../devices'; // ---- device ban ----
 
 // Port of server/src/routes/admin.js. Mounted at /api/admin by index.ts. Every route requires an authenticated staff
 // user (owner, admin or mod) and its permission (docs/SPEC-v4.md "Endpoint -> permission"); handlers that touch
@@ -41,6 +44,8 @@ r.use('*', requireAuth, requireStaff);
 r.route('/analytics', analyticsRoutes);
 // Custom roles: /api/admin/custom-roles* and /api/admin/users/:id/custom-roles*
 r.route('/', customRoleRoutes);
+// Name holds + name locks: /api/admin/name-holds*, /api/admin/users/:id/name-hold/*, /api/admin/users/:id/name-lock
+r.route('/', nameHoldRoutes);
 
 const PAGE_SIZE = 50;
 const CSV_MAX = 5000;          // CSV exports are capped so one request stays inside the free-plan CPU budget
@@ -55,7 +60,7 @@ const PROVIDERS = ['workers_ai', 'openrouter', 'gemini', 'groq', 'cerebras', 'mi
 const DESTRUCTIVE = ['user.ban', 'user.suspend', 'user.delete', 'message.delete'] as const;
 /** Settings keys guarded by manage_ai (the rest of the moderation keys use manage_settings). */
 const AI_KEYS = new Set([
-  'moderation_enabled', 'moderation_model', 'moderation_provider', 'moderation_fallback', 'moderation_mode',
+  'moderation_enabled', 'name_ai_check', 'moderation_model', 'moderation_provider', 'moderation_fallback', 'moderation_mode',
   'moderation_batch_size', 'moderation_batch_wait_seconds', 'openrouter_api_key', 'openrouter_zero_retention',
   'openrouter_daily_limit', 'gemini_api_key', 'gemini_model', 'gemini_daily_limit', 'workers_ai_model', 'workers_ai_daily_limit', 'groq_api_key', 'groq_model', 'groq_daily_limit', 'cerebras_api_key', 'cerebras_model', 'cerebras_daily_limit', 'mistral_api_key', 'mistral_model', 'mistral_daily_limit', 'klipy_api_key', 'gifs_enabled',
 ]);
@@ -94,7 +99,8 @@ const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*
 /** AdminUser: the public user plus moderation/account fields. */
 function adminUser(u: any, on: Set<number>) {
   return {
-    ...toPublicUser(u, on),
+    ...toPublicUser(u, on, { reveal: true }), // staff see a name-held account's real name
+    nameHeldAt: u.name_held_at ?? null, nameHeldReason: u.name_held_reason ?? null, nameLocked: !!u.name_locked,
     status: u.status,
     readReceipts: u.read_receipts !== 0,
     createdAt: u.created_at,
@@ -226,7 +232,7 @@ const pageField = z.coerce.number().int().min(1).default(1);
 const formatField = z.enum(['json', 'csv']).default('json');
 const usersQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins', 'staff']).default('all'),
+  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins', 'staff', 'name_held', 'name_locked']).default('all'),
   page: pageField,
   format: formatField,
 });
@@ -325,6 +331,7 @@ const rolePermissionsInput = z.strictObject({
 
 const settingsSchema = z.strictObject({
   moderation_enabled: z.boolean().optional(),
+  name_ai_check: z.boolean().optional(),
   openrouter_api_key: z.string().trim().max(200).optional(), // write-only
   moderation_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
   moderation_mode: z.enum(['async', 'block']).optional(),
@@ -507,6 +514,8 @@ r.get('/users', requirePerm('view_users'), async (c) => {
   if (filter === 'flagged') where.push("EXISTS (SELECT 1 FROM moderation_flags f WHERE f.user_id = u.id AND f.status != 'dismissed')");
   if (filter === 'admins') where.push("u.role IN ('owner', 'admin')");
   if (filter === 'staff') where.push("u.role IN ('owner', 'admin', 'mod')");
+  if (filter === 'name_held') where.push('u.name_held_at IS NOT NULL');
+  if (filter === 'name_locked') where.push('u.name_locked = 1');
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   if (format === 'csv') {
@@ -639,6 +648,47 @@ r.post('/users/:id/devices', requirePerm('manage_safety'), async (c) => {
   return c.json({ devices: await deviceSummary(db, uid) });
 });
 // ---- end device bans ----
+
+// ---- device ban ---- (escalation: the device itself is blocked from register, login and sessions). manage_safety (owner).
+// GET    /users/:id/device-ban -> {deviceBan: {banned, reason, expiresAt, alts: [{id, username}]}}
+// POST   /users/:id/device-ban {reason?, days?: 7|30|null} -> same; bans every device linked to the user, revokes the
+//        sessions of every account seen on those devices and drops their sockets.
+// DELETE /users/:id/device-ban -> same; lifts them.
+const deviceBanSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+  days: z.union([z.literal(7), z.literal(30), z.null()]).optional(),
+});
+async function deviceBanTarget(c: Ctx) {
+  const target = await userRow(c.env.DB, idParam(c, 'id'));
+  if (!target) throw new HttpError(404, 'User not found');
+  return target;
+}
+r.get('/users/:id/device-ban', requirePerm('manage_safety'), async (c) => {
+  const target = await deviceBanTarget(c);
+  return c.json({ deviceBan: await deviceBanInfo(c.env.DB, target.id) });
+});
+r.post('/users/:id/device-ban', requirePerm('manage_safety'), async (c) => {
+  const env = c.env;
+  const actor = c.get('user');
+  const { reason = '', days = null } = await body(c, deviceBanSchema);
+  const target = await deviceBanTarget(c);
+  if (target.id === actor.id || await sharesDevice(env.DB, target.id, actor.id)) {
+    throw new HttpError(400, 'One of these devices is also linked to your own account');
+  }
+  actOnOrThrow(c, actor, target, 'manage_safety');
+  const res = await banUserDevices(env.DB, target.id, actor.id, { reason, days });
+  if (!res) throw new HttpError(400, 'No devices are linked to this account');
+  await audit(env, actor.id, 'device.banned', 'user', target.id, { devices: res.devices, accounts: res.accounts, reason, days });
+  later(c, (async () => { for (const id of res.accounts) await disconnectUser(env, id); })());
+  return c.json({ deviceBan: await deviceBanInfo(env.DB, target.id) });
+});
+r.delete('/users/:id/device-ban', requirePerm('manage_safety'), async (c) => {
+  const target = await deviceBanTarget(c);
+  const n = await unbanUserDevices(c.env.DB, target.id);
+  await audit(c.env, c.get('user').id, 'device.unbanned', 'user', target.id, { devices: n });
+  return c.json({ deviceBan: await deviceBanInfo(c.env.DB, target.id) });
+});
+// ---- end device ban ----
 
 /** The user's own #general state: hidden from their sidebar (archived) and their notification level. */
 async function generalState(db: D1Database, uid: number) {
@@ -1324,6 +1374,11 @@ r.post('/flags/:id/review', requirePerm('review_flags'), async (c) => {
     if (row.message_id != null) {
       writes.push(stmt(db, `UPDATE messages SET ${UNHIDE_SET} WHERE id = ? AND ${NO_BLOCKING}`, row.message_id));
     }
+    // Dismissing a name flag approves the name (name-holds.ts).
+    if (isNameFlag(row)) {
+      writes.push(stmt(db, 'UPDATE users SET name_held_at = NULL, name_held_reason = NULL WHERE id = ? AND name_held_at IS NOT NULL', row.user_id));
+      writes.push(auditStmt(env, user.id, 'user.name_hold_approved', 'user', row.user_id, { via: 'flag' }));
+    }
   } else {
     // reopen: back to open. An AI/admin flag hides its message again (as when it was first raised, when hide_flagged
     // is on); otherwise the message un-hides unless another flag still holds it.
@@ -1344,7 +1399,8 @@ r.post('/flags/:id/review', requirePerm('review_flags'), async (c) => {
     if (msg) await emitToConversation(env, msg.conversation_id, 'message:updated', await serializeMessageRow(env, msg, null, on));
   }
   const author = await userRow(db, row.user_id);
-  if (author) await emitToUser(env, author.id, 'account:updated', toMe(author, on, await permissionsFor(env, author)));
+  if (isNameFlag(row)) later(c, pushUsers(env, [row.user_id])); // account:updated + user:updated
+  else if (author) await emitToUser(env, author.id, 'account:updated', toMe(author, on, await permissionsFor(env, author)));
 
   const flagRow = await first<any>(db, `${flagSelect} WHERE f.id = ?`, id);
   return c.json(flagRow ? (await serializeFlags(env, [flagRow]))[0] : null);
@@ -1378,6 +1434,14 @@ r.post('/flags/bulk-review', requirePerm('review_flags'), async (c) => {
       ? stmt(db, `UPDATE messages SET hidden_at = COALESCE(hidden_at, ?), moderation_status = 'flagged' WHERE id IN ${MSG_OF_FLAGS}`, t, flagJson)
       : stmt(db, `UPDATE messages SET ${UNHIDE_SET} WHERE id IN ${MSG_OF_FLAGS} AND ${NO_BLOCKING}`, flagJson),
     strikesStmt(db, userJson),
+    // Dismissed name flags approve the name (name-holds.ts).
+    ...(uphold ? [] : [
+      stmt(db, `INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at)
+        SELECT ?, 'user.name_hold_approved', 'user', u.id, '{"via":"flag"}', ? FROM users u WHERE u.name_held_at IS NOT NULL
+        AND u.id IN (SELECT user_id FROM moderation_flags WHERE id IN ${FLAGS} AND model LIKE '${NAME_FLAG_MODEL}%')`, admin.id, t, flagJson),
+      stmt(db, `UPDATE users SET name_held_at = NULL, name_held_reason = NULL WHERE name_held_at IS NOT NULL
+        AND id IN (SELECT user_id FROM moderation_flags WHERE id IN ${FLAGS} AND model LIKE '${NAME_FLAG_MODEL}%')`, flagJson),
+    ]),
     stmt(db, `INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at)
       SELECT ?, 'flag.' || ?, 'flag', f.id, json_object('messageId', f.message_id, 'userId', f.user_id, 'severity', f.severity, 'bulk', json('true')), ?
       FROM moderation_flags f WHERE f.id IN ${FLAGS}`, admin.id, b.action, t, flagJson),
@@ -1394,6 +1458,8 @@ r.post('/flags/bulk-review', requirePerm('review_flags'), async (c) => {
   later(c, (async () => {
     await emitMessages(env, msgIds);
     await emitToUsers(env, authors.map((u) => u.id), 'account:updated', null, perUser);
+    const named = [...new Set(found.filter((f) => isNameFlag(f)).map((f) => f.user_id))];
+    if (!uphold && named.length) await pushUsers(env, named);
   })());
 
   const flagRows = await all<any>(db, `${flagSelect} WHERE f.id IN ${FLAGS} ORDER BY f.id DESC`, flagJson);

@@ -6,6 +6,7 @@ import { actions } from '../actions'
 import type { Conversation, Dialog, Me } from '../types'
 import { EmptyState, Kbd } from '../ui'
 import { AdminButton } from './admin/AdminButton'
+import { hasConsoleSections } from './admin/AdminConsole'
 import { useFlip } from '../motion/useFlip'
 import { ConversationRow } from './sidebar/ConversationRow'
 import { FolderTabs } from './sidebar/FolderTabs'
@@ -18,7 +19,7 @@ import './features.css'
 import './sidebar/sidebar.css'
 import '../features2.css'
 // ---- v4:CLIENT-ADMIN imports ----
-import { isStaff } from './admin/access'
+import { can } from './admin/access'
 // ---- end v4:CLIENT-ADMIN imports ----
 
 interface SidebarProps {
@@ -156,7 +157,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
           <span>SillyChat</span>
         </div>
         <div className="head-actions">
-          {(isStaff(me.role) || (me.permissions?.length ?? 0) > 0) && <AdminButton onClick={() => onDialog({ kind: 'admin' })} />}
+          {hasConsoleSections(me) && <AdminButton showBadge={can(me, 'review_flags')} onClick={() => onDialog({ kind: 'admin' })} />}
           <IconButton
             label={unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read'}
             testid="mark-all-read"

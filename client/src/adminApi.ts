@@ -22,7 +22,7 @@ import type {
   UserRole,
 } from './types'
 
-export type UserFilter = 'all' | 'banned' | 'suspended' | 'flagged' | 'admins'
+export type UserFilter = 'all' | 'banned' | 'suspended' | 'flagged' | 'admins' | 'name_held' | 'name_locked'
 export type ReviewAction = 'uphold' | 'dismiss'
 
 export interface AdminUserPatch {

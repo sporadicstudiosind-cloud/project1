@@ -5,7 +5,7 @@ import { fmtDateTime, Guard, Notice, useNotice } from '../shared'
 import { fmtBytes, nf } from '../analytics/charts'
 import { Loading } from '../analytics/parts'
 import { systemApi } from '../system/types'
-import { convApi, type ConvMedia } from './api'
+import { convApi, lacksPermission, type ConvMedia } from './api'
 
 const KIND_LABEL: Record<ConvMedia['kind'], string> = { image: 'Image', gif: 'GIF', video: 'Video', audio: 'Voice / audio', file: 'File' }
 
@@ -14,7 +14,8 @@ const KIND_LABEL: Record<ConvMedia['kind'], string> = { image: 'Image', gif: 'GI
  * uses the storage endpoint (DELETE /api/admin/system/files/:key), so it needs view_system plus delete_messages from
  * the base role; without them the grid is view-only.
  */
-export function MediaPane({ conversationId, reason, onJump }: { conversationId: number; reason?: string; onJump: (messageId: number) => void }) {
+/** `canDeleteFiles`: view_system plus delete_messages from the base role (me.basePermissions), as the server requires. */
+export function MediaPane({ conversationId, reason, onJump, canDeleteFiles = true }: { conversationId: number; reason?: string; onJump: (messageId: number) => void; canDeleteFiles?: boolean }) {
   const [items, setItems] = useState<ConvMedia[]>([])
   const [total, setTotal] = useState<number | null>(null)
   const [hasMore, setHasMore] = useState(false)
@@ -65,13 +66,14 @@ export function MediaPane({ conversationId, reason, onJump }: { conversationId: 
   if (!items.length && loading) return <Loading error={error} />
   const images = items.filter((i) => i.kind === 'image' || i.kind === 'gif')
   const files = items.filter((i) => i.kind !== 'image' && i.kind !== 'gif')
+  // Without the permissions to delete files, no Delete controls render (and no "view only" hint).
+  const showDelete = canDeleteFiles && !lacksPermission(canDelete) && canDelete !== 'Loading'
   const deleteGuard = (it: ConvMedia) => canDelete ?? (it.key ? null : 'Stored outside SillyChat (for example a GIF link), so there is nothing to delete')
 
   return (
     <div className="an-view" data-testid="admin-conversation-media">
       <p className="muted-text" role="status">
         {total === null ? '' : `${nf(total)} attachment${total === 1 ? '' : 's'}`}
-        {canDelete ? ' · View only: deleting files needs the System view and Delete messages (from your role) permissions.' : ''}
       </p>
       <Notice notice={notice} />
       {error && <div className="form-error" role="alert">{error}</div>}
@@ -89,9 +91,11 @@ export function MediaPane({ conversationId, reason, onJump }: { conversationId: 
               </div>
               <div className="cv-media-actions">
                 <button type="button" className="btn small ghost" onClick={() => onJump(it.messageId)}>In transcript</button>
-                <Guard allowed={!deleteGuard(it)} reason={deleteGuard(it)}>
-                  <button type="button" className="btn small ghost danger" onClick={() => void remove(it)} aria-label={`Delete ${it.name}`}>Delete</button>
-                </Guard>
+                {showDelete && (
+                  <Guard allowed={!deleteGuard(it)} reason={deleteGuard(it)}>
+                    <button type="button" className="btn small ghost danger" onClick={() => void remove(it)} aria-label={`Delete ${it.name}`}>Delete</button>
+                  </Guard>
+                )}
               </div>
             </li>
           ))}
@@ -107,9 +111,11 @@ export function MediaPane({ conversationId, reason, onJump }: { conversationId: 
               {it.hidden && <span className="hidden-tag">Hidden</span>}
               <span className="cv-row-actions">
                 <button type="button" className="btn small ghost" onClick={() => onJump(it.messageId)}>In transcript</button>
-                <Guard allowed={!deleteGuard(it)} reason={deleteGuard(it)}>
-                  <button type="button" className="btn small ghost danger" onClick={() => void remove(it)} aria-label={`Delete ${it.name}`}>Delete</button>
-                </Guard>
+                {showDelete && (
+                  <Guard allowed={!deleteGuard(it)} reason={deleteGuard(it)}>
+                    <button type="button" className="btn small ghost danger" onClick={() => void remove(it)} aria-label={`Delete ${it.name}`}>Delete</button>
+                  </Guard>
+                )}
               </span>
             </li>
           ))}

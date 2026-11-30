@@ -59,23 +59,64 @@ self.addEventListener('fetch', (event) => {
   if (BYPASS.test(url.pathname)) return;
 
   if (req.mode === 'navigate') {
-    event.respondWith(navigate(req));
+    event.respondWith(navigate(event));
   } else if (url.pathname.startsWith('/assets/') || STATIC_SET.has(url.pathname)) {
     event.respondWith(cacheFirst(req));
   }
 });
 
-// Network first so a deploy is picked up; the cached shell is used only when the network fails.
-// The cache is not updated here: the shell and its assets are cached together, at install, so they match.
-async function navigate(req) {
+// Network first so a deploy is picked up, but only for NAV_TIMEOUT_MS: on slow Wi-Fi a reload falls back to the
+// cached shell instead of stalling. The network fetch keeps running (event.waitUntil); when it completes with the
+// same build (same /assets/* references) it refreshes the cached shell. A different build is left to the normal
+// update flow (the browser installs the new worker, which caches its own matching shell, and the page is told
+// SW_UPDATED), so the cached shell and its assets always match.
+const NAV_TIMEOUT_MS = 3000;
+
+function assetRefs(html) {
+  return [...new Set(html.match(/\/assets\/[^"'\s<>)]+/g) || [])].sort().join('|');
+}
+
+async function refreshShell(res) {
   try {
-    return await fetch(req);
-  } catch {
+    if (!res.ok || res.type !== 'basic' || !(res.headers.get('content-type') || '').includes('text/html')) return;
     const cache = await caches.open(CACHE);
-    const shell = await cache.match(SHELL);
-    if (shell) return shell;
-    return new Response(OFFLINE_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    const cached = await cache.match(SHELL);
+    if (!cached) return;
+    const [fresh, old] = await Promise.all([res.clone().text(), cached.text()]);
+    if (assetRefs(fresh) === assetRefs(old)) await cache.put(SHELL, res);
+  } catch {
+    // Keep the shell we have.
   }
+}
+
+async function cachedShell() {
+  const cache = await caches.open(CACHE);
+  return cache.match(SHELL);
+}
+
+function navigate(event) {
+  const network = fetch(event.request);
+  // Keep the worker alive until the network answer arrives, even after a cached shell was served.
+  event.waitUntil(network.then((res) => refreshShell(res.clone()), () => {}));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res) => { if (!settled) { settled = true; resolve(res); } };
+    const fallback = async () => {
+      const shell = await cachedShell().catch(() => undefined);
+      if (shell) return finish(shell);
+      // No cached shell: wait for the network after all, or show the offline page if it fails.
+      network.then(finish, () => finish(offline()));
+    };
+    const timer = setTimeout(fallback, NAV_TIMEOUT_MS);
+    network.then(
+      (res) => { clearTimeout(timer); finish(res); },
+      () => { clearTimeout(timer); void fallback(); },
+    );
+  });
+}
+
+function offline() {
+  return new Response(OFFLINE_HTML, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
 async function cacheFirst(req) {

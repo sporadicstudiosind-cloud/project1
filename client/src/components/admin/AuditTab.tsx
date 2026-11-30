@@ -2,8 +2,8 @@ import { Fragment, useState } from 'react'
 import { adminApi, adminUx2Api, type AuditQuery } from '../../adminApi'
 import type { Me } from '../../types'
 // ---- v4:CLIENT-ADMIN imports ----
-import { missing } from './access'
-import { Guard, fmtDateTime, Pager, reportError, useLoader } from './shared'
+import { can } from './access'
+import { fmtDateTime, Pager, reportError, useLoader } from './shared'
 // ---- end v4:CLIENT-ADMIN imports ----
 import { AUDIT_ACTION_OPTIONS, auditSentence, detailRows } from './ux2/auditFormat'
 import './ux2/ux2.css'
@@ -146,11 +146,11 @@ export function AuditTab({ me }: { me: Me }) {
           <button type="button" className="btn small" data-testid="admin-audit-filter-clear" disabled={!filtered} onClick={clear}>
             Clear filters
           </button>
-          <Guard allowed={!missing(me, 'export_data')} reason={missing(me, 'export_data')}>
+          {can(me, 'export_data') && (
             <button type="button" className="btn small" data-testid="admin-audit-csv" onClick={() => void exportCsv()}>
               Download CSV
             </button>
-          </Guard>
+          )}
         </div>
       </div>
 

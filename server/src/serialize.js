@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { isOnline, emitToUser } from './socket.js';
-import { effectivePermissions, isSiteAdmin } from './permissions.js';
+import { effectivePermissions, basePermissions, isSiteAdmin } from './permissions.js';
 import { parsePrefs } from './prefs.js'; // ---- prefs ----
 import { publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles.js';
 
@@ -14,8 +14,21 @@ export function customStatusOf(u, nowMs = Date.now()) {
   return { text, emoji, expiresAt };
 }
 
-export function toPublicUser(u) {
+/** Shown to everyone else for a name-held account (see name-holds.js): no name, handle, bio, avatar or presence. */
+export const HIDDEN_USER_NAME = 'Hidden user';
+export const isNameHeld = (u) => u?.name_held_at != null;
+function hiddenUser(u) {
+  return {
+    id: u.id, username: '', displayName: HIDDEN_USER_NAME, bio: '', avatarColor: '#64748b', avatarUrl: null,
+    status: 'offline', lastSeen: null, online: false, role: u.role ?? 'user', customStatus: null, bannerColor: null,
+    customRoles: [], nameColor: null, nameHidden: true,
+  };
+}
+
+/** `reveal`: the account itself and staff views (admin panel) see the real name of a name-held account. */
+export function toPublicUser(u, { reveal = false } = {}) {
   if (!u) return null;
+  if (isNameHeld(u) && !reveal) return hiddenUser(u);
   return {
     id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
@@ -26,10 +39,13 @@ export function toPublicUser(u) {
   };
 }
 export const toMe = (u) => ({
-  ...toPublicUser(u), status: u.status, createdAt: u.created_at,
+  ...toPublicUser(u, { reveal: true }), status: u.status, createdAt: u.created_at,
+  // Name holds/locks: nameHeld = hidden until renamed (see name-holds.js); nameLocked = staff locked the name.
+  nameHeld: isNameHeld(u), nameLocked: !!u.name_locked,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions: effectivePermissions(u),
+  basePermissions: basePermissions(u), // base role only (no custom roles): e.g. file deletes need it
   prefs: parsePrefs(u.prefs), // ---- prefs ----
   limits: { messageMax: messageMaxFor(u), uploadMax: uploadMaxFor(u) }, // raised by custom-role perks
 });
@@ -48,7 +64,8 @@ export function broadcastUserUpdated(io, userId) {
   const ids = new Set([userId]);
   for (const r of db.prepare(`SELECT DISTINCT b.user_id AS id FROM conversation_members a
     JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)`).all(userId)) ids.add(r.id);
-  for (const id of ids) emitToUser(io, id, 'user:updated', payload);
+  const own = isNameHeld(row) ? toPublicUser(row, { reveal: true }) : payload; // a held account sees its own name
+  for (const id of ids) emitToUser(io, id, 'user:updated', id === userId ? own : payload);
 }
 const userById = db.prepare('SELECT * FROM users WHERE id = ?');
 const starredByViewer = db.prepare('SELECT 1 AS hit FROM stars WHERE user_id = ? AND message_id = ?');
@@ -106,7 +123,7 @@ export function serializeMessageRow(m, viewer = null) {
   let replyTo = null;
   if (m.reply_to_id) {
     const r = db.prepare('SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id = ?').get(m.reply_to_id);
-    if (r) { const a = userById.get(r.user_id); replyTo = { id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: a?.id ?? 0, displayName: a?.display_name ?? 'Deleted user' } }; }
+    if (r) { const a = userById.get(r.user_id); replyTo = { id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: a?.id ?? 0, displayName: a ? (isNameHeld(a) ? HIDDEN_USER_NAME : a.display_name) : 'Deleted user' } }; }
   }
   const rx = db.prepare('SELECT emoji, user_id FROM reactions WHERE message_id = ? ORDER BY created_at').all(m.id);
   const map = new Map();
@@ -167,7 +184,7 @@ export function serializeConversation(convId, viewerId) {
     id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
     slowModeSeconds: c.slow_mode_seconds ?? 0, isGlobal: !!c.is_global, globalKind: c.global_kind ?? null, theme: c.theme ?? null,
     members: (c.is_global ? [] : members).map((m) => ({
-      ...toPublicUser(m), role: m.role, userRole: m.user_role, nickname: m.nickname ?? null,
+      ...toPublicUser(m), role: m.role, userRole: m.user_role, nickname: isNameHeld(m) ? null : (m.nickname ?? null),
       lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
       lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
     })),

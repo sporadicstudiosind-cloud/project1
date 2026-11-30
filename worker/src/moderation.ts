@@ -84,14 +84,14 @@ export type FlagRow = {
 /** Batch-safe strike recount for many users in one statement (same rule as recomputeStrikes). */
 export const strikesStmt = (db: D1Database, userIdsJson: string) => stmt(db, `UPDATE users SET strikes = (
     SELECT COUNT(*) FROM moderation_flags f WHERE f.user_id = users.id AND f.status != 'dismissed' AND f.severity != 'low'
-      AND (f.source != 'report' OR f.status = 'upheld')
+      AND (f.source != 'report' OR f.status = 'upheld') AND (f.model IS NULL OR f.model NOT LIKE 'name-check%')
   ) WHERE id IN (SELECT value FROM json_each(?))`, userIdsJson);
 
 /** Strikes = non-dismissed flags with severity above low. Open reports do not count until upheld. */
 export async function recomputeStrikes(env: Env, userId: number): Promise<number> {
   const n = (await first<{ n: number }>(env.DB, `SELECT COUNT(*) AS n FROM moderation_flags
     WHERE user_id = ? AND status != 'dismissed' AND severity != 'low'
-      AND (source != 'report' OR status = 'upheld')`, userId))?.n ?? 0;
+      AND (source != 'report' OR status = 'upheld') AND (model IS NULL OR model NOT LIKE 'name-check%')`, userId))?.n ?? 0;
   await run(env.DB, 'UPDATE users SET strikes = ? WHERE id = ?', n, userId);
   return n;
 }
@@ -115,8 +115,9 @@ export async function serializeFlags(env: Env, rows: FlagRow[]) {
       id: f.id,
       messageId: f.message_id,
       conversationId: f.conversation_id,
-      user: toPublicUser(userMap.get(f.user_id)),
-      reporter: f.reporter_id != null ? toPublicUser(userMap.get(f.reporter_id)) : null,
+      // Staff-only payload: name-held accounts show their real name here.
+      user: toPublicUser(userMap.get(f.user_id), undefined, { reveal: true }),
+      reporter: f.reporter_id != null ? toPublicUser(userMap.get(f.reporter_id), undefined, { reveal: true }) : null,
       body: f.message_body,
       categories,
       severity: f.severity,

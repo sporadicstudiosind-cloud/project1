@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { confirmDialog } from '../../../ui'
 import { askReason, Guard, Notice, useNotice } from '../shared'
 import { useSafety } from '../access'
-import { convApi, type ConvActions, type ConvOverview } from './api'
+import { convApi, lacksPermission, type ConvActions, type ConvOverview } from './api'
 
 const SLOW_PRESETS = [0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
 const slowLabel = (s: number) => (s === 0 ? 'Off' : s < 60 ? `${s} seconds` : s === 60 ? '1 minute' : s < 3600 ? `${s / 60} minutes` : '1 hour')
@@ -82,8 +82,7 @@ export function SettingsPane({
   return (
     <div className="an-view cv-settings" data-testid="admin-conversation-settings">
       <p className="an-note">
-        Changes here apply for every member straight away and are recorded in the audit log. Rename, slow mode and the
-        group photo need the <strong>Manage settings</strong> permission; deleting also needs <strong>Delete messages</strong> from your role.
+        Changes here apply for every member straight away and are recorded in the audit log.
       </p>
       <Notice notice={notice} />
 
@@ -135,6 +134,8 @@ export function SettingsPane({
         </div>
       </section>
 
+      {/* Deleting also needs delete_messages from the base role: without it the section is not rendered. */}
+      {!lacksPermission(actions.delete) && (
       <section className="admin-panel cv-danger" aria-labelledby={`${ids}-del-h`}>
         <h3 id={`${ids}-del-h`}>Delete conversation</h3>
         {actions.delete ? (
@@ -162,6 +163,7 @@ export function SettingsPane({
           </form>
         )}
       </section>
+      )}
     </div>
   )
 }

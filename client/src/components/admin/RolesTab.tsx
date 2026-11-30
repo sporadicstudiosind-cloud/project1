@@ -16,7 +16,7 @@ interface Area {
 
 /** Permission keys grouped by the area they touch, with plain-language descriptions. */
 export const AREAS: Area[] = [
-  { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles', 'assign_custom_roles', 'manage_custom_roles', 'profile_staff_actions'] },
+  { id: 'users', title: 'Users', blurb: 'Looking up, changing and removing accounts.', keys: ['view_users', 'edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'manage_roles', 'assign_custom_roles', 'manage_custom_roles', 'profile_staff_actions', 'lock_names'] },
   { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'manage_blocklist'] },
   { id: 'content', title: 'Content', blurb: 'Reading private conversations and sending announcements.', keys: ['view_conversations', 'broadcast'] },
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
@@ -32,6 +32,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   reset_passwords: 'Set a new password for an account. Its sessions end.',
   logout_users: 'Sign an account out of every device.',
   manage_roles: 'Move people between user, mod and admin. Hierarchy rules still apply.',
+  lock_names: 'Lock someone’s display name and @handle so they cannot change them. Staff with edit_users can still rename them.',
   profile_staff_actions: 'Show a Staff menu on profile cards with the user actions this role already has. The admin console is unaffected.',
   assign_custom_roles: 'Give people custom roles and take them away. Only roles whose permissions you hold yourself.',
   manage_custom_roles: 'Create, edit, reorder and delete custom roles: their symbol, colour, permissions, perks and stats.',
@@ -160,6 +161,8 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
         ))}
       </div>
 
+      {/* The permission matrix is manage_permissions (owner only): everyone else sees only the role cards above. */}
+      {isOwner && (
       <section className="admin-panel roles-matrix" aria-labelledby="roles-matrix-title">
         <div className="panel-head">
           <div>
@@ -170,11 +173,6 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
             </p>
           </div>
         </div>
-        {!isOwner && (
-          <div className="admin-warning" role="note" data-testid="admin-roles-readonly">
-            Read-only for you. Only the owner can change these permissions.
-          </div>
-        )}
         <Notice notice={notice} />
 
         <div className="perm-matrix" role="table" aria-label="Permissions by role">
@@ -266,6 +264,7 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
           </div>
         )}
       </section>
+      )}
 
       {isOwner && <TransferCard me={me} />}
     </div>

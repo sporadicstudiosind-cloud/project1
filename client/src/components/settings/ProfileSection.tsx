@@ -68,11 +68,18 @@ export function ProfileSection({ me }: { me: Me }) {
             data-testid="settings-displayname"
             maxLength={DISPLAY_NAME_MAX}
             value={displayName}
+            readOnly={!!me.nameLocked}
+            aria-describedby={me.nameLocked ? 'settings-name-locked' : undefined}
             onChange={(e) => {
               setDisplayName(e.target.value)
               setNotice(null)
             }}
           />
+          {me.nameLocked && (
+            <span id="settings-name-locked" className="field-hint" data-testid="settings-name-locked">
+              Your name has been locked by staff.
+            </span>
+          )}
         </label>
 
         <label className="field">
@@ -184,7 +191,8 @@ export function HandleForm({ me }: { me: Me }) {
   const value = handle.trim()
   const format = !HANDLE_PATTERN.test(value) ? 'Use 3–24 letters, numbers or underscores.' : null
   const dirty = value !== me.username
-  const canSave = allowed && dirty && !format && !saving
+  const locked = !!me.nameLocked // ---- name holds ---- staff locked the name
+  const canSave = allowed && !locked && dirty && !format && !saving
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -216,6 +224,7 @@ export function HandleForm({ me }: { me: Me }) {
           spellCheck={false}
           value={handle}
           disabled={!allowed}
+          readOnly={locked}
           aria-describedby="settings-username-hint"
           aria-invalid={(!!format && dirty) || undefined}
           onChange={(e) => {
@@ -224,7 +233,9 @@ export function HandleForm({ me }: { me: Me }) {
           }}
         />
         <span id="settings-username-hint" className="field-hint">
-          {allowed
+          {locked
+            ? 'Your name has been locked by staff.'
+            : allowed
             ? 'How others find and mention you. 3–24 letters, numbers or underscores. Unique, ignoring case.'
             : 'The owner has turned off @handle changes for members.'}
         </span>

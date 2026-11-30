@@ -17,11 +17,14 @@ import {
   mergeRolePermissions, basePermissions, customRoleOutranks, canViewStaffInfo,
 } from '../permissions.js';
 import customRolesRouter from './custom-roles.js';
+import nameHoldsRouter from './name-holds.js'; // ---- name holds ----
+import { isNameFlag, clearNameHoldFor } from '../name-holds.js';
 import { invalidateCustomRoles } from '../custom-roles.js';
 import { usernameSchema } from './auth.js';
 import { THEMES, THEME_IDS, parseGranted } from '../themes.js';
 import analyticsRouter from './analytics.js';
 import { deviceSummary, applyDeviceAction } from '../devices.js';
+import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '../devices.js'; // ---- device ban ----
 import systemRouter from './system.js';
 
 // Mounted at /api/admin by app.js. Every route requires an authenticated staff account (owner, admin or mod) and
@@ -34,6 +37,8 @@ router.use(requireAuth, requireStaff);
 router.use('/analytics', analyticsRouter);
 // Custom roles: /api/admin/custom-roles* and /api/admin/users/:id/custom-roles*
 router.use(customRolesRouter);
+// Name holds + name locks: /api/admin/name-holds*, /api/admin/users/:id/name-hold/*, /api/admin/users/:id/name-lock
+router.use(nameHoldsRouter);
 
 const PAGE_SIZE = 50;
 // Lazy so moderation.js can be added/changed independently; handlers degrade if it is absent.
@@ -94,7 +99,8 @@ const userWithCount = (id) => db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM mess
 /** AdminUser: the public user plus moderation/account fields. */
 function adminUser(u) {
   return {
-    ...toPublicUser(u),
+    ...toPublicUser(u, { reveal: true }), // staff see a name-held account's real name
+    nameHeldAt: u.name_held_at ?? null, nameHeldReason: u.name_held_reason ?? null, nameLocked: !!u.name_locked,
     status: u.status,
     readReceipts: u.read_receipts !== 0,
     createdAt: u.created_at,
@@ -139,6 +145,7 @@ function dismissFlag(row, adminId) {
   db.prepare("UPDATE moderation_flags SET status = 'dismissed', reviewed_by = ?, reviewed_at = ? WHERE id = ?")
     .run(adminId, now(), row.id);
   if (row.message_id) unhideIfClear(row.message_id, row.id);
+  if (isNameFlag(row)) clearNameHoldFor(row.user_id, adminId); // dismissing a name flag approves the name
   recomputeStrikes(row.user_id);
 }
 
@@ -321,7 +328,7 @@ const rolePermsSchema = z.strictObject({
 
 const usersQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins', 'staff']).default('all'),
+  filter: z.enum(['all', 'banned', 'suspended', 'flagged', 'admins', 'staff', 'name_held', 'name_locked']).default('all'),
   page: pageField,
   format: z.enum(['json', 'csv']).default('json'),
 });
@@ -428,6 +435,7 @@ const blocklistSchema = z.array(blocklistEntry).max(BLOCKLIST_MAX)
 
 const settingsSchema = z.strictObject({
   moderation_enabled: z.boolean().optional(),
+  name_ai_check: z.boolean().optional(),
   openrouter_api_key: z.string().trim().max(200).optional(), // write-only
   moderation_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
   moderation_mode: z.enum(['async', 'block']).optional(),
@@ -699,6 +707,8 @@ router.get('/users', requirePerm('view_users'), (req, res) => {
   if (filter === 'flagged') where.push("EXISTS (SELECT 1 FROM moderation_flags f WHERE f.user_id = u.id AND f.status != 'dismissed')");
   if (filter === 'admins') where.push("u.role IN ('owner', 'admin')");
   if (filter === 'staff') where.push("u.role != 'user'");
+  if (filter === 'name_held') where.push('u.name_held_at IS NOT NULL');
+  if (filter === 'name_locked') where.push('u.name_locked = 1');
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   if (format === 'csv') {
@@ -850,6 +860,46 @@ router.post('/users/:id/devices', requirePerm('manage_safety'), validate(deviceA
   res.json({ devices: deviceSummary(uid) });
 });
 // ---- end device bans ----
+
+// ---- device ban ---- (escalation: the device itself is blocked from register, login and sessions). manage_safety (owner).
+// GET    /users/:id/device-ban -> {deviceBan: {banned, reason, expiresAt, alts: [{id, username}]}}
+// POST   /users/:id/device-ban {reason?, days?: 7|30|null} -> same; bans every device linked to the user, revokes the
+//        sessions of every account seen on those devices and drops their sockets.
+// DELETE /users/:id/device-ban -> same; lifts them.
+const deviceBanSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+  days: z.union([z.literal(7), z.literal(30), z.null()]).optional(),
+});
+function deviceBanTarget(req) {
+  const uid = parseId(req.params.id);
+  const target = userRow(uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  return target;
+}
+router.get('/users/:id/device-ban', requirePerm('manage_safety'), (req, res) => {
+  res.json({ deviceBan: deviceBanInfo(deviceBanTarget(req).id) });
+});
+router.post('/users/:id/device-ban', requirePerm('manage_safety'), validate(deviceBanSchema), (req, res) => {
+  const target = deviceBanTarget(req);
+  if (target.id === req.user.id || sharesDevice(target.id, req.user.id)) {
+    throw new HttpError(400, 'One of these devices is also linked to your own account');
+  }
+  assertCanActOn(req.user, target, 'manage_safety');
+  const { reason = '', days = null } = req.body;
+  const r = banUserDevices(target.id, req.user.id, { reason, days });
+  if (!r) throw new HttpError(400, 'No devices are linked to this account');
+  audit(req.user.id, 'device.banned', 'user', target.id, { devices: r.devices, accounts: r.accounts, reason, days });
+  const io = ioOf(req);
+  for (const id of r.accounts) io?.in('user:' + id).disconnectSockets(true);
+  res.json({ deviceBan: deviceBanInfo(target.id) });
+});
+router.delete('/users/:id/device-ban', requirePerm('manage_safety'), (req, res) => {
+  const target = deviceBanTarget(req);
+  const n = unbanUserDevices(target.id);
+  audit(req.user.id, 'device.unbanned', 'user', target.id, { devices: n });
+  res.json({ deviceBan: deviceBanInfo(target.id) });
+});
+// ---- end device ban ----
 
 /** The user's own #general state: hidden from their sidebar (archived) and their notification level. */
 function generalState(uid) {
@@ -1356,6 +1406,7 @@ router.post('/flags/:id/review', requirePerm('review_flags'), validate(reviewSch
   const msg = row.message_id ? msgRow(row.message_id) : null;
   if (msg) broadcastMessage(io, msg.conversation_id, msg.id);
   emitAccount(io, row.user_id);
+  if (isNameFlag(row)) broadcastUserUpdated(io, row.user_id);
   res.json(serializeFlag(id));
 });
 
@@ -1382,6 +1433,7 @@ router.post('/flags/bulk-review', requirePerm('review_flags'), validate(bulkRevi
     touchedUsers.add(row.user_id);
   }
   for (const uid of touchedUsers) emitAccount(io, uid);
+  for (const row of rows) if (isNameFlag(row)) broadcastUserUpdated(io, row.user_id);
   res.json({ flags: ids.map((id) => serializeFlag(id)) });
 });
 

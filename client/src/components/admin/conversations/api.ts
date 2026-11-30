@@ -54,6 +54,13 @@ export interface ConvListResult {
   unresolved: ('createdBy' | 'member')[]
 }
 
+/**
+ * Server action reasons that mean the viewer lacks a permission all start with "Needs the" (actionsFor in
+ * server/worker admin-conversations). Controls with such a reason are not rendered at all (staff only see what they
+ * may use); other reasons (a DM has no name, a global channel, hierarchy) still explain a disabled control.
+ */
+export const lacksPermission = (reason: string | null | undefined): boolean => !!reason && reason.startsWith('Needs the')
+
 /** null = allowed; otherwise why the control is disabled. */
 export interface ConvActions {
   rename: string | null

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { actions } from '../../actions'
 import { useAppState } from '../../hooks'
 import { store } from '../../store'
+import { readLastConversation, writeLastConversation } from '../../lastConversation'
 
 /** Window event SCROLL listens for: {conversationId, messageId} to scroll to and flash a message. */
 export const JUMP_EVENT = 'sillychat:jump'
@@ -24,28 +25,6 @@ interface JumpRequest {
   conversationId: number
   messageId: number
   nonce: number
-}
-
-function lastOpenKey(userId: number): string {
-  return `sillychat-last-open:${userId}`
-}
-
-function readLastOpen(userId: number): number | null {
-  try {
-    const id = Number(localStorage.getItem(lastOpenKey(userId)))
-    return Number.isInteger(id) && id > 0 ? id : null
-  } catch {
-    return null
-  }
-}
-
-function writeLastOpen(userId: number, id: number | null): void {
-  try {
-    if (id === null) localStorage.removeItem(lastOpenKey(userId))
-    else localStorage.setItem(lastOpenKey(userId), String(id))
-  } catch {
-    // Not remembered; the app still works.
-  }
 }
 
 /** The current URL with its hash replaced by `hash` (empty string clears it). */
@@ -86,10 +65,15 @@ export function useRouting(meId: number | null): void {
     if (restoredFor.current === meId) return
     restoredFor.current = meId
     const route = parseRouteHash(window.location.hash)
-    const target = route.conversationId ?? readLastOpen(meId)
+    // An explicit link wins: #c/<id> here, or a message link (#message-<id>, #/c/<id>/message-<id>) that
+    // actions.bootstrap jumps to. Only a bare URL falls back to the last conversation this account had open.
+    const messageLink = /^#(?:\/c\/\d+\/)?message-\d+$/.test(window.location.hash)
+    const target = route.conversationId ?? (messageLink ? null : readLastConversation(meId))
     void (async () => {
       try {
         if (target !== null) {
+          // openById fetches the conversation when the list has not loaded yet; if this account is no longer a
+          // member it is not opened and the remembered id is dropped below (activeId stays null).
           const opened = await openById(target)
           if (opened && route.conversationId !== null && route.messageId !== null) {
             setJump({ conversationId: route.conversationId, messageId: route.messageId, nonce: Date.now() })
@@ -106,7 +90,7 @@ export function useRouting(meId: number | null): void {
   // 2. Active conversation -> URL and last-open memory.
   useEffect(() => {
     if (!ready || meId === null) return
-    writeLastOpen(meId, activeId)
+    writeLastConversation(meId, activeId)
     const current = parseRouteHash(window.location.hash).conversationId
     if (current === activeId) {
       replaceNext.current = false

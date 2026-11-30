@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { COOKIE_NAME, verifyToken, tokenMatchesUser } from './security.js';
 import { can, hasConsoleAccess } from './permissions.js';
+import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from './devices.js'; // ---- device ban ----
 
 /** `extra` fields (e.g. permission, retryAfter) are copied onto the error and echoed in the JSON body by app.js. */
 export class HttpError extends Error {
@@ -16,11 +17,32 @@ export function tokenFromReq(req) {
 export function requireAuth(req, _res, next) {
   const payload = verifyToken(tokenFromReq(req) || '');
   if (!payload) return next(new HttpError(401, 'Not authenticated'));
+  // ---- device ban ---- in-memory check (no query unless the 60s cache is stale; nothing at all while no bans exist).
+  const devBan = bannedDevice(requestDeviceIds(req));
+  if (devBan) {
+    noteBlockedAttempt(devBan, 'session', payload.sub);
+    return next(new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true }));
+  }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
   if (user?.banned_at) return next(new HttpError(403, 'This account has been banned'));
   if (!tokenMatchesUser(payload, user)) return next(new HttpError(401, 'Not authenticated'));
   req.user = user;
+  if (user.name_held_at != null && nameHoldBlocks(req.method, req.originalUrl)) {
+    return next(new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' }));
+  }
   next();
+}
+
+// ---- name holds ---- (name-holds.js) A name-held account may read, rename itself (PATCH /api/users/me, name fields
+// only: checked in the route), change its password, sign out and delete itself. Every other write is refused.
+export const NAME_HELD_MESSAGE = 'Your account is hidden because your name broke the rules. Change your name to continue.';
+const NAME_HOLD_ALLOWED = [
+  ['PATCH', /^\/api\/users\/me\/?$/], ['POST', /^\/api\/auth\/(logout|change-password)\/?$/], ['DELETE', /^\/api\/auth\/account\/?$/],
+];
+export function nameHoldBlocks(method, url) {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  const path = String(url).split('?')[0];
+  return !NAME_HOLD_ALLOWED.some(([m, re]) => m === method && re.test(path));
 }
 export const validate = (schema, part = 'body') => (req, _res, next) => {
   const r = schema.safeParse(req[part] ?? {});

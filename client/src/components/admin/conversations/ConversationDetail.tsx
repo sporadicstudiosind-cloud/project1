@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
 import type { Me } from '../../../types'
+import { can, canBase } from '../access'
 import { StatusChip, useLoader } from '../shared'
 import { convApi, convTitle, type ConvOverview } from './api'
 import { KindBadge } from './ConversationList'
@@ -11,7 +12,7 @@ import { ModerationPane } from './ModerationPane'
 import { SettingsPane } from './SettingsPane'
 
 export type DetailTab = 'overview' | 'transcript' | 'members' | 'media' | 'moderation' | 'settings'
-const TABS: { key: DetailTab; label: string }[] = [
+const ALL_TABS: { key: DetailTab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'transcript', label: 'Transcript' },
   { key: 'members', label: 'Members' },
@@ -43,8 +44,10 @@ export function ConversationDetail({
 }) {
   const id = view.conversationId
   const reason = view.reason
-  const [tab, setTab] = useState<DetailTab>(view.tab)
-  const [visited, setVisited] = useState<Set<DetailTab>>(() => new Set([view.tab]))
+  // Every action on the Settings tab needs manage_settings: without it the tab is not rendered at all.
+  const TABS = ALL_TABS.filter((t) => t.key !== 'settings' || can(me, 'manage_settings'))
+  const [tab, setTab] = useState<DetailTab>(TABS.some((t) => t.key === view.tab) ? view.tab : 'overview')
+  const [visited, setVisited] = useState<Set<DetailTab>>(() => new Set([tab]))
   // A message to centre the transcript on (from the moderation queue, a flag, a media item or a search result).
   const [focus, setFocus] = useState<{ messageId: number | null; nonce: number }>({ messageId: view.messageId, nonce: 0 })
   const overview = useLoader(() => convApi.overview(id, reason), [id, reason])
@@ -135,22 +138,22 @@ export function ConversationDetail({
         >
           {visited.has(t.key) && (
             <>
-              {t.key === 'overview' && <OverviewPane loader={overview} onOpenUser={onOpenUser} onTab={open} />}
+              {t.key === 'overview' && <OverviewPane loader={overview} onOpenUser={onOpenUser} onTab={open} hasTab={(k) => TABS.some((t) => t.key === k)} />}
               {t.key === 'transcript' && (
                 <TranscriptPane
                   key={focus.nonce}
                   conversationId={id}
                   messageId={focus.messageId}
                   reason={reason}
-                  hideReason={actions?.hideMessages ?? null}
-                  deleteReason={actions?.deleteMessages ?? null}
+                  hideReason={actions ? actions.hideMessages : can(me, 'hide_messages') ? null : 'Needs the Hide messages permission'}
+                  deleteReason={actions ? actions.deleteMessages : can(me, 'delete_messages') ? null : 'Needs the Delete messages permission'}
                   onJump={jumpTo}
                 />
               )}
               {t.key === 'members' && (
                 <MembersPane conversationId={id} reason={reason} me={me} onOpenUser={onOpenUser} onFilterMember={onFilterMember} onDeleted={onDeleted} />
               )}
-              {t.key === 'media' && <MediaPane conversationId={id} reason={reason} onJump={jumpTo} />}
+              {t.key === 'media' && <MediaPane conversationId={id} reason={reason} onJump={jumpTo} canDeleteFiles={can(me, 'view_system') && canBase(me, 'delete_messages')} />}
               {t.key === 'moderation' && <ModerationPane conversationId={id} reason={reason} onJump={jumpTo} onOpenUser={onOpenUser} />}
               {t.key === 'settings' && conv && actions && data && (
                 <SettingsPane

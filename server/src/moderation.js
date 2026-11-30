@@ -46,8 +46,9 @@ function serializeFlag(flagId) {
     id: f.id,
     messageId: f.message_id,
     conversationId: f.conversation_id,
-    user: toPublicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(f.user_id)),
-    reporter: f.reporter_id != null ? toPublicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(f.reporter_id)) : null,
+    // Staff-only payload: name-held accounts show their real name here.
+    user: toPublicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(f.user_id), { reveal: true }),
+    reporter: f.reporter_id != null ? toPublicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(f.reporter_id), { reveal: true }) : null,
     body: f.message_body,
     categories,
     severity: f.severity,
@@ -67,7 +68,7 @@ export { serializeFlag };
 export function recomputeStrikes(userId) {
   const { n } = db.prepare(`SELECT COUNT(*) AS n FROM moderation_flags
     WHERE user_id = ? AND status != 'dismissed' AND severity != 'low'
-      AND (source != 'report' OR status = 'upheld')`).get(userId);
+      AND (source != 'report' OR status = 'upheld') AND (model IS NULL OR model NOT LIKE 'name-check%')`).get(userId);
   db.prepare('UPDATE users SET strikes = ? WHERE id = ?').run(n, userId);
   return n;
 }

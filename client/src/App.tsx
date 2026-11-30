@@ -28,6 +28,9 @@ import { QuickSwitcher } from './components/shell/QuickSwitcher'
 import { ShortcutsHelp } from './components/shell/ShortcutsHelp'
 import { WelcomePanel } from './components/shell/WelcomePanel'
 import { clearMaintenance, useApiMaintenance } from './components/shell/maintenance'
+import { useDeviceBlocked } from './components/shell/deviceBlock' // ---- device ban ----
+import { DeviceBlockedScreen } from './components/shell/DeviceBlockedScreen'
+import { NameHeldScreen } from './components/shell/NameHeldScreen' // ---- name holds ----
 import { formatDocumentTitle, refreshServerMeta, totalUnread, useServerMeta } from './components/shell/meta'
 import { useGlobalShortcuts } from './components/shell/useGlobalShortcuts'
 import { useRouting } from './components/shell/useRouting'
@@ -42,6 +45,7 @@ export default function App() {
   const state = useAppState()
   const meta = useServerMeta()
   const apiMaintenance = useApiMaintenance()
+  const deviceBlocked = useDeviceBlocked() // ---- device ban ----
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -141,7 +145,9 @@ export default function App() {
   }
 
   let screen: ReactNode
-  if (state.status === 'loading') {
+  if (deviceBlocked) {
+    screen = <DeviceBlockedScreen message={deviceBlocked} />
+  } else if (state.status === 'loading') {
     screen = (
       <div className="splash">
         <div className="spinner" />
@@ -149,6 +155,8 @@ export default function App() {
     )
   } else if (!me) {
     screen = <AuthPage />
+  } else if (me.nameHeld) {
+    screen = <NameHeldScreen me={me} /> // ---- name holds ---- hidden until renamed
   } else if (blocked) {
     screen = (
       <MaintenanceScreen

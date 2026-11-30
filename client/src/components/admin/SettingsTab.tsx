@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { NameAiCheckToggle } from './NameHolds' // ---- name holds ----
 import { adminApi, type AdminSettingsPatch } from '../../adminApi'
 import { setAnnouncement, useAnnouncement } from '../../modstate'
 import { confirmDialog } from '../../ui'
 import type { AdminSettings, Me, ModerationProvider, TestResult } from '../../types'
 // ---- v4:CLIENT-ADMIN imports ----
-import { can, isOwner, missing } from './access'
+import { can, isOwner } from './access'
 // ---- end v4:CLIENT-ADMIN imports ----
 import { Notice, StatusChip, useLoader, useNotice } from './shared'
 import { KlipyKeyField } from './KlipyKeyField'
@@ -533,28 +534,29 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
   const previewName = draft.app_name.trim() || DEFAULT_APP_NAME
   const previewAccent = isHex(draft.accent_color) ? draft.accent_color : DEFAULT_ACCENT
   // ---- v4:CLIENT-ADMIN ----
-  // Why each section is read-only for this account (null = editable). The save bar only appears for editable edits.
-  const lock = {
-    ai: missing(me, 'manage_ai'),
-    registration: missing(me, 'manage_invites'),
-    maintenance: missing(me, 'manage_settings'),
-    branding: missing(me, 'manage_settings'),
-    announcement: missing(me, 'manage_settings'),
-    safety: isOwner(me) ? null : 'Only the owner can change safety settings. You can see the current values.',
+  // Owner rule: a section renders only for an account holding the permission the server checks for its keys
+  // (permissions.permissionForSetting); nothing read-only, greyed out or "needs permission" is shown.
+  const show = {
+    ai: can(me, 'manage_ai'),
+    registration: can(me, 'manage_invites'),
+    maintenance: can(me, 'manage_settings'),
+    branding: can(me, 'manage_settings'),
+    announcement: can(me, 'broadcast'),
+    content: can(me, 'manage_blocklist'),
+    themes: can(me, 'manage_settings'),
+    voice: can(me, 'delete_messages'),
+    emoji: can(me, 'manage_settings'),
+    safety: isOwner(me),
+    // allow_username_change is not a safety_* key: the server lets manage_settings change it.
+    username: can(me, 'manage_settings'),
   }
-  const lockNote = (text: string | null, testid: string) =>
-    text ? (
-      <p className="admin-lock-note" role="note" data-testid={testid}>
-        {text}
-      </p>
-    ) : null
   // ---- end v4:CLIENT-ADMIN ----
 
   return (
     <form className="admin-settings" onSubmit={save} data-testid="admin-settings" data-page={page} aria-busy={saving || undefined}>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => (s.id === 'safety' ? show.safety || show.username : show[s.id])).map((s) => (
             <button
               key={s.id}
               type="button"
@@ -568,17 +570,18 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
         </nav>
 
         <div className="settings-sections">
+          {show.ai && (
           <section id="settings-ai" className="admin-panel settings-section" aria-labelledby="settings-ai-title">
             <h3 id="settings-ai-title">AI moderation</h3>
-            {lockNote(lock.ai, 'admin-lock-ai')}
             <div className="klipy-in-ai"><KlipyKeyField /></div>
-            <fieldset className="perm-fieldset" disabled={!!lock.ai}>
+            <fieldset className="perm-fieldset">
             <Toggle
               label="Moderation enabled"
               help="Scan new and edited messages with the AI classifier."
               checked={draft.moderation_enabled}
               onChange={(v) => set('moderation_enabled', v)}
             />
+            <NameAiCheckToggle me={me} /> {/* ---- name holds ---- */}
 
             <div className="field-grid">
               <label className="field">
@@ -995,11 +998,12 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             </div>
           </fieldset>
           </section>
+          )}
 
+          {show.registration && (
           <section id="settings-registration" className="admin-panel settings-section" aria-labelledby="settings-registration-title">
             <h3 id="settings-registration-title">Registration</h3>
-            {lockNote(lock.registration, 'admin-lock-registration')}
-            <fieldset className="perm-fieldset" disabled={!!lock.registration}>
+            <fieldset className="perm-fieldset">
             {hasRegistrationMode ? (
               <>
                 <fieldset className="choice-group">
@@ -1042,11 +1046,12 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             )}
           </fieldset>
           </section>
+          )}
 
+          {show.maintenance && (
           <section id="settings-maintenance" className="admin-panel settings-section" aria-labelledby="settings-maintenance-title">
             <h3 id="settings-maintenance-title">Maintenance</h3>
-            {lockNote(lock.maintenance, 'admin-lock-maintenance')}
-            <fieldset className="perm-fieldset" disabled={!!lock.maintenance}>
+            <fieldset className="perm-fieldset">
             {has('maintenance_mode') ? (
               <>
                 {current.maintenance_mode && (
@@ -1081,11 +1086,12 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             )}
           </fieldset>
           </section>
+          )}
 
+          {show.branding && (
           <section id="settings-branding" className="admin-panel settings-section" aria-labelledby="settings-branding-title">
             <h3 id="settings-branding-title">Branding</h3>
-            {lockNote(lock.branding, 'admin-lock-branding')}
-            <fieldset className="perm-fieldset" disabled={!!lock.branding}>
+            <fieldset className="perm-fieldset">
             {hasBranding ? (
               <>
                 {has('app_name') && (
@@ -1184,11 +1190,12 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             )}
           </fieldset>
           </section>
+          )}
 
+          {show.announcement && (
           <section id="settings-announcement" className="admin-panel settings-section" aria-labelledby="settings-announcement-title">
             <h3 id="settings-announcement-title">Announcement</h3>
-            {lockNote(lock.announcement, 'admin-lock-announcement')}
-            <fieldset className="perm-fieldset" disabled={!!lock.announcement}>
+            <fieldset className="perm-fieldset">
             <p className="help-text">Shown as a banner to every signed-in user. Each person can dismiss it.</p>
             <div className="live-note" data-testid="admin-announcement-live">
               <span className="eyebrow">Live now</span>
@@ -1222,7 +1229,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                   className="btn primary"
                   data-testid="admin-broadcast"
                   onClick={() => void broadcast()}
-                  disabled={!draft.announcement.trim() || !can(me, 'broadcast')}
+                  disabled={!draft.announcement.trim()}
                 >
                   Broadcast now
                 </button>
@@ -1256,15 +1263,16 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             )}
             <p className="help-text">
               Save settings publishes the text and schedule. Broadcast now sends the text to everyone online straight away.
-              {!can(me, 'broadcast') && ' Broadcast now needs the Broadcast announcements permission.'}
             </p>
           </fieldset>
           </section>
+          )}
 
-          <ThemeAdmin />
-          <VoiceRetentionAdmin /> {/* ---- media ---- */}
-          <CustomEmojiAdmin me={me} />
+          {show.themes && <ThemeAdmin />}
+          {show.voice && <VoiceRetentionAdmin />} {/* ---- media ---- */}
+          {show.emoji && <CustomEmojiAdmin me={me} />}
 
+          {show.content && (
           <section id="settings-content" className="admin-panel settings-section" aria-labelledby="settings-content-title">
             <h3 id="settings-content-title">Content filter</h3>
             <p className="help-text">
@@ -1278,7 +1286,9 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
               </div>
             )}
           </section>
+          )}
           {/* ---- v4:CLIENT-ADMIN ---- */}
+          {(show.safety || show.username) && (
           <section id="settings-safety" className="admin-panel settings-section" aria-labelledby="settings-safety-title" data-testid="admin-safety">
             <h3 id="settings-safety-title">Safety</h3>
             <p className="help-text">
@@ -1286,8 +1296,8 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             </p>
             {has('safety_require_reason') ? (
               <>
-                {lockNote(lock.safety, 'admin-lock-safety')}
-                <fieldset className="perm-fieldset" disabled={!!lock.safety}>
+                <fieldset className="perm-fieldset">
+                  {show.safety && (<>
                   <Toggle
                     testid="safety-require-reason"
                     label="Require a reason for bans, suspensions and deletions"
@@ -1337,7 +1347,9 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                     checked={draft.safety_notify_owner}
                     onChange={(v) => set('safety_notify_owner', v)}
                   />
+                  </>)}
 
+                  {show.username && (
                   <Toggle
                     testid="safety-allow-username-change"
                     label="Let members change their @handle"
@@ -1345,13 +1357,15 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                     checked={draft.allow_username_change}
                     onChange={(v) => set('allow_username_change', v)}
                   />
+                  )}
                 </fieldset>
-                <EditHistoryAdmin me={me} /> {/* ---- chatfx ---- */}
+                {show.safety && <EditHistoryAdmin me={me} />} {/* ---- chatfx ---- */}
               </>
             ) : (
               <p className="help-text">Safety settings need a newer server version.</p>
             )}
           </section>
+          )}
           {/* ---- end v4:CLIENT-ADMIN ---- */}
         </div>
       </div>

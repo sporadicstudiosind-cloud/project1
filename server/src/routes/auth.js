@@ -11,7 +11,9 @@ import { getRegistrationMode } from '../settings.js';
 import { emitToUser } from '../socket.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
 import { audit } from '../settings.js';
+import { assertNameAllowed } from '../name-holds.js';
 import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices.js';
+import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from '../devices.js'; // ---- device ban ----
 
 const router = Router();
 
@@ -101,11 +103,18 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
   if (!isFirst && getRegistrationMode() === 'closed') throw new HttpError(403, 'Registration is currently closed');
   // Device bans: no new accounts from a device while an account used on it is banned or suspended.
   const deviceId = ensureDevice(req, res);
+  // ---- device ban ---- (owner blocked this device outright)
+  const devBan = bannedDevice([deviceId, ...requestDeviceIds(req)]);
+  if (devBan) {
+    noteBlockedAttempt(devBan, 'register', null, { username });
+    throw new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true });
+  }
   const blocker = blockingAccountFor(deviceId);
   if (blocker != null) {
     audit(null, 'device.signup_blocked', 'user', blocker, { username });
     throw new HttpError(403, DEVICE_BLOCKED_MESSAGE);
   }
+  await assertNameAllowed(username, displayName ?? username); // ---- name holds ---- 400 "Pick a different name"
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
   let id;
@@ -150,9 +159,17 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
   // Always run one scrypt verification so unknown usernames are not distinguishable by timing.
   const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
+  // ---- device ban ---- refused before anything else; a correct password still links the account (alt detection).
+  const loginDevice = ensureDevice(req, res);
+  const devBan = bannedDevice([loginDevice, ...requestDeviceIds(req)]);
+  if (devBan) {
+    if (user && ok) linkDevice(loginDevice, user.id);
+    noteBlockedAttempt(devBan, 'login', user && ok ? user.id : null, { username });
+    throw new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true });
+  }
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
   // Linked even for a banned account (right password), so its device cannot then be used to sign up again.
-  linkDevice(ensureDevice(req, res), user.id);
+  linkDevice(loginDevice, user.id);
   if (user.banned_at) return res.status(403).json({ error: 'This account has been banned', reason: user.ban_reason ?? '' });
   setSession(res, user.id);
   res.json({ user: toMe(user) });

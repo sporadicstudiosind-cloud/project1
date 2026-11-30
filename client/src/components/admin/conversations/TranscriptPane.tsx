@@ -6,7 +6,7 @@ import { renderMarkdown } from '../../../markdown'
 import type { Message } from '../../../types'
 import { confirmDialog } from '../../../ui'
 import { fmtDateTime, Guard, Notice, useNotice } from '../shared'
-import { convApi, type TranscriptFilter } from './api'
+import { convApi, lacksPermission, type TranscriptFilter } from './api'
 
 const MSG_PAGE = 50
 /** Within this many px of the top, the transcript loads the next older page. */
@@ -230,16 +230,21 @@ function MessageCard({
         {!m.deleted && !system && (
           <>
             {/* ---- v4:CLIENT-ADMIN ---- */}
-            <Guard allowed={!perms.hideReason} reason={perms.hideReason}>
-              <button type="button" className="btn small ghost" data-testid="admin-msg-hide" onClick={() => onHide(m)}>
-                {hidden ? 'Unhide' : 'Hide'}
-              </button>
-            </Guard>
-            <Guard allowed={!perms.deleteReason} reason={perms.deleteReason}>
-              <button type="button" className="btn small ghost danger" data-testid="admin-msg-delete" onClick={() => onDelete(m)}>
-                Delete
-              </button>
-            </Guard>
+            {/* A missing permission (hide_messages / delete_messages) removes the control entirely. */}
+            {!lacksPermission(perms.hideReason) && (
+              <Guard allowed={!perms.hideReason} reason={perms.hideReason}>
+                <button type="button" className="btn small ghost" data-testid="admin-msg-hide" onClick={() => onHide(m)}>
+                  {hidden ? 'Unhide' : 'Hide'}
+                </button>
+              </Guard>
+            )}
+            {!lacksPermission(perms.deleteReason) && (
+              <Guard allowed={!perms.deleteReason} reason={perms.deleteReason}>
+                <button type="button" className="btn small ghost danger" data-testid="admin-msg-delete" onClick={() => onDelete(m)}>
+                  Delete
+                </button>
+              </Guard>
+            )}
             {/* ---- end v4:CLIENT-ADMIN ---- */}
           </>
         )}

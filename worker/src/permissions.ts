@@ -13,7 +13,7 @@ export const ALL_KEYS = [
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
   'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles', 'profile_staff_actions',
-  'view_user_graph',
+  'view_user_graph', 'lock_names',
 ] as const;
 export type PermKey = (typeof ALL_KEYS)[number];
 
@@ -27,7 +27,7 @@ export const MOD_DEFAULTS: readonly PermKey[] = [
 export interface RolePermissions { admin: string[]; mod: string[] }
 
 // Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
-const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles', 'view_user_graph']);
+const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles', 'view_user_graph', 'lock_names']);
 export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS] };
 
 const GRANTABLE = new Set<string>(ALL_KEYS);
@@ -71,15 +71,29 @@ export const customRolePermissions = (u: unknown): string[] => {
   return ALL_KEYS.filter((k) => keys.has(k));
 };
 
+// Each list effectivePermissions returns remembers its base-role part, so toMe can send `basePermissions` (the
+// base-role-only list; server/src/serialize.js toMe) without every caller passing the stored role_permissions.
+const baseOfList = new WeakMap<string[], string[]>();
 /**
  * Effective permissions: the base role's plus every held custom role's (pass the user row as `u`; rows without the
  * custom_roles_json column count as holding none). In ALL_KEYS order, owner-only keys last for the owner.
  */
 export function effectivePermissions(role: string | null | undefined, rp: RolePermissions = DEFAULT_ROLE_PERMISSIONS, u?: unknown): string[] {
-  if (role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
-  const held = new Set([...basePermissions(role, rp), ...(u ? customRolePermissions(u) : [])]);
-  return ALL_KEYS.filter((k) => held.has(k));
+  if (role === 'owner') {
+    const everything = [...ALL_KEYS, ...OWNER_ONLY];
+    baseOfList.set(everything, everything);
+    return everything;
+  }
+  const base = basePermissions(role, rp);
+  const held = new Set([...base, ...(u ? customRolePermissions(u) : [])]);
+  const list = ALL_KEYS.filter((k) => held.has(k));
+  baseOfList.set(list, list.filter((k) => base.includes(k)));
+  return list;
 }
+
+/** The base-role-only part of a list from effectivePermissions (role defaults for a list built elsewhere). */
+export const basePermissionsOf = (perms: string[], role: string | null | undefined): string[] =>
+  baseOfList.get(perms) ?? basePermissions(role).filter((k) => perms.includes(k));
 
 /** May open the admin console: a staff role, or any admin permission from a custom role. */
 export const hasConsoleAccess = (u: { role: string } & object) => isStaff(u.role) || customRolePermissions(u).length > 0;
@@ -133,6 +147,7 @@ export function assignableRoles(role: string | null | undefined): Role[] {
 export const STAFF_ACTIONS: readonly (readonly [string, PermKey])[] = [
   ['suspend', 'suspend_users'], ['ban', 'ban_users'], ['logout', 'logout_users'], ['reset_password', 'reset_passwords'],
   ['edit', 'edit_users'], ['change_role', 'manage_roles'], ['custom_roles', 'assign_custom_roles'], ['restore_general', 'edit_users'],
+  ['lock_name', 'lock_names'], // POST /admin/users/:id/name-lock {locked}
 ];
 export function staffActionsFor(actor: Person, target: Person, perms: string[], basePerms: string[], opts: { generalExists?: boolean } = {}): string[] {
   if (actor.id === target.id || !perms.includes('profile_staff_actions') || !canViewStaffInfo(actor, target)) return [];

@@ -184,6 +184,12 @@ export function ProfileStaffSection({ user, me, onChanged, onClose }: Props) {
     if (ok) await run(() => req('POST', `/admin/users/${user.id}/general/reset`), '#general restored')
   }
 
+  // ---- name holds ---- lock / unlock the display name and @handle (lock_names)
+  const toggleNameLock = async () => {
+    const locked = !target?.nameLocked
+    await run(() => req('POST', `/admin/users/${user.id}/name-lock`, { locked }), locked ? 'Name locked' : 'Name unlocked')
+  }
+
   const roleChoices = (data.assignableRoles ?? []).filter((r) => r !== target?.role)
 
   return (
@@ -280,6 +286,11 @@ export function ProfileStaffSection({ user, me, onChanged, onClose }: Props) {
         {has('restore_general') && (
           <button type="button" className="btn ghost small" data-testid="staff-restore-general" disabled={busy} onClick={() => void restoreGeneral()}>
             Restore #general
+          </button>
+        )}
+        {has('lock_name') && (
+          <button type="button" className="btn ghost small" data-testid="staff-lock-name" disabled={busy} onClick={() => void toggleNameLock()}>
+            {target?.nameLocked ? 'Unlock name' : 'Lock name'}
           </button>
         )}
         {openAdmin && (

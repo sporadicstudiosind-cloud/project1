@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Me } from '../../../types'
 import { StorageView } from './StorageView'
 import { StatusView } from './StatusView'
-import { can } from '../access'
+import { can, canBase } from '../access'
 import '../analytics/analytics.css'
 import './system.css'
 
@@ -12,10 +12,13 @@ const VIEWS: { key: View; label: string }[] = [
   { key: 'status', label: 'Status' },
 ]
 
-/** Owner and admin only (the server enforces it too): database and file storage, deploy info, jobs and free-plan limits. */
+/** view_system (the server enforces it too): database and file storage, deploy info, jobs and free-plan limits. */
 export function SystemTab({ me }: { me: Me }) {
   const [view, setView] = useState<View>('storage')
-  if (me.role !== 'owner' && me.role !== 'admin') return <p className="muted-text">Only owners and admins can see system information.</p>
+  // The console lists this section only with view_system; render nothing (not a placeholder) for anyone else.
+  if (!can(me, 'view_system')) return null
+  // Deleting and purging files needs delete_messages from the base role (server requireDelete), not just a custom role.
+  const canDelete = canBase(me, 'delete_messages')
   return (
     <div className="an sy" data-testid="admin-system">
       <div className="an-subnav" role="tablist" aria-label="System views">
@@ -25,7 +28,7 @@ export function SystemTab({ me }: { me: Me }) {
           </button>
         ))}
       </div>
-      {view === 'storage' ? <StorageView canDelete={can(me, 'delete_messages')} /> : <StatusView />}
+      {view === 'storage' ? <StorageView canDelete={canDelete} /> : <StatusView />}
     </div>
   )
 }

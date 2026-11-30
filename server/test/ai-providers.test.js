@@ -130,6 +130,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   ai._test.reset();
+  setSetting('name_ai_check', false); // these tests count AI requests; account-name checks are covered in name-holds.test.js
   fake.requests.length = 0;
   fake.control.openrouter = null;
   fake.control.gemini = null;

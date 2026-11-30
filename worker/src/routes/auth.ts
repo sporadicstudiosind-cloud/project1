@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { assertNameAllowed } from '../name-holds';
 import { setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -8,6 +9,7 @@ import { hashPassword, verifyPassword, signToken, COOKIE_NAME, cookieOptions } f
 import { toMe, perMemberConversations, serializeMessageForViewers } from '../serialize';
 import { getSetting, hasOwner, permissionsFor, audit } from '../settings';
 import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices';
+import { bannedDeviceFresh, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from '../devices'; // ---- device ban ----
 import { emitConversationRefresh, disconnectUser, emitToUsers, conversationMemberIds } from '../hub';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
@@ -98,11 +100,18 @@ r.post('/register', async (c) => {
   }
   // Device bans: no new accounts from a device while an account used on it is banned or suspended.
   const deviceId = ensureDevice(c);
+  // ---- device ban ---- (owner blocked this device outright)
+  const devBan = isFirst ? null : await bannedDeviceFresh(db, [deviceId, ...requestDeviceIds(c)]);
+  if (devBan) {
+    await noteBlockedAttempt(db, devBan, 'register', null, { username });
+    throw new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true });
+  }
   const blocker = isFirst ? null : await blockingAccountFor(db, deviceId);
   if (blocker != null) {
     await audit(c.env, null, 'device.signup_blocked', 'user', blocker, { username });
     throw new HttpError(403, DEVICE_BLOCKED_MESSAGE);
   }
+  await assertNameAllowed(c.env, username, displayName ?? username); // ---- name holds ---- 400 "Pick a different name"
   const passwordHash = await hashPassword(password);
   const avatarColor = AVATAR_PICK();
   let consumedInvite: string | null = null;
@@ -168,9 +177,17 @@ r.post('/login', async (c) => {
   const user = await first<UserRow>(c.env.DB, 'SELECT * FROM users WHERE username = ? COLLATE NOCASE', username);
   // Always run one PBKDF2 verification so unknown usernames are not distinguishable by timing.
   const ok = await verifyPassword(password, user ? user.password_hash : await getDummyHash());
+  // ---- device ban ---- refused before anything else; a correct password still links the account (alt detection).
+  const loginDevice = ensureDevice(c);
+  const devBan = await bannedDeviceFresh(c.env.DB, [loginDevice, ...requestDeviceIds(c)]);
+  if (devBan) {
+    if (user && ok) await linkDevice(c.env.DB, loginDevice, user.id);
+    await noteBlockedAttempt(c.env.DB, devBan, 'login', user && ok ? user.id : null, { username });
+    throw new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true });
+  }
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
   // Linked even for a banned account (right password), so its device cannot then be used to sign up again.
-  await linkDevice(c.env.DB, ensureDevice(c), user.id);
+  await linkDevice(c.env.DB, loginDevice, user.id);
   if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
   await setSession(c, user.id);
   return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) });

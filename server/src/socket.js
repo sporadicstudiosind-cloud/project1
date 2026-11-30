@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { COOKIE_NAME, parseCookie, verifyToken, tokenMatchesUser } from './security.js';
 import { can } from './permissions.js';
+import { bannedDevice, noteBlockedAttempt, DEVICE_COOKIE } from './devices.js'; // ---- device ban ----
 
 // userId -> number of live sockets for that user.
 const connections = new Map();
@@ -81,6 +82,9 @@ export function attachSocket(io) {
         if (tokenMatchesUser(claims, row)) { userId = row.id; break; }
       }
       if (userId == null) return next(new Error('unauthorized'));
+      // ---- device ban ----
+      const devBan = bannedDevice([parseCookie(socket.handshake.headers?.cookie || '')[DEVICE_COOKIE]]);
+      if (devBan) { noteBlockedAttempt(devBan, 'socket', userId); return next(new Error('device_blocked')); }
       socket.data.userId = userId;
       next();
     } catch {
@@ -115,7 +119,8 @@ export function attachSocket(io) {
         const conversationId = Number(payload?.conversationId);
         if (!Number.isInteger(conversationId) || conversationId <= 0) return;
         if (!isMember(conversationId, userId)) return;
-        const u = db.prepare('SELECT display_name FROM users WHERE id = ?').get(userId);
+        const u = db.prepare('SELECT display_name, name_held_at FROM users WHERE id = ?').get(userId);
+        if (u?.name_held_at != null) return; // name-held accounts are hidden and cannot take part
         socket.to('conv:' + conversationId).emit('typing', {
           conversationId,
           userId,

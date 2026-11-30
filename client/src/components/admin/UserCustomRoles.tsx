@@ -28,9 +28,8 @@ export function UserCustomRoles({ me, user, onChanged }: { me: Me; user: AdminUs
   if (!canSee && held.length === 0) return null
 
   const self = me.id === user.id
-  const blocked = !allowedPerm
-    ? 'Needs the "Assign custom roles" permission.'
-    : self ? (me.role === 'owner' ? null : 'You cannot change your own roles.') : hierarchyReason(me, user)
+  // Without assign_custom_roles the held roles are listed read-only: no add/remove controls render at all.
+  const blocked = self ? (me.role === 'owner' ? null : 'You cannot change your own roles.') : hierarchyReason(me, user)
   const siteAdmin = me.role === 'owner' || me.role === 'admin'
   const mine = new Set(me.role === 'owner' ? catalog?.grantable ?? [] : me.permissions ?? [])
   const top = catalog?.myTopPosition ?? null
@@ -66,7 +65,7 @@ export function UserCustomRoles({ me, user, onChanged }: { me: Me; user: AdminUs
         {held.map((r) => (
           <span key={r.id} className="ucr-chip" data-testid="admin-user-custom-role">
             <RoleBadgeItem role={r} variant="chip" />
-            {!blocked && removable(r.id) && (
+            {allowedPerm && !blocked && removable(r.id) && (
               <button type="button" className="ucr-remove" aria-label={`Remove ${r.name}`} disabled={busy}
                 onClick={() => void apply(() => customRolesApi.unassign(user.id, r.id), `${r.name} removed from @${user.username}`)}>
                 ×
@@ -75,7 +74,7 @@ export function UserCustomRoles({ me, user, onChanged }: { me: Me; user: AdminUs
           </span>
         ))}
       </div>
-      {canSee && (
+      {allowedPerm && (
         <div className="ucr-add">
           <select className="input" data-testid="admin-user-custom-role-pick" aria-label="Custom role to add" value={pick}
             disabled={!!blocked || busy || full || offerable.length === 0} onChange={(e) => setPick(e.target.value)}>

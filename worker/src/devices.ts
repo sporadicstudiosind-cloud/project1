@@ -1,5 +1,5 @@
 import { getCookie, setCookie } from 'hono/cookie';
-import { first, run } from './db';
+import { all, batch, first, run, stmt } from './db';
 import type { Ctx } from './http';
 
 // ---- device bans ---- (same logic as server/src/devices.js)
@@ -89,3 +89,134 @@ export async function applyDeviceAction(db: D1Database, userId: number, action: 
   for (const k of touched.keys()) if (k.endsWith(`:${userId}`)) touched.delete(k);
 }
 // ---- end device bans ----
+
+// ---- device ban ---- (escalation, owner-chosen; same logic as server/src/devices.js)
+// A device hash in device_bans (not expired) cannot register, sign in or use a session. Cost per request:
+//  - login/register: one primary-key lookup on device_bans (fresh across isolates, these are rare);
+//  - requireAuth and /ws: no query; the active bans are cached per isolate and re-read at most once a minute (one tiny
+//    query), and while there are none nothing is hashed. Otherwise one memoised SHA-256 and a Map lookup.
+// Banning also bumps token_version for every account seen on the devices and drops their sockets, so they are kicked
+// out at once even on isolates whose cache is still a minute old.
+export const DEVICE_BANNED_MESSAGE = 'This device has been blocked from SillyChat.';
+const BAN_CACHE_MS = 60_000;
+const ATTEMPT_AUDIT_MS = 10 * 60 * 1000; // device.blocked_attempt is logged at most once per device+kind per 10 min (per isolate)
+type Ban = { hash: string; uid: number | null };
+let banCache: Map<string, { exp: number | null; uid: number | null }> | null = null;
+let banCacheAt = 0;
+const hashMemo = new Map<string, string>();
+const attemptLogged = new Map<string, number>();
+
+async function activeBans(db: D1Database) {
+  const t = Date.now();
+  if (!banCache || t - banCacheAt > BAN_CACHE_MS) {
+    const rows = await all<{ device_hash: string; expires_at: number | null; user_id: number | null }>(db,
+      'SELECT device_hash, expires_at, user_id FROM device_bans WHERE expires_at IS NULL OR expires_at > ?', t);
+    banCache = new Map(rows.map((r) => [r.device_hash, { exp: r.expires_at, uid: r.user_id }]));
+    banCacheAt = t;
+  }
+  return banCache;
+}
+export const invalidateDeviceBans = () => { banCache = null; };
+
+async function memoHash(id: string) {
+  let h = hashMemo.get(id);
+  if (!h) {
+    if (hashMemo.size > 10_000) hashMemo.clear();
+    h = await hashDevice(id);
+    hashMemo.set(id, h);
+  }
+  return h;
+}
+const validIds = (ids: unknown[]) => [...new Set(ids.filter(validDeviceId))];
+
+/** Cached check (requireAuth, /ws): the ban hit by any of these device ids, or null. */
+export async function bannedDevice(db: D1Database, ids: unknown[]): Promise<Ban | null> {
+  const bans = await activeBans(db);
+  if (bans.size === 0) return null;
+  for (const id of validIds(ids)) {
+    const hash = await memoHash(id);
+    const b = bans.get(hash);
+    if (b && (b.exp == null || b.exp > Date.now())) return { hash, uid: b.uid };
+  }
+  return null;
+}
+/** Fresh check (login, register): one primary-key lookup. */
+export async function bannedDeviceFresh(db: D1Database, ids: unknown[]): Promise<Ban | null> {
+  const hashes = await Promise.all(validIds(ids).map(memoHash));
+  if (!hashes.length) return null;
+  const row = await first<{ device_hash: string; user_id: number | null }>(db, `SELECT device_hash, user_id FROM device_bans
+    WHERE device_hash IN (${hashes.map(() => '?').join(',')}) AND (expires_at IS NULL OR expires_at > ?) LIMIT 1`, ...hashes, Date.now());
+  return row ? { hash: row.device_hash, uid: row.user_id } : null;
+}
+/** Device ids a request carries: the cookie and the header fallback. */
+export const requestDeviceIds = (c: Ctx) => [getCookie(c, DEVICE_COOKIE), (c.req.header(DEVICE_HEADER) ?? '').toLowerCase()];
+
+/** Audit statement promise for a refused attempt from a banned device (null when throttled). */
+export function noteBlockedAttempt(db: D1Database, ban: Ban, via: string, userId: number | null = null, details: Record<string, unknown> = {}) {
+  const key = `${ban.hash}:${via}`;
+  const t = Date.now();
+  if (t - (attemptLogged.get(key) ?? 0) < ATTEMPT_AUDIT_MS) return null;
+  if (attemptLogged.size > 10_000) attemptLogged.clear();
+  attemptLogged.set(key, t);
+  return run(db, 'INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)',
+    null, 'device.blocked_attempt', 'user', userId ?? ban.uid, JSON.stringify({ via, ...details }), t);
+}
+
+/** Admin view: this user's active device bans and the OTHER accounts seen on the same devices (usernames only). */
+export async function deviceBanInfo(db: D1Database, userId: number) {
+  const [rows, alts] = await Promise.all([
+    all<{ reason: string; expires_at: number | null }>(db, `SELECT reason, expires_at FROM device_bans
+      WHERE (user_id = ? OR device_hash IN (SELECT device_hash FROM device_links WHERE user_id = ?))
+        AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC`, userId, userId, Date.now()),
+    all<{ id: number; username: string }>(db, `SELECT DISTINCT u.id, u.username FROM device_links a
+      JOIN device_links b ON b.device_hash = a.device_hash AND b.user_id != a.user_id
+      JOIN users u ON u.id = b.user_id WHERE a.user_id = ? ORDER BY u.username LIMIT 50`, userId),
+  ]);
+  const forever = rows.some((r) => r.expires_at == null);
+  return {
+    banned: rows.length,
+    reason: rows[0]?.reason ?? '',
+    expiresAt: rows.length && !forever ? Math.max(...rows.map((r) => r.expires_at ?? 0)) : null,
+    alts: alts.map((a) => ({ id: a.id, username: a.username })),
+  };
+}
+
+/** True when the two accounts share a device. */
+export async function sharesDevice(db: D1Database, a: number, b: number) {
+  return !!(await first(db, `SELECT 1 AS x FROM device_links x JOIN device_links y ON y.device_hash = x.device_hash
+    WHERE x.user_id = ? AND y.user_id = ? LIMIT 1`, a, b));
+}
+
+/**
+ * Bans every device linked to `userId` and revokes the sessions of every account seen on them (except the actor), in
+ * one batch. Returns {devices, accounts} (ids whose sockets the caller should drop), or null when no device is linked.
+ */
+export async function banUserDevices(db: D1Database, userId: number, actorId: number, { reason = '', days = null }: { reason?: string; days?: number | null }) {
+  const [hashes, accounts] = await Promise.all([
+    all<{ device_hash: string }>(db, 'SELECT device_hash FROM device_links WHERE user_id = ?', userId),
+    all<{ user_id: number }>(db, `SELECT DISTINCT user_id FROM device_links
+      WHERE device_hash IN (SELECT device_hash FROM device_links WHERE user_id = ?) AND user_id != ?`, userId, actorId),
+  ]);
+  if (!hashes.length) return null;
+  const t = Date.now();
+  const exp = days ? t + days * 24 * 60 * 60 * 1000 : null;
+  const ids = accounts.map((a) => a.user_id);
+  await batch(db, [
+    stmt(db, `INSERT INTO device_bans (device_hash, user_id, banned_by, reason, created_at, expires_at)
+      SELECT device_hash, ?, ?, ?, ?, ? FROM device_links WHERE user_id = ?
+      ON CONFLICT(device_hash) DO UPDATE SET user_id = excluded.user_id, banned_by = excluded.banned_by, reason = excluded.reason,
+        created_at = excluded.created_at, expires_at = excluded.expires_at`, userId, actorId, reason, t, exp, userId),
+    stmt(db, `UPDATE users SET token_version = token_version + 1 WHERE id IN (SELECT DISTINCT user_id FROM device_links
+      WHERE device_hash IN (SELECT device_hash FROM device_links WHERE user_id = ?) AND user_id != ?)`, userId, actorId),
+  ]);
+  invalidateDeviceBans();
+  return { devices: hashes.length, accounts: ids };
+}
+
+/** Lifts the device bans issued through this user or covering any of their devices. Returns how many were removed. */
+export async function unbanUserDevices(db: D1Database, userId: number) {
+  const r = await run(db, 'DELETE FROM device_bans WHERE user_id = ? OR device_hash IN (SELECT device_hash FROM device_links WHERE user_id = ?)', userId, userId);
+  invalidateDeviceBans();
+  return r.changes;
+}
+// ---- end device ban ----

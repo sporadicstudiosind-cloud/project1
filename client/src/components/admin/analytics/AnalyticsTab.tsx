@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Me } from '../../../types'
+import { can } from '../access'
 import { OverviewView } from './OverviewView'
 import { ConversationsView } from './ConversationsView'
 import { PeopleView } from './PeopleView'
@@ -25,7 +26,8 @@ export function AnalyticsTab({ me, focus, onFocusConsumed }: { me: Me; focus: An
     setView(focus.view)
     onFocusConsumed()
   }, [focus, onFocusConsumed])
-  if (me.role !== 'owner') return <p className="muted-text">Only the owner can see analytics.</p>
+  // Same gate as the server (view_analytics, owner by default): render nothing, not a placeholder, without it.
+  if (!can(me, 'view_analytics')) return null
   const openUser = (id: number) => { setUserId(id); setView('people') }
   const openConversation = (id: number) => { setConvId(id); setView('conversations') }
   return (

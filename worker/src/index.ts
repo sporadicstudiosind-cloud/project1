@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppEnv, Env } from './env';
-import { HttpError, tokenFromRequest, type Ctx } from './http';
+import { HttpError, tokenFromRequest, later, type Ctx } from './http';
 import { verifyToken, parseCookie, COOKIE_NAME } from './security';
 import { first, all } from './db';
 import { hub } from './hub';
@@ -8,6 +8,7 @@ import { configuredProviderLabels } from './ai-providers';
 import { getAllSettings, announcementWindowOpen, maintenanceOf, permissionsFor } from './settings';
 import { isSiteAdmin } from './permissions';
 import { crCol } from './custom-roles';
+import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE, DEVICE_COOKIE } from './devices'; // ---- device ban ----
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
 import conversationRoutes from './routes/conversations';
@@ -126,6 +127,13 @@ app.get('/ws', async (c) => {
   const payload = await verifyToken(c.env, token);
   const user = payload ? await first<any>(c.env.DB, `SELECT u.id, u.role, u.token_version, u.banned_at, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub) : null;
   if (!user || user.banned_at || payload!.tv !== (user.token_version ?? 0)) return c.text('unauthorized', 401);
+  // ---- device ban ---- (cached per isolate, see devices.ts)
+  const devBan = await bannedDevice(c.env.DB, [parseCookie(c.req.header('cookie'))[DEVICE_COOKIE], ...requestDeviceIds(c)]);
+  if (devBan) {
+    const p = noteBlockedAttempt(c.env.DB, devBan, 'socket', user.id);
+    if (p) later(c, p);
+    return c.json({ error: DEVICE_BANNED_MESSAGE, deviceBlocked: true }, 403);
+  }
   if (!isSiteAdmin(user.role)) {
     const m = await maintenanceState(c.env);
     if (m.on) return c.json({ error: m.message, maintenance: true }, 503);

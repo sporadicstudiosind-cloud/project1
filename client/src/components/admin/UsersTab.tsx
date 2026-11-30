@@ -11,7 +11,6 @@ import {
   canActOn,
   hierarchyReason,
   isOwner,
-  missing,
   ROLE_LABEL,
   ROLE_RANK,
   useSafety,
@@ -22,6 +21,7 @@ import { ActivitySection, NotesSection, StrikesTimeline } from './ux2/DrawerSect
 import { AdminThemeGrants } from './AdminThemeGrants'
 import { GeneralReset } from './GeneralReset'
 import { DeviceBan } from './DeviceBan'
+import { NameHoldSection, NameScanButton } from './NameHolds' // ---- name holds ----
 import { UserCustomRoles } from './UserCustomRoles'
 import { CustomRoleBadges } from '../roles/CustomRoleBadges'
 import { AdminUserStats } from './AdminUserStats'
@@ -34,6 +34,8 @@ const FILTERS: { key: UserFilter; label: string }[] = [
   { key: 'suspended', label: 'Suspended' },
   { key: 'flagged', label: 'Flagged' },
   { key: 'admins', label: 'Admins' },
+  { key: 'name_held', label: 'Hidden names' },
+  { key: 'name_locked', label: 'Locked names' },
 ]
 const HOUR = 60 * 60 * 1000
 const BULK_SUSPEND_HOURS = [
@@ -173,10 +175,15 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
   }
 
   // ---- v4:CLIENT-ADMIN ----
-  const bulkReason = (perm: string) => firstReason(missing(me, perm), bulkCount === 0 ? 'Select at least one account below your role.' : null)
-  const banBulkReason = bulkReason('ban_users')
-  const suspendBulkReason = bulkReason('suspend_users')
-  const logoutBulkReason = bulkReason('logout_users')
+  // Controls for permissions the account lacks are not rendered at all (owner rule); the remaining guards only explain an empty selection.
+  const bulkReason = bulkCount === 0 ? 'Select at least one account below your role.' : null
+  const banBulkReason = bulkReason
+  const suspendBulkReason = bulkReason
+  const logoutBulkReason = bulkReason
+  const canBulkBan = can(me, 'ban_users')
+  const canBulkSuspend = can(me, 'suspend_users')
+  const canBulkLogout = can(me, 'logout_users')
+  const canBulk = canBulkBan || canBulkSuspend || canBulkLogout
   const canExport = can(me, 'export_data')
   // ---- end v4:CLIENT-ADMIN ----
 
@@ -209,18 +216,20 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
             </button>
           ))}
         </div>
-        <Guard allowed={canExport} reason={missing(me, 'export_data')}>
+        <NameScanButton me={me} onDone={() => users.reload()} />
+        {canExport && (
           <button type="button" className="btn small" data-testid="admin-users-csv" onClick={() => void exportCsv()}>
             Export CSV
           </button>
-        </Guard>
+        )}
       </div>
 
-      {checked.size > 0 && (
+      {canBulk && checked.size > 0 && (
         <div className="ux2-bulkbar" role="region" aria-label="Bulk actions" data-testid="admin-bulk-bar">
           <span className="ux2-bulkbar-count" data-testid="admin-bulk-count">
             {plural(bulkCount, 'user')} selected
           </span>
+          {canBulkBan && (<>
           <Guard allowed={!banBulkReason} reason={banBulkReason}>
             <button type="button" className="btn small danger" data-testid="admin-bulk-ban" disabled={bulkBusy} onClick={() => void bulkBan()}>
               Ban...
@@ -231,6 +240,8 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
               Unban
             </button>
           </Guard>
+          </>)}
+          {canBulkSuspend && (<>
           <select
             className="input"
             aria-label="Suspension length"
@@ -255,11 +266,14 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
               Lift suspension
             </button>
           </Guard>
+          </>)}
+          {canBulkLogout && (
           <Guard allowed={!logoutBulkReason} reason={logoutBulkReason}>
             <button type="button" className="btn small" data-testid="admin-bulk-logout" disabled={bulkBusy} onClick={() => void bulkLogout()}>
               Sign out everywhere
             </button>
           </Guard>
+          )}
           <button type="button" className="btn small ghost" data-testid="admin-bulk-clear" onClick={() => setChecked(new Set())}>
             Clear
           </button>
@@ -276,6 +290,7 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
           <thead>
             <tr>
               <th className="ux2-check">
+                {canBulk && (
                 <input
                   type="checkbox"
                   aria-label="Select all users on this page"
@@ -287,6 +302,7 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
                   }}
                   onChange={toggleAll}
                 />
+                )}
               </th>
               <th>User</th>
               <th className="hide-sm">Role</th>
@@ -302,7 +318,8 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
               <UserRow
                 key={u.id}
                 user={u}
-                isMe={u.id === meId}
+                // No row checkbox on your own row, nor at all without a bulk permission.
+                isMe={u.id === meId || !canBulk}
                 canSelect={selectable(u)}
                 selectReason={hierarchyReason(me, u)}
                 checked={checked.has(u.id)}
@@ -406,6 +423,8 @@ function UserRow({
         {banned && <span className="status-chip banned">Banned</span>}
         {!banned && suspended && <span className="status-chip suspended">Suspended</span>}
         {!banned && !suspended && <span className="status-chip ok">Active</span>}
+        {u.nameHeldAt != null && <span className="status-chip suspended" data-testid="admin-user-name-held" title="Hidden from everyone until they rename">Hidden name</span>}
+        {u.nameLocked && <span className="status-chip" data-testid="admin-user-name-locked" title="Name locked by staff">Name locked</span>}
       </td>
       <td className="num hide-sm">{u.messageCount.toLocaleString()}</td>
       <td className="nowrap hide-sm">{u.lastSeen ? fmtDateTime(u.lastSeen) : 'Never'}</td>
@@ -518,31 +537,29 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
   }
 
   // ---- v4:CLIENT-ADMIN ----
-  // Why each control is unavailable (null = usable). Hierarchy first, then the permission, then the owner-only rules.
+  // Owner rule: a control whose permission the account lacks is not rendered at all (no disabled button, no hint).
+  // The remaining reasons only cover the target (hierarchy, own account) and its state.
+  const canBan = can(me, 'ban_users')
+  const canSuspend = can(me, 'suspend_users')
+  const canResetStrikes = can(me, 'review_flags')
+  const canChangeRole = can(me, 'manage_roles') && assignableRoles(me.role).length > 0
+  const canLogout = can(me, 'logout_users')
+  const canResetPassword = can(me, 'reset_passwords')
+  const canDelete = can(me, 'delete_users') && !(policy.ownerOnlyDelete && !isOwner(me))
+  const canEdit = isSelf ? isOwner(me) : can(me, 'edit_users')
+  const showModeration = canBan || canSuspend || canResetStrikes || canChangeRole
   const hier = user ? hierarchyReason(me, user) : null
-  const actReason = (perm: string | null) => firstReason(hier, perm ? missing(me, perm) : null)
-  const banReasonBlock = actReason('ban_users')
-  const suspendReasonBlock = actReason('suspend_users')
-  const logoutReasonBlock = actReason('logout_users')
-  const resetReasonBlock = actReason('reset_passwords')
+  const banReasonBlock = hier
+  const suspendReasonBlock = hier
+  const logoutReasonBlock = hier
+  const resetReasonBlock = hier
   const roleReasonBlock = firstReason(
     isSelf && 'You cannot change your own role here. The owner moves ownership under Roles & permissions.',
     hier,
-    missing(me, 'manage_roles'),
     !!user?.bannedAt && 'Unban the user before changing their role.',
-    assignableRoles(me.role).length === 0 && 'Your role cannot assign roles.',
   )
-  const deleteReasonBlock = firstReason(
-    isSelf && 'You cannot delete your own account here.',
-    hier,
-    missing(me, 'delete_users'),
-    policy.ownerOnlyDelete && !isOwner(me) && 'Deleting accounts is owner-only under Safety settings.',
-  )
-  const editReasonBlock = isSelf
-    ? isOwner(me)
-      ? null
-      : 'To change your own name or handle, use Settings, then Profile.'
-    : firstReason(hier, missing(me, 'edit_users'))
+  const deleteReasonBlock = firstReason(isSelf && 'You cannot delete your own account here.', hier)
+  const editReasonBlock = isSelf ? null : hier
 
   const name = editName.trim()
   const handle = editHandle.trim()
@@ -694,6 +711,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       <ActivitySection user={user} conversationCount={detail.data?.conversations.length ?? 0} openFlags={openFlags} />
 
       {/* ---- v4:CLIENT-ADMIN ---- inline name and @handle edit */}
+      {canEdit && (
       <section className="drawer-section" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
         <h4 id="ux2-edit-h">Name and @handle</h4>
         {editReasonBlock && <p className="muted-text">{editReasonBlock}</p>}
@@ -757,12 +775,14 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </button>
         </Guard>
       </section>
+      )}
       {/* ---- end v4:CLIENT-ADMIN ---- */}
 
+      {showModeration && (
       <section className="drawer-section" aria-labelledby="ux2-mod-h">
         <h4 id="ux2-mod-h">Moderation</h4>
         <div className="action-grid">
-          {banned ? (
+          {!canBan ? null : banned ? (
             <Guard allowed={!banReasonBlock} reason={banReasonBlock}>
               <button type="button" className="btn" data-testid="admin-unban" disabled={busy} onClick={() => void patch({ banned: false }, 'User unbanned')}>
                 Unban
@@ -775,21 +795,24 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
               </button>
             </Guard>
           )}
-          {suspended ? (
+          {canSuspend && suspended ? (
             <Guard allowed={!suspendReasonBlock} reason={suspendReasonBlock}>
               <button type="button" className="btn" disabled={busy} onClick={() => void patch({ suspendedUntil: null }, 'Suspension lifted')}>
                 Lift suspension
               </button>
             </Guard>
           ) : null}
-          <Guard allowed={!suspendReasonBlock && user.strikes > 0} reason={suspendReasonBlock ?? 'This account has no strikes to reset.'}>
+          {canResetStrikes && (
+          <Guard allowed={!hier && user.strikes > 0} reason={hier ?? 'This account has no strikes to reset.'}>
             <button type="button" className="btn" disabled={busy} onClick={() => void patch({ resetStrikes: true }, 'Strikes reset')}>
               Reset strikes
             </button>
           </Guard>
+          )}
         </div>
 
         {/* ---- v4:CLIENT-ADMIN ---- role select, limited to roles the actor may assign */}
+        {canChangeRole && (
         <div className="field role-field">
           <span className="label" id="ux2-role-h">
             Role
@@ -816,9 +839,10 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </Guard>
           <span className="help-text">Only roles below your own can be assigned.</span>
         </div>
+        )}
         {/* ---- end v4:CLIENT-ADMIN ---- */}
 
-        {banOpen && !banned && (
+        {canBan && banOpen && !banned && (
           <div className="inline-panel">
             <label className="field">
               <span className="label">{banLabel}</span>
@@ -845,7 +869,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </div>
         )}
 
-        {!banned && (
+        {canSuspend && !banned && (
           <div className="field">
             <span className="label">Suspend</span>
             <div className="btn-row">
@@ -885,6 +909,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </div>
         )}
       </section>
+      )}
 
       <UserCustomRoles me={me} user={user} onChanged={() => { onChanged(); detail.reload() }} />
 
@@ -894,11 +919,13 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       <AdminThemeGrants me={me} user={user} />
       <GeneralReset me={me} user={user} />
       <DeviceBan me={me} user={user} />
+      <NameHoldSection me={me} user={user} onChanged={() => { onChanged(); detail.reload() }} />
 
       <NotesSection
         userId={userId}
         onChanged={() => undefined}
-        warnReason={firstReason(missing(me, 'suspend_users'), hier)}
+        canWarn={canSuspend}
+        warnReason={hier}
       />
 
       <section className="drawer-section">
@@ -930,6 +957,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         </section>
       )}
 
+      {canLogout && (
       <section className="drawer-section">
         <h4>Sessions</h4>
         <p className="muted-text">Signs the user out on every device and closes their open connections.</p>
@@ -939,7 +967,9 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </button>
         </Guard>
       </section>
+      )}
 
+      {canResetPassword && (
       <section className="drawer-section">
         <h4>Reset password</h4>
         <div className="inline-form">
@@ -962,7 +992,9 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         </div>
         {newPassword.length > 0 && newPassword.length < 8 && <p className="ux2-field-error">Use at least 8 characters.</p>}
       </section>
+      )}
 
+      {canDelete && (
       <section className="drawer-section danger-zone">
         <h4>Delete account</h4>
         <p className="muted-text">Permanently removes the account and its data.</p>
@@ -999,6 +1031,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         </div>
         {/* ---- end v4:CLIENT-ADMIN ---- */}
       </section>
+      )}
     </Drawer>
   )
 }

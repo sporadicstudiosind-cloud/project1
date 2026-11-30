@@ -6,6 +6,7 @@ import { toPublicUser, toMe, broadcastUserUpdated } from '../serialize.js';
 import { isStaff, staffActionsFor, assignableRoles, canViewStaffInfo } from '../permissions.js';
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
+import { assertNameAllowed, liftNameHold, NAME_HELD_MESSAGE, NAME_LOCKED_MESSAGE } from '../name-holds.js';
 import { canUseTheme, earnedBadges, themeState } from '../themes.js';
 import { profileStats } from '../custom-roles.js';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs.js'; // ---- prefs ----
@@ -62,7 +63,7 @@ router.get('/search', validate(searchQuery, 'query'), (req, res) => {
   const prefix = `${esc}%`;
   const rows = db.prepare(`
     SELECT * FROM users
-    WHERE id != ? AND banned_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
+    WHERE id != ? AND banned_at IS NULL AND name_held_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY
       CASE WHEN username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
       username COLLATE NOCASE
@@ -88,7 +89,7 @@ router.get('/suggested', (req, res) => {
       WHERE m.deleted_at IS NULL AND m.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1) AND (m.user_id = a.user_id OR m.user_id = b.user_id)
       GROUP BY uid
     ) x ON x.uid = u.id
-    WHERE u.id != ? AND u.banned_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
+    WHERE u.id != ? AND u.banned_at IS NULL AND u.name_held_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
     ORDER BY COALESCE(x.msgs, 0) DESC, COALESCE(s.shared, 0) DESC, u.last_seen DESC, u.id DESC
     LIMIT 20`).all(me, me, me, me);
   res.json({ users: rows.map((r) => toPublicUser(r)) });
@@ -99,7 +100,7 @@ const discoverQuery = z.object({ q: z.string().trim().max(64).default(''), offse
 router.get('/discover', validate(discoverQuery, 'query'), (req, res) => {
   const { q, offset } = req.query;
   const like = `%${escapeLike(q)}%`;
-  const rows = db.prepare(`SELECT * FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL
+  const rows = db.prepare(`SELECT * FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL AND name_held_at IS NULL
     AND (? = '' OR username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY CASE WHEN status = 'invisible' THEN NULL ELSE last_seen END DESC, id DESC LIMIT 31 OFFSET ?`)
     .all(req.user.id, q, like, like, offset);
@@ -146,12 +147,19 @@ router.get('/:id/staff-actions', (req, res) => {
     actions,
     assignableRoles: actions.includes('change_role') ? assignableRoles(req.user) : [],
     requireReason: !!getSetting('safety_require_reason'),
-    target: { id: row.id, role: row.role, bannedAt: row.banned_at ?? null, suspendedUntil: row.suspended_until ?? null },
+    target: { id: row.id, role: row.role, bannedAt: row.banned_at ?? null, suspendedUntil: row.suspended_until ?? null, nameLocked: !!row.name_locked },
   });
 });
 
 // PATCH /api/users/me. username is subject to the allow_username_change setting and must be unique (case-insensitive).
-router.patch('/me', validate(patchMeSchema), (req, res) => {
+router.patch('/me', validate(patchMeSchema), async (req, res) => {
+  // ---- name holds ---- locked names, held accounts (name fields only) and the name check on a rename.
+  const nameChange = (req.body.username !== undefined && req.body.username !== req.user.username)
+    || (req.body.displayName !== undefined && req.body.displayName !== req.user.display_name);
+  const held = req.user.name_held_at != null;
+  if (held && Object.keys(req.body).some((k) => k !== 'username' && k !== 'displayName')) throw new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' });
+  if (nameChange && req.user.name_locked) throw new HttpError(403, NAME_LOCKED_MESSAGE, { code: 'name_locked' });
+  if (nameChange || held) await assertNameAllowed(req.body.username ?? req.user.username, req.body.displayName ?? req.user.display_name);
   if (req.body.theme !== undefined && !canUseTheme(req.user.id, req.body.theme)) throw new HttpError(403, 'That theme is still locked');
   const sets = [];
   const vals = [];
@@ -189,6 +197,8 @@ router.patch('/me', validate(patchMeSchema), (req, res) => {
   if (sets.length) {
     db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, req.user.id);
   }
+  // A held account whose new name passed is released (liftNameHold also pushes account:updated + user:updated).
+  if (held) liftNameHold(req.app.get('io'), req.user.id, 'renamed');
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
 
   // Everyone who shares at least one conversation with the caller (includes the caller).

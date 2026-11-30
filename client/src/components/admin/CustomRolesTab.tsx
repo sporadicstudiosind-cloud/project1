@@ -92,7 +92,7 @@ export function CustomRolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (
 
   /** Below owner/admin, only roles under your own highest custom role can be changed. */
   const editable = (r: CustomRole | null) => canManage && (siteAdmin || (r == null) || (top != null && r.position < top))
-  const lockReason = !canManage ? 'Needs the "Manage custom roles" permission.' : current && !editable(current) ? 'Only roles below your own highest role can be changed.' : null
+  const lockReason = !canManage ? 'Read only.' : current && !editable(current) ? 'Only roles below your own highest role can be changed.' : null
   const editorLocked = !!lockReason && selected !== 'new'
 
   const pick = async (next: number | 'new') => {
@@ -195,11 +195,6 @@ export function CustomRolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (
 
   return (
     <div className="admin-stack cr-page" data-testid="admin-custom-roles">
-      {!canManage && (
-        <div className="admin-warning" role="note">
-          Read-only for you. You can give these roles to people from the Users page; changing them needs the "Manage custom roles" permission.
-        </div>
-      )}
       <Notice notice={notice} />
       <div className="cr-layout">
         <section className="admin-panel cr-list-panel" aria-labelledby="cr-list-title">
@@ -326,7 +321,8 @@ export function CustomRolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (
                   whose highest custom role is below this one, never mods, admins or the owner. You can only grant what you hold yourself.
                 </p>
                 {AREAS.map((area) => {
-                  const keys = area.keys.filter((k) => info.grantable.includes(k))
+                  // Only permissions you hold (or that the role already grants) are listed: nothing you lack is shown.
+                  const keys = area.keys.filter((k) => info.grantable.includes(k) && (mine.has(k) || draft.permissions.has(k)))
                   if (!keys.length) return null
                   return (
                     <div key={area.id} className="perm-area cr-perm-area" role="group" aria-label={area.title}>
@@ -335,13 +331,9 @@ export function CustomRolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (
                         <span className="muted-text">{area.blurb}</span>
                       </div>
                       {keys.map((key) => {
-                        const held = mine.has(key) || draft.permissions.has(key)
-                        const missingReason = !mine.has(key) && !draft.permissions.has(key) ? 'You can only grant permissions you hold yourself.' : null
                         return (
                           <label key={key} className="cr-check-row" data-testid={`cr-perm-${key}`}>
-                            <Guard allowed={held} reason={missingReason}>
-                              <input type="checkbox" className="perm-check" checked={draft.permissions.has(key)} disabled={!held} onChange={() => toggleIn('permissions', key)} />
-                            </Guard>
+                            <input type="checkbox" className="perm-check" checked={draft.permissions.has(key)} onChange={() => toggleIn('permissions', key)} />
                             <span className="perm-text">
                               <span className="label">{PERMISSION_LABEL[key] ?? key}</span>
                               <span className="help-text">{DESCRIPTIONS[key] ?? ''}</span>
@@ -352,9 +344,11 @@ export function CustomRolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (
                     </div>
                   )
                 })}
-                <div className="cr-owner-only muted-text">
-                  Never grantable: {OWNER_ONLY.map((k) => PERMISSION_LABEL[k]?.replace(' (owner only)', '') ?? k).join(', ')}.
-                </div>
+                {me.role === 'owner' && (
+                  <div className="cr-owner-only muted-text">
+                    Never grantable: {OWNER_ONLY.map((k) => PERMISSION_LABEL[k]?.replace(' (owner only)', '') ?? k).join(', ')}.
+                  </div>
+                )}
               </div>
 
               <div className="cr-section">

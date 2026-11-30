@@ -7,6 +7,8 @@ import { store } from './store'
 import { applyAccountPrefs, stopPrefsSync } from './prefsSync' // ---- prefs ----
 import { flushPrefsSync } from './prefsQueue'
 import type { Attachment, Conversation, Me, Message, PublicUser } from './types'
+import { clearLastConversation } from './lastConversation'
+import { clearDraftsFor } from './drafts'
 // ---- v3:COMPOSER ----
 import { describeSendError, isPolicyRejection } from './composerErrors'
 // ---- end v3:COMPOSER ----
@@ -80,7 +82,6 @@ async function afterAuth(): Promise<void> {
 
 // ---- v3:SCROLL ----
 const NEWER_PAGE_SIZE = 100
-const ACTIVE_KEY = 'sillychat.activeConversation'
 const catchingUp = new Set<number>()
 let jumpSeq = 0
 
@@ -142,7 +143,6 @@ async function jumpTo(conversationId: number, messageId: number): Promise<void> 
     })
   }
   store.dispatch({ type: 'setActive', id: conversationId })
-  rememberActive(conversationId)
   store.dispatch({ type: 'jumpRequest', conversationId, messageId, seq: ++jumpSeq })
   if (store.getState().messages[conversationId]?.hasNewer) void catchUpNewer(conversationId)
   else markRead(conversationId)
@@ -184,35 +184,22 @@ function jumpFromHash(hash: string): void {
   jumpTo(conversationId, parsed.messageId).catch(() => {})
 }
 
-/** Per-tab convenience: remember the open conversation so a reload returns to it. */
-function rememberActive(id: number | null): void {
-  try {
-    if (id === null) sessionStorage.removeItem(ACTIVE_KEY)
-    else sessionStorage.setItem(ACTIVE_KEY, String(id))
-  } catch {
-    // Storage can be unavailable (private windows, blocked site data).
-  }
-}
-
-function savedActive(): number | null {
-  try {
-    const n = Number(sessionStorage.getItem(ACTIVE_KEY))
-    return Number.isInteger(n) && n > 0 ? n : null
-  } catch {
-    return null
-  }
-}
-
-/** Runs once after a page load with a signed-in user: a message link wins, else the last open conversation. */
+/**
+ * Runs once after a page load with a signed-in user: follows a message link. Restoring the last open
+ * conversation (per account, in localStorage) is done by useRouting, which also handles #c/<id> routes.
+ */
 function restoreOnLoad(): void {
-  if (parseMessageHash(window.location.hash)) {
-    jumpFromHash(window.location.hash)
-    return
-  }
-  const saved = savedActive()
-  if (saved !== null && store.getState().conversations[saved]) void actions.openConversation(saved)
+  if (parseMessageHash(window.location.hash)) jumpFromHash(window.location.hash)
 }
 // ---- end v3:SCROLL ----
+
+/** On sign-out the next reload must not reopen this account's last chat, and its unsent drafts are removed. */
+function forgetLastConversation(): void {
+  const id = store.getState().me?.id
+  if (id === undefined) return
+  clearLastConversation(id)
+  clearDraftsFor(id)
+}
 
 function currentMe(): Me {
   const me = store.getState().me
@@ -354,12 +341,14 @@ export const actions = {
       // Clear local state regardless.
     }
     stopPrefsSync() // ---- prefs ----
+    forgetLastConversation()
     store.dispatch({ type: 'me', me: null })
   },
 
   /** Drops the session locally (used after deleting the account). */
   clearSession(): void {
     stopPrefsSync() // ---- prefs ----
+    forgetLastConversation()
     store.dispatch({ type: 'me', me: null })
   },
 
@@ -406,7 +395,6 @@ export const actions = {
   async openConversation(id: number | null): Promise<void> {
     // ---- v3:SCROLL ----
     if (id !== null && store.getState().activeId !== id) captureUnreadAnchor(id)
-    rememberActive(id)
     // ---- end v3:SCROLL ----
     store.dispatch({ type: 'setActive', id })
     if (id === null) return

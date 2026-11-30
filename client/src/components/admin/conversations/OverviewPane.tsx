@@ -6,7 +6,8 @@ import type { DetailTab } from './ConversationDetail'
 
 const when = (t: number | null) => (t ? relativeTime(t) : '—')
 
-export function OverviewPane({ loader, onOpenUser, onTab }: { loader: Loader<ConvOverview>; onOpenUser?: (id: number) => void; onTab: (t: DetailTab) => void }) {
+/** `hasTab` hides shortcuts to detail tabs this account cannot open (Staff settings needs manage_settings). */
+export function OverviewPane({ loader, onOpenUser, onTab, hasTab = () => true }: { loader: Loader<ConvOverview>; onOpenUser?: (id: number) => void; onTab: (t: DetailTab) => void; hasTab?: (t: DetailTab) => boolean }) {
   const d = loader.data
   if (!d) return <Loading error={loader.error} />
   const s = d.stats
@@ -64,7 +65,7 @@ export function OverviewPane({ loader, onOpenUser, onTab }: { loader: Loader<Con
         <div className="cv-quick">
           <button type="button" className="btn small" onClick={() => onTab('transcript')}>Read transcript</button>
           {s.flagsTotal > 0 && <button type="button" className="btn small" onClick={() => onTab('moderation')}>Review flags</button>}
-          <button type="button" className="btn small" onClick={() => onTab('settings')}>Staff settings</button>
+          {hasTab('settings') && <button type="button" className="btn small" onClick={() => onTab('settings')}>Staff settings</button>}
         </div>
       </Section>
     </div>

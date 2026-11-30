@@ -16,6 +16,7 @@ import type {
 import { handleBanned } from './modstate'
 // ---- v3:SHELL ----
 import { reportMaintenance } from './components/shell/maintenance'
+import { reportDeviceBlocked } from './components/shell/deviceBlock' // ---- device ban ----
 // ---- end v3:SHELL ----
 
 export class ApiError extends Error {
@@ -89,6 +90,10 @@ export async function req<T>(method: string, path: string, body?: unknown): Prom
         ? data.error
         : `Request failed (${res.status})`
     if (res.status === 403 && message === 'This account has been banned') handleBanned(message)
+    // ---- device ban ----
+    if (res.status === 403 && data && typeof data === 'object' && (data as { deviceBlocked?: unknown }).deviceBlocked === true) {
+      reportDeviceBlocked(message)
+    }
     // ---- v3:SHELL ----
     if (res.status === 503 && data && typeof data === 'object' && (data as { maintenance?: unknown }).maintenance === true) {
       reportMaintenance(message)

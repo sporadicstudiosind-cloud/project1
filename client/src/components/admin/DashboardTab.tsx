@@ -94,9 +94,14 @@ function DeltaLine({ d, goodWhenUp, period }: { d: Delta; goodWhenUp: boolean; p
   )
 }
 
-export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
+/**
+ * `hasTab` says which sections this account may open: links, quick actions and widgets for any other section are not
+ * rendered (the open-flags list also needs review_flags on the server, which is what the Moderation section requires).
+ */
+export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: AdminTab) => void; hasTab?: (tab: string) => boolean }) {
   const stats: Loader<AdminStats> = useLoader(() => adminApi.stats(), [])
-  const flags = useLoader(() => adminApi.flags('open', 1), [])
+  const showFlags = hasTab('moderation')
+  const flags = useLoader(() => (showFlags ? adminApi.flags('open', 1) : Promise.resolve(null)), [showFlags])
   const activity: Loader<{ days: ActivityDay[] }> = useLoader(() => adminApi.activity(14), [])
 
   useEffect(
@@ -122,6 +127,7 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
   const days = activity.data?.days ?? []
   const { current, previous } = periods(days)
   const latest = flags.data?.flags.slice(0, 5) ?? []
+  const quickLinks = QUICK_LINKS.filter((q) => hasTab(q.tab))
 
   const todayDelta = (key: keyof AdminStats): Delta | null => {
     const spec = TODAY_DELTA[key]
@@ -180,9 +186,10 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
         ))}
       </div>
 
-      <ModerationStatusPanel status={status} onSettings={() => onTab('ai')} />
+      <ModerationStatusPanel status={status} onSettings={hasTab('ai') ? () => onTab('ai') : undefined} />
 
       <div className="admin-grid-2">
+        {showFlags && (
         <section className="admin-panel">
           <div className="panel-head">
             <h3>Latest open flags</h3>
@@ -211,19 +218,22 @@ export function DashboardTab({ onTab }: { onTab: (tab: AdminTab) => void }) {
             ))}
           </ul>
         </section>
+        )}
 
+        {quickLinks.length > 0 && (
         <section className="admin-panel">
           <div className="panel-head">
             <h3>Quick actions</h3>
           </div>
           <div className="quick-links">
-            {QUICK_LINKS.map((q) => (
+            {quickLinks.map((q) => (
               <button key={q.tab} type="button" className="btn" onClick={() => onTab(q.tab)}>
                 {q.label}
               </button>
             ))}
           </div>
         </section>
+        )}
       </div>
     </div>
   )
@@ -272,15 +282,17 @@ function ActivityChart({
   )
 }
 
-function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModerationStatus>; onSettings: () => void }) {
+function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModerationStatus>; onSettings?: () => void }) {
   const data = status.data
   return (
     <section className="admin-panel" data-testid="admin-ai-status">
       <div className="panel-head">
         <h3>AI moderation</h3>
-        <button type="button" className="btn small ghost" onClick={onSettings}>
-          Settings
-        </button>
+        {onSettings && (
+          <button type="button" className="btn small ghost" onClick={onSettings}>
+            Settings
+          </button>
+        )}
       </div>
       {status.error && <div className="form-error">{status.error}</div>}
       {!data && !status.error && <Skeleton w="100%" h={72} radius={10} />}

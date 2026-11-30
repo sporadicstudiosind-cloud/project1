@@ -66,7 +66,8 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
           <li>Your browser gets a cookie called <code>sc_dev</code> with a random ID. It doesn't contain your name or anything about you.</li>
           <li>A copy of the same ID is also kept in your browser's storage, in case the cookie gets cleared.</li>
           <li>We only save a scrambled (hashed) version of it, linked to the accounts that sign in on this device.</li>
-          <li>It has one job: if an account on this device is banned or suspended, new sign-ups from this device are paused until that ends. Signing in to existing accounts still works.</li>
+          <li>Its main job: if an account on this device is banned or suspended, new sign-ups from this device are paused until that ends. Signing in to existing accounts still works.</li>
+          <li>If someone keeps getting around a ban, the owner can block the device entirely (no sign-ups, sign-ins or use), for a set time or for good, and see which accounts were used on it.</li>
           <li>It lasts about 400 days. Clearing this site's data in your browser removes it.</li>
           <li>No fingerprinting. We don't try to identify your device any other way.</li>
         </ul>

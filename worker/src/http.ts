@@ -8,6 +8,7 @@ import { onlineSet } from './hub';
 import { hasConsoleAccess } from './permissions';
 import { basePermissionsFor, permissionsFor } from './settings';
 import { crCol } from './custom-roles';
+import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from './devices'; // ---- device ban ----
 
 export class HttpError extends Error {
   constructor(public status: number, message: string, public extra?: Record<string, unknown>) { super(message); }
@@ -23,13 +24,33 @@ export function tokenFromRequest(c: Ctx) {
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const payload = await verifyToken(c.env, tokenFromRequest(c));
   if (!payload) throw new HttpError(401, 'Not authenticated');
+  // ---- device ban ---- per-isolate cache (one tiny query a minute at most; no hashing while no bans exist).
+  const devBan = await bannedDevice(c.env.DB, requestDeviceIds(c));
+  if (devBan) {
+    const p = noteBlockedAttempt(c.env.DB, devBan, 'session', payload.sub);
+    if (p) later(c, p);
+    throw new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true });
+  }
   // The user's custom roles come along in the same query (permissions, perks and badges need no further lookups).
   const user = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub);
   if (user?.banned_at) throw new HttpError(403, 'This account has been banned');
   if (!user || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
   c.set('user', user);
+  if (user.name_held_at != null && nameHoldBlocks(c.req.method, c.req.path)) throw new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' });
   await next();
 };
+
+// ---- name holds ---- (name-holds.ts) A name-held account may read, rename itself (PATCH /api/users/me, name fields
+// only: checked in the route), change its password, sign out and delete itself. Every other write is refused.
+export const NAME_HELD_MESSAGE = 'Your account is hidden because your name broke the rules. Change your name to continue.';
+const NAME_HOLD_ALLOWED: [string, RegExp][] = [
+  ['PATCH', /^\/api\/users\/me\/?$/], ['POST', /^\/api\/auth\/(logout|change-password)\/?$/], ['DELETE', /^\/api\/auth\/account\/?$/],
+];
+export function nameHoldBlocks(method: string, url: string) {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  const path = String(url).split('?')[0];
+  return !NAME_HOLD_ALLOWED.some(([m, re]) => m === method && re.test(path));
+}
 /**
  * Staff gate for /api/admin: any owner, admin or mod, or anyone a custom role gives an admin permission. Loads the
  * caller's effective and base-role permissions once per request.

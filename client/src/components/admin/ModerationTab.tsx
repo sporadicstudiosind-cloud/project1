@@ -9,6 +9,7 @@ import { fmtDateTime, Pager, SeverityChip, useLoader } from './shared'
 import { isTypingOrModified } from './ux2/keyboard'
 import { requestTranscriptFocus } from './ux2/transcriptFocus'
 import './ux2/ux2.css'
+import { NameFlagExtras } from './NameHolds' // ---- name holds ----
 
 const PAGE_SIZE = 20
 
@@ -44,7 +45,8 @@ const CATEGORY_FILTERS: { key: string; label: string }[] = [
   { key: 'illegal_goods', label: 'Illegal goods' },
 ]
 
-export function ModerationTab({ onOpenConversation }: { onOpenConversation: (conversationId: number) => void }) {
+/** `onOpenConversation` is omitted when the account cannot open Conversations: "Open in context" is then not rendered. */
+export function ModerationTab({ onOpenConversation }: { onOpenConversation?: (conversationId: number) => void }) {
   const [status, setStatus] = useState<FlagStatus | 'all'>('open')
   const [source, setSource] = useState<FlagSource | 'all'>('all')
   const [severity, setSeverity] = useState<Severity | 'all'>('all')
@@ -193,6 +195,7 @@ export function ModerationTab({ onOpenConversation }: { onOpenConversation: (con
     })
 
   const openContext = (flag: Flag) => {
+    if (!onOpenConversation) return
     requestTranscriptFocus(flag.conversationId, flag.messageId)
     onOpenConversation(flag.conversationId)
   }
@@ -396,9 +399,11 @@ export function ModerationTab({ onOpenConversation }: { onOpenConversation: (con
         <span>
           <kbd>D</kbd> dismiss
         </span>
-        <span>
-          <kbd>O</kbd> open in context
-        </span>
+        {onOpenConversation && (
+          <span>
+            <kbd>O</kbd> open in context
+          </span>
+        )}
       </div>
 
       {flags.error && <div className="form-error">{flags.error}</div>}
@@ -429,7 +434,8 @@ export function ModerationTab({ onOpenConversation }: { onOpenConversation: (con
             onUphold={() => uphold(f)}
             onDismiss={() => decide(f, 'dismiss')}
             onReopen={() => reopen(f)}
-            onOpenConversation={() => openContext(f)}
+            onReviewed={() => flags.reload()}
+            onOpenConversation={onOpenConversation ? () => openContext(f) : undefined}
           />
         ))}
       </div>
@@ -463,6 +469,7 @@ function FlagCard({
   onDismiss,
   onReopen,
   onOpenConversation,
+  onReviewed = () => undefined,
 }: {
   flag: Flag
   cursor: boolean
@@ -472,7 +479,8 @@ function FlagCard({
   onUphold: () => void
   onDismiss: () => void
   onReopen: () => void
-  onOpenConversation: () => void
+  onOpenConversation?: () => void
+  onReviewed?: () => void
 }) {
   const open = flag.status === 'open'
 
@@ -518,13 +526,16 @@ function FlagCard({
       )}
 
       {flag.reason && <p className="flag-reason">{flag.reason}</p>}
+      <NameFlagExtras flag={flag} onDone={onReviewed} />
 
       <blockquote className="flag-snapshot">{flag.body || <em className="muted-text">(no text captured)</em>}</blockquote>
 
       <footer className="flag-actions">
-        <button type="button" className="btn small ghost" data-testid="admin-flag-open-conversation" onClick={onOpenConversation}>
-          Open in context
-        </button>
+        {onOpenConversation ? (
+          <button type="button" className="btn small ghost" data-testid="admin-flag-open-conversation" onClick={onOpenConversation}>
+            Open in context
+          </button>
+        ) : <span />}
         <div className="btn-row">
           {open ? (
             <>

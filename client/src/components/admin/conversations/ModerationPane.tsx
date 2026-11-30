@@ -70,10 +70,10 @@ export function ModerationPane({ conversationId, reason, onJump, onOpenUser }: {
           </ul>
         )}
       </Section>
+      {/* Only with view_audit (the server sends audit: null otherwise): no section, no hint. */}
+      {data.audit !== null && (
       <Section title="Staff activity" note="Views, message actions and settings changes for this conversation, newest first.">
-        {data.audit === null ? (
-          <p className="an-empty">The audit trail needs the View audit log permission.</p>
-        ) : data.audit.length === 0 ? (
+        {data.audit.length === 0 ? (
           <p className="an-empty">No staff activity recorded.</p>
         ) : (
           <div className="table-wrap">
@@ -94,6 +94,7 @@ export function ModerationPane({ conversationId, reason, onJump, onOpenUser }: {
           </div>
         )}
       </Section>
+      )}
     </div>
   )
 }

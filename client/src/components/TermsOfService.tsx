@@ -68,6 +68,7 @@ export function TermsOfService({ onClose }: { onClose: () => void }) {
           <li><strong>Cheat on tests or schoolwork</strong> through the chat, like sharing answers to a test that's happening now or coming up. Studying together and homework help are fine.</li>
           <li>Make a new account to get around a ban or suspension.</li>
           <li>Pretend to be someone else, including staff.</li>
+          <li>Use a username or display name that breaks these rules. Names are checked too: an account with a rule-breaking name is hidden until it picks a new one, and staff can reset or lock a name.</li>
           <li>Post anything illegal.</li>
           <li>Try to break or hack the site, or get around the filters and safety checks.</li>
         </ul>
@@ -86,6 +87,7 @@ export function TermsOfService({ onClose }: { onClose: () => void }) {
           <li>If you break the rules, staff may give you a <strong>warning</strong>, hide or delete messages, or add <strong>strikes</strong> to your account.</li>
           <li>Enough strikes can lead to an automatic <strong>suspension</strong> (a time-out) or a <strong>ban</strong>. Staff can also suspend or ban accounts directly, or delete them.</li>
           <li>While an account on a device is suspended or banned, new sign-ups from that device are paused. Signing in to other existing accounts still works.</li>
+          <li>If you keep coming back to get around a ban, the owner can block your device from SillyChat entirely.</li>
           <li>Staff make the final call on what breaks the rules.</li>
           <li>Think a decision was wrong? You can ask for it to be looked at again by contacting the site owner.</li>
         </ul>

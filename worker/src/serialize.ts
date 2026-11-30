@@ -1,6 +1,6 @@
 import type { Env, UserRow } from './env';
 import { all, first, inList } from './db';
-import { isStaff, effectivePermissions } from './permissions';
+import { isStaff, effectivePermissions, basePermissionsOf } from './permissions';
 import { parsePrefs } from './prefs'; // ---- prefs ----
 import { crCol, publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles';
 
@@ -19,8 +19,21 @@ export function customStatusOf(u: any) {
   return { text: u.status_text ?? '', emoji: u.status_emoji ?? '', expiresAt: u.status_expires_at ?? null };
 }
 
-export function toPublicUser(u: any, online: Set<number> = new Set()) {
+/** Shown to everyone else for a name-held account (see name-holds.ts): no name, handle, bio, avatar or presence. */
+export const HIDDEN_USER_NAME = 'Hidden user';
+export const isNameHeld = (u: any) => u?.name_held_at != null;
+function hiddenUser(u: any) {
+  return {
+    id: u.id, username: '', displayName: HIDDEN_USER_NAME, bio: '', avatarColor: '#64748b', avatarUrl: null as string | null,
+    status: 'offline', lastSeen: null as number | null, online: false, role: u.role ?? 'user', customStatus: null as ReturnType<typeof customStatusOf>,
+    bannerColor: null as string | null, customRoles: [] as ReturnType<typeof publicCustomRoles>['customRoles'], nameColor: null as string | null, nameHidden: true,
+  };
+}
+
+/** `reveal`: the account itself and staff views (admin panel) see the real name of a name-held account. */
+export function toPublicUser(u: any, online: Set<number> = new Set(), { reveal = false }: { reveal?: boolean } = {}) {
   if (!u) return null;
+  if (isNameHeld(u) && !reveal) return hiddenUser(u);
   return {
     id: u.id, username: u.username, displayName: u.display_name, bio: u.bio, avatarColor: u.avatar_color,
     avatarUrl: u.avatar_url ?? null, status: u.status === 'invisible' ? 'offline' : u.status,
@@ -37,10 +50,13 @@ export function toPublicUser(u: any, online: Set<number> = new Set()) {
  * stored role_permissions pass it, with permissionsFor(env, role). Without it, the role's defaults are used.
  */
 export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: string[] = effectivePermissions(u.role, undefined, u)) => ({
-  ...toPublicUser(u, online)!, status: u.status, createdAt: u.created_at,
+  ...toPublicUser(u, online, { reveal: true })!, status: u.status, createdAt: u.created_at,
+  // Name holds/locks: nameHeld = hidden until renamed (see name-holds.ts); nameLocked = staff locked the name.
+  nameHeld: isNameHeld(u), nameLocked: !!u.name_locked,
   suspendedUntil: u.suspended_until && u.suspended_until > Date.now() ? u.suspended_until : null,
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions,
+  basePermissions: basePermissionsOf(permissions, u.role), // base role only (no custom roles): e.g. file deletes need it
   prefs: parsePrefs(u.prefs), // ---- prefs ----
   limits: { messageMax: messageMaxFor(u), uploadMax: uploadMaxFor(u) }, // raised by custom-role perks
 });
@@ -137,7 +153,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     return {
       id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online),
       body: blank ? '' : m.body,
-      replyTo: r ? withReplyHidden({ id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra?.display_name ?? 'Deleted user' } }, r.hidden_at != null) : null,
+      replyTo: r ? withReplyHidden({ id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra ? (isNameHeld(ra) ? HIDDEN_USER_NAME : ra.display_name) : 'Deleted user' } }, r.hidden_at != null) : null,
       attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
       createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
       reactions: [...rx].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
@@ -201,7 +217,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
       isGlobal: !!c.is_global, globalKind: c.global_kind ?? null, theme: c.theme ?? null,
       // The suggestion box has every user in it: its payload carries no member list.
       members: (c.is_global ? [] : ms).map((m) => ({
-        ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role, nickname: m.nickname ?? null,
+        ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role, nickname: isNameHeld(m) ? null : (m.nickname ?? null),
         lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
         lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),
       })),

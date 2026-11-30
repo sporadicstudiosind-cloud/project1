@@ -100,7 +100,7 @@ const TABS: TabDef[] = [
   {
     key: 'dashboard', label: 'Dashboard', group: 'overview', hint: 'Health at a glance, trends and insights',
     visible: (me) => can(me, 'view_dashboard'),
-    render: (c) => (<><DashboardTab onTab={c.openTab} /><div className="admin-page-gap" /><InsightsTab /></>),
+    render: (c) => (<><DashboardTab onTab={c.openTab} hasTab={c.hasTab} /><div className="admin-page-gap" /><InsightsTab /></>),
   },
   {
     key: 'analytics', label: 'Analytics', group: 'overview', hint: 'In-depth activity for people, chats and the site',
@@ -123,7 +123,8 @@ const TABS: TabDef[] = [
   },
   {
     key: 'customRoles', label: 'Custom roles', group: 'people', hint: 'Badges, colours, extra powers, perks and profile stats',
-    visible: (me) => can(me, 'manage_custom_roles') || can(me, 'assign_custom_roles'),
+    // Managing the catalogue is manage_custom_roles; assigning (assign_custom_roles) happens in the Users drawer and on profile cards.
+    visible: (me) => can(me, 'manage_custom_roles'),
     render: (c) => <CustomRolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
   },
   {
@@ -132,12 +133,14 @@ const TABS: TabDef[] = [
     render: (c) => (<>{SETTINGS_PAGE('signups')(c)}<div className="admin-page-gap" /><InvitesTab onTab={c.openTab} /></>),
   },
   // Safety
-  { key: 'moderation', label: 'Moderation queue', group: 'safety', hint: 'Flagged and reported messages', count: (c) => c.openFlags, visible: (me) => can(me, 'review_flags'), render: (c) => <ModerationTab onOpenConversation={c.openConversation} /> },
+  { key: 'moderation', label: 'Moderation queue', group: 'safety', hint: 'Flagged and reported messages', count: (c) => c.openFlags, visible: (me) => can(me, 'review_flags'), render: (c) => <ModerationTab onOpenConversation={c.hasTab('conversations') ? c.openConversation : undefined} /> },
   { key: 'ai', label: 'AI moderation', group: 'safety', hint: 'Providers, keys, batching and enforcement', visible: (me) => can(me, 'manage_ai'), render: SETTINGS_PAGE('ai') },
   {
     key: 'rules', label: 'Rules & filters', group: 'safety', hint: 'Blocklist, built-in filter, repeat filter, safety limits, edit history',
     visible: (me) => me.role === 'owner' || can(me, 'manage_blocklist') || can(me, 'manage_settings'),
-    render: (c) => (<><SevereFilterAdmin me={c.me} /><div className="admin-page-gap" /><SpamFilterAdmin me={c.me} /><div className="admin-page-gap" />{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<><div className="admin-page-gap" /><BlocklistTab /></>)}</>),
+    // Each part renders only with its permission: the filters and blocklist need manage_blocklist; the Settings page
+    // part shows the owner's safety switches and (manage_settings) the @handle switch.
+    render: (c) => (<>{can(c.me, 'manage_blocklist') && (<><SevereFilterAdmin me={c.me} /><div className="admin-page-gap" /><SpamFilterAdmin me={c.me} /><div className="admin-page-gap" /></>)}{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<><div className="admin-page-gap" /><BlocklistTab /></>)}</>),
   },
   // Community
   { key: 'conversations', label: 'Conversations', group: 'community', hint: 'Look up chats and transcripts (logged)', visible: (me) => can(me, 'view_conversations'), render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} onOpenUser={c.hasTab('users') ? c.openUser : undefined} /> },
@@ -156,6 +159,11 @@ const TABS: TabDef[] = [
 /** Sections this account may open, in tab-bar order. */
 function visibleTabsFor(me: Me): TabDef[] {
   return TABS.filter((t) => !t.visible || t.visible(me))
+}
+
+/** True when the account can open at least one section (the sidebar shield only shows then: no empty console). */
+export function hasConsoleSections(me: Me): boolean {
+  return visibleTabsFor(me).length > 0
 }
 // ---- end v4:CLIENT-ADMIN ----
 

@@ -4,7 +4,7 @@ import { confirmDialog } from '../../../ui'
 import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, relativeTime, StatusChip, useLoader, useNotice } from '../shared'
 import { nf } from '../analytics/charts'
 import { Loading } from '../analytics/parts'
-import { convApi, type ConvMember } from './api'
+import { convApi, lacksPermission, type ConvMember } from './api'
 
 const NOTIFY_LABEL: Record<ConvMember['notify'], string> = { all: 'All messages', mentions: 'Mentions only', none: 'Muted' }
 const GROUP_ROLE: Record<ConvMember['groupRole'], string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
@@ -125,11 +125,13 @@ export function MembersPane({
                         <button type="button" className="btn small ghost" onClick={() => onFilterMember(m.username)} aria-label={`Conversations ${m.displayName} is in`}>
                           Their chats
                         </button>
-                        <Guard allowed={!m.removable} reason={m.removable}>
-                          <button type="button" className="btn small ghost danger" data-testid="admin-conversation-remove-member" onClick={() => void remove(m)} aria-label={`Remove ${m.displayName} from the group`}>
-                            Remove
-                          </button>
-                        </Guard>
+                        {!lacksPermission(m.removable) && (
+                          <Guard allowed={!m.removable} reason={m.removable}>
+                            <button type="button" className="btn small ghost danger" data-testid="admin-conversation-remove-member" onClick={() => void remove(m)} aria-label={`Remove ${m.displayName} from the group`}>
+                              Remove
+                            </button>
+                          </Guard>
+                        )}
                       </div>
                     </td>
                   </tr>

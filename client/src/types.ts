@@ -408,6 +408,8 @@ export interface Message {
 export interface Me {
   /** Effective permission keys for this account (the owner holds every key). Absent on servers before v4. */
   permissions?: string[]
+  /** The base role's permissions alone (no custom roles). Some powers need them from the role, e.g. deleting files. */
+  basePermissions?: string[]
 }
 // ---- end v4:CLIENT-ADMIN ----
 
@@ -463,7 +465,7 @@ export interface Me {
 
 // ---- profile staff actions ----
 /** Actions a profile card's Staff section can offer (GET /api/users/:id/staff-actions). */
-export type StaffAction = 'suspend' | 'ban' | 'logout' | 'reset_password' | 'edit' | 'change_role' | 'custom_roles' | 'restore_general'
+export type StaffAction = 'suspend' | 'ban' | 'logout' | 'reset_password' | 'edit' | 'change_role' | 'custom_roles' | 'restore_general' | 'lock_name'
 export interface StaffActionsResponse {
   actions: StaffAction[]
   /**
@@ -476,7 +478,7 @@ export interface StaffActionsResponse {
   /** safety_require_reason: ban and suspend need a reason of at least 3 characters. */
   requireReason?: boolean
   /** Moderation state of the person (only when visible). */
-  target?: { id: number; role: UserRole; bannedAt: number | null; suspendedUntil: number | null }
+  target?: { id: number; role: UserRole; bannedAt: number | null; suspendedUntil: number | null; nameLocked?: boolean }
 }
 
 // ---- algo ---- Suggestion box votes (present on a message once it has any votes).
@@ -491,3 +493,21 @@ export interface SuggestionVotes {
 export interface Message {
   votes?: SuggestionVotes
 }
+
+// ---- name holds ----
+export interface PublicUser {
+  /** True when this account is name-held: shown as "Hidden user" with no handle (see NameHeldScreen). */
+  nameHidden?: boolean
+}
+export interface Me {
+  /** Hidden from everyone because the name broke the rules; only renaming is allowed until it passes. */
+  nameHeld?: boolean
+  /** Staff locked the display name and @handle: the user cannot change them. */
+  nameLocked?: boolean
+}
+export interface AdminUser {
+  nameHeldAt?: number | null
+  nameHeldReason?: string | null
+  nameLocked?: boolean
+}
+// ---- end name holds ----

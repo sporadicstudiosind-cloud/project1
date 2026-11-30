@@ -53,6 +53,7 @@ export const SETTING_DEFAULTS = {
   safety_notify_owner: true,         // owner gets staff:action for destructive actions by other staff
   allow_username_change: true,
   edit_history_visibility: 'everyone', // ---- chatfx ---- 'everyone' | 'staff' | 'off' (owner only)
+  name_ai_check: true,              // ---- name holds ---- AI also checks account names (when moderation is on; manage_ai)
   severe_filter: true,              // built-in pre-AI slur filter (manage_blocklist)
   spam_dupe_filter: true,           // ---- algo ---- refuse near-duplicate repeats (SimHash, 2 min window; staff exempt) (manage_blocklist)
   default_theme: 'bubblegum',        // theme for accounts set to Auto

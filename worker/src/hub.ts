@@ -194,7 +194,8 @@ export class ChatHub extends DurableObject<Env> {
   private async onTyping(userId: number, data: any) {
     const conversationId = Number(data?.conversationId);
     if (!Number.isInteger(conversationId) || conversationId <= 0 || !(await this.isMember(conversationId, userId))) return;
-    const u = await first<{ display_name: string }>(this.env.DB, 'SELECT display_name FROM users WHERE id = ?', userId);
+    const u = await first<{ display_name: string; name_held_at: number | null }>(this.env.DB, 'SELECT display_name, name_held_at FROM users WHERE id = ?', userId);
+    if (u?.name_held_at != null) return; // name-held accounts are hidden and cannot take part
     const others = await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?', conversationId, userId);
     await this.send(others.map((o) => o.user_id), 'typing', { conversationId, userId, displayName: u?.display_name ?? '', isTyping: !!data?.isTyping });
   }

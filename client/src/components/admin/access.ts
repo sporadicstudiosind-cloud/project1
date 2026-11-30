@@ -36,6 +36,7 @@ export const PERMISSION_LABEL: Record<string, string> = {
   manage_custom_roles: 'Manage custom roles',
   assign_custom_roles: 'Assign custom roles',
   profile_staff_actions: 'Use staff actions from profile cards',
+  lock_names: 'Lock names',
   manage_permissions: 'Manage role permissions (owner only)',
   manage_safety: 'Manage safety settings (owner only)',
   transfer_ownership: 'Transfer ownership (owner only)',
@@ -48,6 +49,11 @@ export const isOwner = (me: Pick<Me, 'role'>): boolean => me.role === 'owner'
 /** The owner holds every permission implicitly; everyone else needs the key in `me.permissions`. */
 export function can(me: Pick<Me, 'role' | 'permissions'>, key: string): boolean {
   return me.role === 'owner' || (me.permissions ?? []).includes(key)
+}
+
+/** The permission comes from the base role itself (not only a custom role), as the server's basePermissions checks. */
+export function canBase(me: Pick<Me, 'role' | 'basePermissions'>, key: string): boolean {
+  return me.role === 'owner' || (me.basePermissions ?? []).includes(key)
 }
 
 /** Explanation for a disabled control, or null when the permission is held. */
