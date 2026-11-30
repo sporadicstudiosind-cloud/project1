@@ -273,7 +273,7 @@ const patchUserSchema = z.strictObject({
   resetStrikes: z.boolean().optional(),
   displayName: z.string().trim().min(1).max(40).optional(),
   username: usernameSchema.optional(),
-  bio: z.string().max(280).optional(),
+  bio: z.string().max(4000).refine((s) => s.trim().split(/\s+/).filter(Boolean).length <= 500, 'Bio can be at most 500 words').optional(),
 });
 const deleteUserSchema = z.strictObject({ reason: z.string().trim().max(500).optional() });
 const resetPasswordSchema = z.strictObject({ newPassword: z.string().min(8).max(128) });

@@ -99,12 +99,15 @@ describe('PATCH /api/users/me', () => {
     expect(short.status).toBe(400);
   });
 
-  it('rejects a bio longer than 280 characters and accepts exactly 280', async () => {
-    const tooLong = await carol.agent.patch('/api/users/me').send({ bio: 'x'.repeat(281) });
+  it('rejects a bio over 500 words and accepts exactly 500', async () => {
+    const tooLong = await carol.agent.patch('/api/users/me').send({ bio: Array(501).fill('word').join(' ') });
     expect(tooLong.status).toBe(400);
-    const ok = await carol.agent.patch('/api/users/me').send({ bio: 'y'.repeat(280) });
+    const ok = await carol.agent.patch('/api/users/me').send({ bio: Array(500).fill('word').join(' ') });
     expect(ok.status).toBe(200);
+    const huge = await carol.agent.patch('/api/users/me').send({ bio: 'x'.repeat(4001) });
+    expect(huge.status).toBe(400);
   });
+
 
   it('requires authentication', async () => {
     const res = await request(app).patch('/api/users/me').send({ bio: 'nope' });

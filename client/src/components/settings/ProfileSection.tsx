@@ -8,7 +8,10 @@ import { AvatarUploader } from '../AvatarUploader'
 import { CustomStatusEditor } from './CustomStatusEditor'
 import { BannerColorPicker } from './BannerColorPicker' // ---- prefs ----
 
-export const BIO_MAX = 280
+/** Bio limit: 500 words (and a 4000-character safety cap, matching the server). */
+export const BIO_MAX_WORDS = 500
+export const BIO_MAX_CHARS = 4000
+export const countWords = (s: string) => s.trim().split(/\s+/).filter(Boolean).length
 export const DISPLAY_NAME_MAX = 40
 // ---- v4:CLIENT-ADMIN ----
 export const HANDLE_PATTERN = /^[a-zA-Z0-9_]{3,24}$/
@@ -42,6 +45,10 @@ export function ProfileSection({ me }: { me: Me }) {
   const save = async (e: FormEvent) => {
     e.preventDefault()
     if (!canSave) return
+    if (countWords(bio) > BIO_MAX_WORDS) {
+      setNotice({ ok: false, text: `Your bio can be at most ${BIO_MAX_WORDS} words.` })
+      return
+    }
     setSaving(true)
     setNotice(null)
     try {
@@ -86,8 +93,8 @@ export function ProfileSection({ me }: { me: Me }) {
           <span className="label">Bio</span>
           <textarea
             className="input"
-            rows={2}
-            maxLength={BIO_MAX}
+            rows={4}
+            maxLength={BIO_MAX_CHARS}
             value={bio}
             aria-describedby="settings-bio-count"
             onChange={(e) => {
@@ -96,7 +103,7 @@ export function ProfileSection({ me }: { me: Me }) {
             }}
           />
           <span id="settings-bio-count" className="field-hint" data-testid="settings-bio-count">
-            {bio.length}/{BIO_MAX}
+            {countWords(bio)}/{BIO_MAX_WORDS} words
           </span>
         </label>
 

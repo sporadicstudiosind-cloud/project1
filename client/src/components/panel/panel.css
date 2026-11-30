@@ -169,6 +169,8 @@
 }
 
 .sp-bio {
+  max-height: 320px;
+  overflow-y: auto;
   margin: 4px 0 0;
   color: var(--text);
   white-space: pre-wrap;
@@ -545,6 +547,8 @@
 }
 
 .pc-bio {
+  max-height: 220px;
+  overflow-y: auto;
   margin: 6px 0 0;
   font-size: 14px;
   white-space: pre-wrap;

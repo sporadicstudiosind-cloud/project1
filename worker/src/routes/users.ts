@@ -25,7 +25,7 @@ const searchQuery = z.object({
 const patchMeSchema = z.object({
   displayName: z.string().trim().min(1).max(40).optional(),
   username: usernameSchema.optional(), // same rules as register; honors allow_username_change
-  bio: z.string().max(280).optional(),
+  bio: z.string().max(4000).refine((s) => s.trim().split(/\s+/).filter(Boolean).length <= 500, 'Bio can be at most 500 words').optional(),
   avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb color').optional(),
   avatarUrl: z.string().max(2048)
     .regex(/^(https?:\/\/|\/(?![\/\\]))/, 'must be an http(s) or root-relative URL')
