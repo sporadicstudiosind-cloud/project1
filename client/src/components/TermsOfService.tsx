@@ -83,7 +83,7 @@ export function TermsOfService({ onClose }: { onClose: () => void }) {
 
         <h2>Moderation</h2>
         <ul>
-          <li>Messages are checked by a word filter and an automated AI, and real people on the staff (the owner, admins and moderators) review what gets flagged or reported.</li>
+          <li>Messages are checked by a word filter and an automated AI, and real people on the staff (the owner, admins and moderators) review what gets flagged or reported. Staff with permission can also read or watch any chat, and every view is logged (see the Privacy Policy).</li>
           <li>If you break the rules, staff may give you a <strong>warning</strong>, hide or delete messages, or add <strong>strikes</strong> to your account.</li>
           <li>Enough strikes can lead to an automatic <strong>suspension</strong> (a time-out) or a <strong>ban</strong>. Staff can also suspend or ban accounts directly, or delete them.</li>
           <li>While an account on a device is suspended or banned, new sign-ups from that device are paused. Signing in to other existing accounts still works.</li>
@@ -118,7 +118,7 @@ export function TermsOfService({ onClose }: { onClose: () => void }) {
           If these terms change, the new version will be posted here with a new date. If you keep using {app} after that,
           it means you're OK with the new terms. Questions? Contact the site owner.
         </p>
-        <p className="pp-foot">Last updated: November 28, 2026.</p>
+        <p className="pp-foot">Last updated: November 30, 2026.</p>
       </article>
     </div>
   )

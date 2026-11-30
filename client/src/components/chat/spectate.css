@@ -1,0 +1,42 @@
+/* ---- spectate ---- staff watching a chat live, read-only (ChatView spectate) and the admin console entry points. */
+.spectate-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  background: color-mix(in srgb, var(--accent-solid, #6d5efc) 14%, var(--surface, #fff));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-solid, #6d5efc) 35%, var(--border, transparent));
+  color: var(--text-1, inherit);
+  font-size: var(--fs-sm, 14px);
+  font-weight: var(--fw-semibold, 600);
+}
+.spectate-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.spectate-banner-dot,
+.cv-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.5);
+  animation: spectate-pulse 1.8s ease-out infinite;
+}
+@keyframes spectate-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.5); }
+  70% { box-shadow: 0 0 0 6px rgba(229, 72, 77, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spectate-banner-dot,
+  .cv-live-dot { animation: none; }
+}
+.spectate-composer {
+  padding: var(--space-3, 12px);
+  border-top: 1px solid var(--border, transparent);
+  color: var(--text-3, inherit);
+  font-size: var(--fs-sm, 14px);
+  text-align: center;
+}
+.cv-head-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.cv-spectate { display: inline-flex; align-items: center; gap: 6px; }

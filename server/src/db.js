@@ -398,6 +398,12 @@ db.exec(`UPDATE settings SET value = json_insert(value, '$.admin[#]', 'profile_s
   WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
     AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'profile_staff_actions');`);
 
+// ---- spectate ---- same as worker/migrations/0030_spectate_conversations.sql (idempotent): saved admin role_permissions
+// predate spectate_conversations; admins get it (as the default does), mods do not.
+db.exec(`UPDATE settings SET value = json_insert(value, '$.admin[#]', 'spectate_conversations')
+  WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
+    AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'spectate_conversations');`);
+
 // ---- algo ---- same as worker/migrations/0023_suggestion_votes.sql (idempotent): one 👍/👎 per user per Suggestion box
 // message (value 1 or -1). Ranked by the Wilson score lower bound (algo/wilson.js).
 db.exec(`CREATE TABLE IF NOT EXISTS suggestion_votes (

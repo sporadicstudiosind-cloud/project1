@@ -6,7 +6,8 @@ import { HttpError, idParam, later, need, online, parse, requireAuth, requirePer
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
 import { audit, getAllSettings } from '../settings';
-import { serializeMessages, perMemberConversations } from '../serialize';
+import { serializeMessages, perMemberConversations, serializeConversation } from '../serialize';
+import { spectateBlock, auditSpectate } from '../spectate'; // ---- spectate ----
 import { emitToUsers } from '../hub';
 import { UPLOAD_KEY_RE } from '../media-cleanup';
 
@@ -20,6 +21,8 @@ import { UPLOAD_KEY_RE } from '../media-cleanup';
 //     clear group photo
 //   delete conversation   manage_settings + delete_messages from the base role
 //   delete a media file   the existing DELETE /api/admin/system/files/:key (view_system + base delete_messages)
+//   spectate live         spectate_conversations + the owner's spectating_enabled switch (see spectate.ts); audited
+//                         as conversation.spectate. Not view_conversations: the two are granted separately.
 // Global channels (#general, the suggestion box) can never be deleted, renamed here, or have members removed.
 //
 // D1 budget (free plan: ~50 queries and ~100 bound params per request, 5M rows read/day): each handler runs a fixed
@@ -214,6 +217,8 @@ r.get('/browse', ...view, async (c) => {
   return c.json({
     ...empty,
     total: num(tot?.n),
+    // ---- spectate ---- the list shows a Spectate action (one settings read)
+    canSpectate: spectateBlock(c.get('user'), c.get('perms') ?? [], await getAllSettings(c.env)) === null,
     conversations: rows.map((x) => ({
       id: x.id,
       type: x.type,
@@ -297,6 +302,47 @@ r.get('/:id/overview', ...view, async (c) => {
     topPosters: posters.map((p) => ({ id: p.user_id, username: p.username, displayName: p.display_name, count: num(p.n) })),
     actions: actionsFor(c, conv),
     deletePhrase: conv.is_global ? null : deletePhrase(conv),
+    // ---- spectate ---- "Spectate live" is offered when allowed; members (and so every global channel) open it normally.
+    canSpectate: !conv.is_global && spectateBlock(c.get('user'), c.get('perms') ?? [], await getAllSettings(c.env)) === null,
+    isMember: !!(await first(db, 'SELECT 1 AS x FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, c.get('user').id)),
+  });
+});
+
+// ---- spectate ----
+// GET /:id/spectate?before=&limit=&reason= — the conversation (serialized as the chat UI expects it) and a page of its
+// messages for watching it live read-only. The first page (no before) starts a session: audited as
+// conversation.spectate (one row per admin, conversation and reason per hour), which ChatHub's spectate:join requires.
+// Members are refused with 409 and open the chat normally. Nothing is written to conversation_members.
+// D1: settings + conversation/member check + (audit check + insert) + page + serialization (fixed handful).
+const spectateQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  reason: z.string().max(500).optional(),
+});
+r.get('/:id/spectate', ...staff, async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  const s = await getAllSettings(c.env);
+  const blocked = spectateBlock(user, c.get('perms') ?? [], s);
+  if (blocked) throw new HttpError(403, blocked, { permission: 'spectate_conversations' });
+  const convId = idParam(c, 'id');
+  const conv = await first<{ is_global: number; member: number }>(db, `SELECT c.is_global,
+      EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = c.id AND user_id = ?) AS member
+    FROM conversations c WHERE c.id = ?`, user.id, convId);
+  if (!conv) throw new HttpError(404, 'Conversation not found');
+  if (conv.is_global || conv.member) throw new HttpError(409, 'You are a member of this conversation', { member: true });
+  const { before, limit, reason: rawReason } = parseQuery(c, spectateQuery);
+  const reason = String(rawReason ?? '').trim().slice(0, 500);
+  if ((s.safety_transcript_reason || reason) && reason.length < 3) throw new HttpError(400, 'Please give a reason');
+  if (!before) await auditSpectate(c.env, user.id, convId, reason ? { reason } : {});
+  const on = await online(c);
+  const rows = before
+    ? await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? AND id < ? ORDER BY id DESC LIMIT ?', convId, before, limit + 1)
+    : await all<any>(db, 'SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?', convId, limit + 1);
+  return c.json({
+    conversation: before ? undefined : await serializeConversation(c.env, convId, user.id, on),
+    messages: await serializeMessages(c.env, rows.slice(0, limit).reverse(), user, on),
+    hasMore: rows.length > limit,
   });
 });
 

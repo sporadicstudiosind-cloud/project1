@@ -38,6 +38,7 @@ export function messageMenuItems(
   conv: Conversation,
   me: Me,
   run: (action: MessageAction) => void,
+  readOnly = false,
 ): MenuItem[] {
   if (msg.deleted || msg.pending) return []
   const mine = msg.userId === me.id
@@ -53,6 +54,17 @@ export function messageMenuItems(
   })
   const sep: MenuItem = { separator: true }
   const replies = msg.replyCount ?? 0
+
+  // ---- spectate ---- read-only: copy, who reacted, and the moderation actions the viewer holds (admin endpoints)
+  if (readOnly) {
+    return [
+      item('Copy text', 'copy', 'copy', { hidden: !hasBody }),
+      item('Who reacted', 'reactions', 'smile', { hidden: msg.reactions.length === 0 }),
+      sep,
+      item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !can(me, 'hide_messages') }),
+      item('Delete (staff)', 'delete', 'trash', { danger: true, hidden: !can(me, 'delete_messages') }),
+    ]
+  }
 
   return [
     item('Reply', 'reply', 'reply'),
@@ -83,15 +95,16 @@ interface MessageMenuProps {
   me: Me
   onAction: (action: MessageAction) => void
   onClose: () => void
+  readOnly?: boolean
 }
 
 
-export function MessageMenu({ anchor, msg, conv, me, onAction, onClose }: MessageMenuProps) {
+export function MessageMenu({ anchor, msg, conv, me, onAction, onClose, readOnly = false }: MessageMenuProps) {
   const items = messageMenuItems(msg, conv, me, (action) => {
     onClose()
     onAction(action)
-  })
-  const quick = !msg.deleted && msg.kind !== 'system' ? (
+  }, readOnly)
+  const quick = !msg.deleted && msg.kind !== 'system' && !readOnly ? (
     <div className="ui-menu-quick" role="group" aria-label="Quick reactions">
       {quickReactions().map((e) => (
         <button

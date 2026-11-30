@@ -66,7 +66,7 @@ test.describe('auth', () => {
     await page.getByTestId('auth-terms-link').click();
     const tos = page.getByTestId('terms-of-service');
     await expect(tos).toBeVisible();
-    await expect(tos).toContainText('Last updated: November 28, 2026');
+    await expect(tos).toContainText('Last updated: November 30, 2026');
     await tos.getByTestId('tos-privacy-link').click();
     await expect(page.getByTestId('terms-of-service')).toHaveCount(0);
     const pp = page.getByTestId('privacy-policy');

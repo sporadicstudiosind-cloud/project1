@@ -11,7 +11,7 @@ import { recomputeStrikes, serializeFlag, blocklistEntries } from '../moderation
 import { matchBlocklist, blocklistEntryError } from '../blocklist.js';
 import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeMessageRow, broadcastUserUpdated } from '../serialize.js';
 import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js';
-import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms } from '../socket.js';
+import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms, resyncSpectators } from '../socket.js';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
   mergeRolePermissions, basePermissions, customRoleOutranks, canViewStaffInfo,
@@ -481,6 +481,7 @@ const settingsSchema = z.strictObject({
   safety_destructive_per_hour: z.number().int().min(0).max(1000).optional(),
   safety_owner_only_delete: z.boolean().optional(),
   safety_transcript_reason: z.boolean().optional(),
+  spectating_enabled: z.boolean().optional(),                   // ---- spectate ---- owner only (manage_safety)
   safety_notify_owner: z.boolean().optional(),
   allow_username_change: z.boolean().optional(),
   edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
@@ -1472,6 +1473,7 @@ router.patch('/settings', requireSettingPerms, validate(settingsSchema), (req, r
     });
   });
   if (keys.includes('role_permissions')) syncStaffRooms(ioOf(req));
+  else if (keys.includes('spectating_enabled')) resyncSpectators(ioOf(req)); // ---- spectate ---- (syncStaffRooms re-checks them too)
   if (keys.includes('voice_retention_hours')) sweepVoiceRetention(ioOf(req)); // ---- media ----
   if (keys.includes('announcement') && body.announcement !== previousAnnouncement) {
     ioOf(req)?.emit('announcement', { text: body.announcement });

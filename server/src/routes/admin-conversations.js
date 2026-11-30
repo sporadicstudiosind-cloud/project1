@@ -6,6 +6,7 @@ import { can, canActOn, basePermissions } from '../permissions.js';
 import { getSetting, audit } from '../settings.js';
 import { serializeConversation, serializeMessageRow } from '../serialize.js';
 import { emitToUser } from '../socket.js';
+import { spectateBlock, auditSpectate } from '../spectate.js'; // ---- spectate ----
 import { UPLOAD_KEY_RE } from '../media-cleanup.js';
 
 // Admin console → Conversations: the filtered/sorted list and the per-conversation detail view (overview, transcript
@@ -21,6 +22,8 @@ import { UPLOAD_KEY_RE } from '../media-cleanup.js';
 //   delete conversation   manage_settings + delete_messages from the base role (it deletes everyone's messages, so a
 //                         custom-role grant, which only reaches plain users, is not enough; same rule as file deletes)
 //   delete a media file   the existing DELETE /api/admin/system/files/:key (view_system + base delete_messages)
+//   spectate live         spectate_conversations + the owner's spectating_enabled switch (see spectate.js); audited
+//                         as conversation.spectate. Not view_conversations: the two are granted separately.
 // Global channels (#general, the suggestion box) can never be deleted, renamed here, or have members removed.
 //
 // D1 budget (free plan: ~50 queries and ~100 bound params per request, 5M rows read/day): every handler runs a fixed
@@ -232,6 +235,7 @@ router.get('/browse', ...view, (req, res) => {
   res.json({
     ...empty,
     total,
+    canSpectate: spectateBlock(req.user) === null, // ---- spectate ---- the list shows a Spectate action
     conversations: rows.map((r) => ({
       id: r.id,
       type: r.type,
@@ -312,6 +316,42 @@ router.get('/:id/overview', ...view, (req, res) => {
     topPosters: posters.map((p) => ({ id: p.user_id, username: p.username, displayName: p.display_name, count: num(p.n) })),
     actions: actionsFor(req.user, conv),
     deletePhrase: conv.is_global ? null : deletePhrase(conv),
+    // ---- spectate ---- "Spectate live" is offered when allowed; members (and so every global channel) open it normally.
+    canSpectate: !conv.is_global && spectateBlock(req.user) === null,
+    isMember: !!db.prepare('SELECT 1 AS x FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, req.user.id),
+  });
+});
+
+// ---- spectate ----
+// GET /:id/spectate?before=&limit=&reason= — the conversation (serialized as the chat UI expects it) and a page of its
+// messages, newest first in pages and returned oldest-first, for watching it live read-only. The first page (no
+// before) starts a spectate session: it is audited as conversation.spectate (one row per admin, conversation and
+// reason per hour, the viewGate rule), and socket spectate:join requires that row. Members are refused with 409 and
+// open the chat normally. Nothing is written to conversation_members.
+const spectateQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  reason: z.string().max(500).optional(),
+});
+router.get('/:id/spectate', ...staff, (req, res) => {
+  const blocked = spectateBlock(req.user);
+  if (blocked) throw new HttpError(403, blocked, { permission: 'spectate_conversations' });
+  const convId = parseId(req.params.id);
+  const conv = db.prepare('SELECT id, is_global FROM conversations WHERE id = ?').get(convId);
+  if (!conv) throw new HttpError(404, 'Conversation not found');
+  if (conv.is_global || db.prepare('SELECT 1 AS x FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, req.user.id)) {
+    throw new HttpError(409, 'You are a member of this conversation', { member: true });
+  }
+  const { before, limit, reason: rawReason } = parseQuery(spectateQuery, req.query);
+  const reason = String(rawReason ?? '').trim().slice(0, 500);
+  if ((getSetting('safety_transcript_reason') || reason) && reason.length < 3) throw new HttpError(400, 'Please give a reason');
+  if (!before) auditSpectate(req.user.id, convId, reason ? { reason } : {});
+  const rows = db.prepare(`SELECT * FROM messages WHERE conversation_id = ?${before ? ' AND id < ?' : ''} ORDER BY id DESC LIMIT ?`)
+    .all(convId, ...(before ? [before] : []), limit + 1);
+  res.json({
+    conversation: before ? undefined : serializeConversation(convId, req.user.id),
+    messages: rows.slice(0, limit).reverse().map((r) => serializeMessageRow(r, req.user)),
+    hasMore: rows.length > limit,
   });
 });
 

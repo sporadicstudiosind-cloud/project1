@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db, tx, now } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, assertCanPost, isBlockedBetween } from '../middleware.js';
 import { serializeMessage, serializeMessageRow, serializeConversation, emitMessageToMembers } from '../serialize.js';
-import { emitToUser } from '../socket.js';
+import { emitToUser, emitToSpectators } from '../socket.js';
 import { getSetting, audit } from '../settings.js';
 import { isSiteAdmin, can, isStaff } from '../permissions.js';
 import { takeFloodToken, checkDuplicate } from '../flood.js'; // ---- algo ----
@@ -66,6 +66,7 @@ export function emitReplyCount(io, convId, parentId) {
   if (!io) return;
   const payload = { conversationId: convId, messageId: parentId, replyCount: liveReplyCount.get(parentId).n };
   for (const m of convMemberIds.all(convId)) emitToUser(io, m.user_id, 'message:replies', payload);
+  emitToSpectators(io, convId, 'message:replies', payload); // ---- spectate ----
 }
 const isHidden = (messageId) => hiddenAt.get(messageId)?.hidden_at != null;
 

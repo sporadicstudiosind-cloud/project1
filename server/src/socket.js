@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { COOKIE_NAME, parseCookie, verifyToken, tokenMatchesUser } from './security.js';
 import { can } from './permissions.js';
 import { bannedDevice, noteBlockedAttempt, DEVICE_COOKIE } from './devices.js'; // ---- device ban ----
+import { spectateBlock, spectateLogged, isMemberOf } from './spectate.js'; // ---- spectate ----
 
 // userId -> number of live sockets for that user.
 const connections = new Map();
@@ -19,6 +20,59 @@ export function emitToUser(io, userId, event, payload) {
 
 export function emitToConversation(io, conversationId, event, payload) {
   io?.to('conv:' + conversationId).emit(event, payload);
+  emitToSpectators(io, conversationId, event, payload);
+}
+
+// ---- spectate ---- (see spectate.js) convId -> Map(socketId -> {userId, role}). In memory only: a socket that
+// reconnects must join again, which re-checks the permission. One spectated conversation per socket.
+const spectators = new Map();
+
+/**
+ * Sends a conversation event to the sockets spectating it. `payload` is the event data, or a function (viewer) -> data
+ * for viewer-specific copies (called once per spectating user, never per socket).
+ */
+export function emitToSpectators(io, conversationId, event, payload) {
+  const watchers = io ? spectators.get(Number(conversationId)) : null;
+  if (!watchers?.size) return;
+  const copies = new Map();
+  for (const [socketId, viewer] of watchers) {
+    if (typeof payload === 'function' && !copies.has(viewer.userId)) {
+      try { copies.set(viewer.userId, payload({ id: viewer.userId, role: viewer.role })); } catch { copies.set(viewer.userId, null); }
+    }
+    const data = typeof payload === 'function' ? copies.get(viewer.userId) : payload;
+    if (data != null) io.to(socketId).emit(event, data);
+  }
+}
+/** Ids of the users spectating a conversation right now (tests and the system view). */
+export const spectatorIds = (conversationId) => [...new Set([...(spectators.get(Number(conversationId))?.values() ?? [])].map((v) => v.userId))];
+
+function stopSpectating(io, socketId, conversationId, error) {
+  const watchers = spectators.get(conversationId);
+  if (!watchers?.delete(socketId)) return;
+  if (!watchers.size) spectators.delete(conversationId);
+  const socket = io?.sockets?.sockets?.get(socketId);
+  if (socket?.data?.spectating === conversationId) socket.data.spectating = null;
+  if (error) io?.to(socketId).emit('spectate:status', { conversationId, active: false, error });
+}
+/**
+ * Re-checks spectators after a role, permission or setting change (all of them, or only `userId`'s sockets) and ends
+ * every session that is no longer allowed: the permission or the owner's switch is gone, or the user became a member.
+ */
+export function resyncSpectators(io, userId) {
+  if (!io) return;
+  const verdict = new Map();
+  for (const [convId, watchers] of [...spectators]) {
+    for (const [socketId, viewer] of [...watchers]) {
+      if (userId != null && viewer.userId !== Number(userId)) continue;
+      if (!verdict.has(viewer.userId)) {
+        const row = db.prepare('SELECT * FROM users WHERE id = ?').get(viewer.userId);
+        verdict.set(viewer.userId, row ? spectateBlock(row) : 'Account not found');
+        if (row) viewer.role = row.role;
+      }
+      const error = verdict.get(viewer.userId) ?? (isMemberOf(convId, viewer.userId) ? 'You are a member of this conversation' : null);
+      if (error) stopSpectating(io, socketId, convId, error);
+    }
+  }
 }
 
 /**
@@ -32,6 +86,7 @@ export function syncStaffRoom(io, userId) {
     const room = io.in('user:' + userId);
     if (row && can(row, 'review_flags')) room.socketsJoin('staff');
     else room.socketsLeave('staff');
+    resyncSpectators(io, userId); // ---- spectate ----
   } catch {
     // presence/room bookkeeping only; a stale membership is corrected on the next sync or reconnect
   }
@@ -40,6 +95,7 @@ export function syncStaffRoom(io, userId) {
 export function syncStaffRooms(io) {
   if (!io) return;
   for (const { id } of db.prepare("SELECT id FROM users WHERE role != 'user'").all()) syncStaffRoom(io, id);
+  resyncSpectators(io); // ---- spectate ---- custom-role holders are not in the loop above
 }
 
 function conversationIdsFor(userId) {
@@ -153,6 +209,33 @@ export function attachSocket(io) {
       }
     });
 
+    // ---- spectate ---- spectate:join {conversationId} / spectate:leave {conversationId}; answered with spectate:status.
+    socket.on('spectate:join', (payload) => {
+      const conversationId = Number(payload?.conversationId);
+      const reply = (active, error) => socket.emit('spectate:status', { conversationId, active, ...(error ? { error } : {}) });
+      try {
+        if (!Number.isInteger(conversationId) || conversationId <= 0) return reply(false, 'Invalid conversation');
+        const me = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+        const blocked = spectateBlock(me);
+        if (blocked) return reply(false, blocked);
+        if (!db.prepare('SELECT 1 AS x FROM conversations WHERE id = ?').get(conversationId)) return reply(false, 'Conversation not found');
+        if (isMemberOf(conversationId, userId)) return reply(false, 'You are a member of this conversation');
+        if (!spectateLogged(userId, conversationId)) return reply(false, 'Open the conversation from the admin console first');
+        if (socket.data.spectating && socket.data.spectating !== conversationId) stopSpectating(io, socket.id, socket.data.spectating);
+        if (!spectators.has(conversationId)) spectators.set(conversationId, new Map());
+        spectators.get(conversationId).set(socket.id, { userId, role: me.role });
+        socket.data.spectating = conversationId;
+        reply(true);
+      } catch {
+        reply(false, 'Could not start spectating');
+      }
+    });
+    socket.on('spectate:leave', (payload) => {
+      const conversationId = Number(payload?.conversationId ?? socket.data.spectating);
+      if (Number.isInteger(conversationId)) stopSpectating(io, socket.id, conversationId);
+      socket.emit('spectate:status', { conversationId, active: false });
+    });
+
     socket.on('presence:refresh', (ack) => {
       let online = [];
       try {
@@ -166,6 +249,7 @@ export function attachSocket(io) {
     });
 
     socket.on('disconnect', () => {
+      if (socket.data.spectating) stopSpectating(io, socket.id, socket.data.spectating); // ---- spectate ----
       try {
         const remaining = (connections.get(userId) || 0) - 1;
         if (remaining > 0) { connections.set(userId, remaining); return; }

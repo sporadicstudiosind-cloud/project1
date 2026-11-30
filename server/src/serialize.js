@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { isOnline, emitToUser } from './socket.js';
+import { isOnline, emitToUser, emitToSpectators } from './socket.js';
 import { effectivePermissions, basePermissions, isSiteAdmin } from './permissions.js';
 import { parsePrefs } from './prefs.js'; // ---- prefs ----
 import { publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles.js';
@@ -164,6 +164,7 @@ export function emitMessageToMembers(io, convId, event, messageId) {
   for (const viewer of memberViewers.all(convId)) {
     emitToUser(io, viewer.id, event, serializeMessageRow(row, viewer));
   }
+  emitToSpectators(io, convId, event, (viewer) => serializeMessageRow(row, viewer)); // ---- spectate ----
 }
 export function serializeMessage(id, viewer = null) {
   const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);

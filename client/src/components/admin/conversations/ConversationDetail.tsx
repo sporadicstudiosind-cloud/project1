@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
 import type { Me } from '../../../types'
 import { can, canBase } from '../access'
+import { requestSpectate } from '../../../spectate' // ---- spectate ----
 import { StatusChip, useLoader } from '../shared'
 import { convApi, convTitle, type ConvOverview } from './api'
 import { KindBadge } from './ConversationList'
@@ -93,6 +94,19 @@ export function ConversationDetail({
           {conv && conv.slowModeSeconds > 0 && <StatusChip tone="neutral">Slow mode {conv.slowModeSeconds}s</StatusChip>}
           {data && data.stats.flagsOpen > 0 && <StatusChip tone="warning"><span aria-hidden="true">⚑ </span>{data.stats.flagsOpen} open flag{data.stats.flagsOpen === 1 ? '' : 's'}</StatusChip>}
         </div>
+        {/* ---- spectate ---- only when the viewer holds the permission and the owner's switch allows it */}
+        {data?.canSpectate && !data.isMember && can(me, 'spectate_conversations') && (
+          <div className="cv-head-actions">
+            <button
+              type="button"
+              className="btn small primary"
+              data-testid="admin-conversation-spectate"
+              onClick={() => requestSpectate({ conversationId: id, reason })}
+            >
+              <span className="cv-live-dot" aria-hidden="true" /> Spectate live
+            </button>
+          </div>
+        )}
         {conv && (
           <p className="muted-text cv-head-sub">
             {conv.isGlobal

@@ -9,11 +9,14 @@ import { flushPrefsSync } from './prefsQueue'
 import type { Attachment, Conversation, Me, Message, PublicUser } from './types'
 import { clearLastConversation } from './lastConversation'
 import { clearDraftsFor } from './drafts'
+import { fetchSpectatePage } from './spectateApi' // ---- spectate ----
 // ---- v3:COMPOSER ----
 import { describeSendError, isPolicyRejection } from './composerErrors'
 // ---- end v3:COMPOSER ----
 
 const PAGE_SIZE = 50
+/** ---- spectate ---- the conversation is the one being watched read-only (not a member; see spectate.ts). */
+const isSpectating = (id: number) => store.getState().spectate?.conversation.id === id && !store.getState().conversations[id]
 
 async function refreshConversations(): Promise<void> {
   const { conversations } = await api.listConversations()
@@ -125,6 +128,12 @@ async function catchUpNewer(conversationId: number): Promise<void> {
 
 /** Opens a conversation with messageId in view; the chat scrolls to it and highlights it. Throws on failure. */
 async function jumpTo(conversationId: number, messageId: number): Promise<void> {
+  // ---- spectate ---- read-only view: only messages already loaded can be scrolled to
+  if (isSpectating(conversationId)) {
+    if (!store.getState().messages[conversationId]?.items.some((m) => m.id === messageId)) throw new Error('That message is not loaded')
+    store.dispatch({ type: 'jumpRequest', conversationId, messageId, seq: ++jumpSeq })
+    return
+  }
   if (!store.getState().conversations[conversationId]) {
     await fetchConversation(conversationId)
     if (!store.getState().conversations[conversationId]) throw new Error('You are no longer in that conversation')
@@ -150,6 +159,11 @@ async function jumpTo(conversationId: number, messageId: number): Promise<void> 
 
 /** Replaces a non-contiguous window with the newest page (the "jump to latest" action). */
 async function jumpToLatest(conversationId: number): Promise<void> {
+  if (isSpectating(conversationId)) { // ---- spectate ----
+    const page = await fetchSpectatePage(conversationId, { before: Number.MAX_SAFE_INTEGER, reason: store.getState().spectate?.reason })
+    store.dispatch({ type: 'messagesWindow', conversationId, messages: page.messages, hasMore: page.hasMore, hasNewer: false })
+    return
+  }
   const res = await api.listMessages(conversationId, { limit: PAGE_SIZE })
   store.dispatch({
     type: 'messagesWindow',
@@ -420,6 +434,12 @@ export const actions = {
   async loadOlder(conversationId: number): Promise<void> {
     const bucket = store.getState().messages[conversationId]
     if (!bucket || !bucket.hasMore || bucket.items.length === 0) return
+    // ---- spectate ---- the watched conversation pages through the audited admin endpoint (not a member)
+    if (isSpectating(conversationId)) {
+      const page = await fetchSpectatePage(conversationId, { before: bucket.items[0].id, reason: store.getState().spectate?.reason })
+      store.dispatch({ type: 'messagesLoaded', conversationId, messages: page.messages, hasMore: page.hasMore, prepend: true })
+      return
+    }
     const res = await api.listMessages(conversationId, {
       before: bucket.items[0].id,
       limit: PAGE_SIZE,

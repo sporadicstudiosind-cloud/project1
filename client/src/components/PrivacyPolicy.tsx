@@ -75,9 +75,9 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
         <h2>Who can see it</h2>
         <ul>
           <li><strong>People in your chats</strong> see what you send there.</li>
-          <li><strong>Site staff</strong> (owner, admins and moderators) can review reported and flagged messages. Staff with permission can open a conversation to investigate abuse; every view is logged.</li>
+          <li><strong>Site staff</strong> (owner, admins and moderators) review reported and flagged messages. Staff with permission can read any conversation, including DMs and groups they're not in, and can watch one live as messages arrive. Members aren't told when this happens. Every view is logged.</li>
           <li>Staff can see moderation history and staff notes only for people ranked below them (regular members, or lower staff). The owner can see all of it.</li>
-          <li>Staff actions (like bans, deleting files, or opening a chat) are written to an <strong>audit log</strong> that the owner and permitted staff can check.</li>
+          <li>Staff actions (like bans, deleting files, or opening or watching a chat) are written to an <strong>audit log</strong> that the owner and permitted staff can check.</li>
           <li>The <strong>owner</strong> can see activity statistics for accounts and conversations (counts, charts and moderation history, not message contents) for safety review. Flagged messages show a short excerpt saved when they were flagged.</li>
           <li>Chats are not end-to-end encrypted. The owner can technically access stored data.</li>
         </ul>
@@ -151,7 +151,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
 
         <h2>Changes and contact</h2>
         <p>If this policy changes, the updated version will be posted here. Questions? Contact the site owner.</p>
-        <p className="pp-foot">Last updated {new Date(2026, 10, 28).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}.</p>
+        <p className="pp-foot">Last updated {new Date(2026, 10, 30).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}.</p>
       </article>
     </div>
   )

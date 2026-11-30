@@ -3,15 +3,22 @@ import type { Env } from './env';
 import { first, all, run } from './db';
 import { MESSAGE_BUCKET, REACTION_BUCKET, RATE_MESSAGE, RATE_REACTION, takeToken, bucketIdle, type BucketState } from './algo/token-bucket'; // ---- algo ----
 import { checkNearDuplicate, DUPE_MESSAGE, DUPE_WINDOW_MS, type RecentHash } from './algo/simhash';
+import { SPECTATOR_KEY } from './spectate'; // ---- spectate ----
 
 // One global ChatHub Durable Object holds every client WebSocket (Hibernation API, so idle sockets cost nothing).
 // Each socket is tagged `user:<id>`; its attachment carries `staff` (the user holds review_flags), computed at /ws upgrade
 // and kept current by setStaff (WebSocket tags are fixed at accept, so staff routing reads the attachment). Routing is by user: the Worker resolves who should receive an
 // event (e.g. a conversation's members from D1) and calls hub.send(userIds, event, data).
 // Wire protocol (both directions): JSON text frames {"event": string, "data": any}.
-// Client → server events handled here: typing, message:delivered, presence:refresh (reply event 'presence:list').
+// Client → server events handled here: typing, message:delivered, presence:refresh (reply event 'presence:list'),
+// spectate:join / spectate:leave (reply event 'spectate:status'; see spectate.ts).
+// ---- spectate ---- `spectate` in the attachment is the conversation this socket watches live (staff, read-only), set
+// by spectate:join after a permission check. An in-memory index (convId → sockets), rebuilt from the attachments after
+// hibernation, lets send() forward a conversation's events to its spectators with no D1 query.
 
-type Attachment = { userId: number; staff: boolean };
+type Attachment = { userId: number; staff: boolean; spectate?: number | null };
+/** Events forwarded to spectators of the conversation named by the payload's conversationId. */
+const SPECTATE_EVENTS = new Set(['message:new', 'message:updated', 'message:replies', 'message:votes', 'conversation:read', 'conversation:delivered']);
 
 // Pending delivered receipts: key `${conversationId}:${userId}` → latest message id seen by that user.
 const PENDING_KEY = 'pendingDelivered';
@@ -39,13 +46,91 @@ export class ChatHub extends DurableObject<Env> {
 
   // ---- RPC API used by the Worker ----
 
-  /** Send an event to every socket of the given users. `perUser` overrides data per user id (viewer-specific payloads). */
-  async send(userIds: number[], event: string, data: unknown, perUser?: Record<number, unknown>) {
+  /**
+   * Send an event to every socket of the given users. `perUser` overrides data per user id (viewer-specific payloads).
+   * ---- spectate ---- Conversation events also reach that conversation's spectators (see forwardToSpectators). `convId`
+   * marks a conversation-wide send explicitly; without it, a send counts as one when it is a per-member fan-out (a
+   * perUser map or several recipients), so a personal update to one user (a star, a bookmark) is never forwarded.
+   */
+  async send(userIds: number[], event: string, data: unknown, perUser?: Record<number, unknown>, convId?: number) {
     for (const id of new Set(userIds)) {
       const sockets = this.socketsOf(id);
       if (!sockets.length) continue;
       const frame = JSON.stringify({ event, data: perUser && id in perUser ? perUser[id] : data });
       for (const ws of sockets) this.sendRaw(ws, frame);
+    }
+    if (convId != null || perUser || new Set(userIds).size > 1) this.forwardToSpectators(event, data, perUser, convId);
+  }
+
+  // ---- spectate ----
+  private spectIndex: Map<number, Set<WebSocket>> | null = null;
+  /** convId → spectating sockets. Built once per instance from the attachments (after hibernation memory is empty). */
+  private spectators() {
+    if (!this.spectIndex) {
+      this.spectIndex = new Map();
+      for (const ws of this.ctx.getWebSockets()) {
+        const cid = (ws.deserializeAttachment() as Attachment | null)?.spectate;
+        if (cid) this.indexSpectator(ws, cid);
+      }
+    }
+    return this.spectIndex;
+  }
+  private indexSpectator(ws: WebSocket, convId: number) {
+    const idx = this.spectIndex!;
+    if (!idx.has(convId)) idx.set(convId, new Set());
+    idx.get(convId)!.add(ws);
+  }
+  private forwardToSpectators(event: string, data: unknown, perUser: Record<number, unknown> | undefined, convId?: number) {
+    if (!SPECTATE_EVENTS.has(event)) return;
+    const idx = this.spectators();
+    if (!idx.size) return;
+    // The spectators' copy: the SPECTATOR_KEY entry of a per-member map, else the shared payload, else any member's copy.
+    const payload: any = perUser ? (perUser[SPECTATOR_KEY] ?? data ?? Object.values(perUser)[0]) : data;
+    const cid = convId ?? Number(payload?.conversationId);
+    const sockets = cid ? idx.get(cid) : undefined;
+    if (!sockets?.size || payload == null) return;
+    const frame = JSON.stringify({ event, data: payload });
+    for (const ws of sockets) this.sendRaw(ws, frame);
+  }
+  /** Ends a socket's spectate session; with `error` (or `recheck`) the client is told why. */
+  private stopSpectating(ws: WebSocket, notify?: { error?: string; recheck?: boolean }) {
+    const a = ws.deserializeAttachment() as Attachment | null;
+    const cid = a?.spectate;
+    if (!a || !cid) return;
+    ws.serializeAttachment({ ...a, spectate: null } satisfies Attachment);
+    const set = this.spectators().get(cid);
+    set?.delete(ws);
+    if (set && !set.size) this.spectIndex!.delete(cid);
+    if (notify) this.sendRaw(ws, JSON.stringify({ event: 'spectate:status', data: { conversationId: cid, active: false, ...notify } }));
+  }
+  private async onSpectateJoin(ws: WebSocket, a: Attachment, data: any) {
+    const conversationId = Number(data?.conversationId);
+    const reply = (active: boolean, error?: string) =>
+      this.sendRaw(ws, JSON.stringify({ event: 'spectate:status', data: { conversationId, active, ...(error ? { error } : {}) } }));
+    if (!Number.isInteger(conversationId) || conversationId <= 0) return reply(false, 'Invalid conversation');
+    const { spectateJoinCheck } = await import('./spectate');
+    const error = await spectateJoinCheck(this.env, a.userId, conversationId);
+    if (error) return reply(false, error);
+    if (a.spectate && a.spectate !== conversationId) this.stopSpectating(ws);
+    const fresh = (ws.deserializeAttachment() as Attachment | null) ?? a;
+    ws.serializeAttachment({ ...fresh, spectate: conversationId } satisfies Attachment);
+    this.spectators();
+    this.indexSpectator(ws, conversationId);
+    reply(true);
+  }
+  /**
+   * Ends spectate sessions: those of `userIds` with recheck (their roles or permissions changed: the client re-opens,
+   * which checks again), or, without userIds, every session whose user is not in `keep` (the owner's switch went off).
+   */
+  async endSpectating(opts: { userIds?: number[]; keep?: number[]; error?: string; recheck?: boolean }) {
+    const only = opts.userIds ? new Set(opts.userIds) : null;
+    const keep = new Set(opts.keep ?? []);
+    for (const set of [...this.spectators().values()]) {
+      for (const ws of [...set]) {
+        const a = ws.deserializeAttachment() as Attachment | null;
+        if (!a || keep.has(a.userId) || (only && !only.has(a.userId))) continue;
+        this.stopSpectating(ws, { ...(opts.error ? { error: opts.error } : {}), ...(opts.recheck ? { recheck: true } : {}) });
+      }
     }
   }
   /**
@@ -53,7 +138,7 @@ export class ChatHub extends DurableObject<Env> {
    * `staff` (user id → holds review_flags) first updates who receives staff events, for role/permission changes.
    */
   async sendMany(items: { userIds: number[]; event: string; data: unknown }[], staff?: Record<number, boolean>) {
-    if (staff) this.setStaff(staff);
+    if (staff) await this.setStaff(staff);
     for (const it of items) await this.send(it.userIds, it.event, it.data);
   }
   /** Re-flags the open sockets of these users as staff or not (already-connected users join/leave without reconnecting). */
@@ -64,6 +149,8 @@ export class ChatHub extends DurableObject<Env> {
         if (a && a.staff !== !!on) ws.serializeAttachment({ ...a, staff: !!on } satisfies Attachment);
       }
     }
+    // ---- spectate ---- their permissions may have changed: end their live sessions; the client re-opens (re-checked).
+    await this.endSpectating({ userIds: Object.keys(staff).map(Number), recheck: true });
   }
   private staffSockets() {
     return this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment | null)?.staff);
@@ -98,6 +185,7 @@ export class ChatHub extends DurableObject<Env> {
       connections: this.ctx.getWebSockets().length,
       onlineUsers: users.size,
       staffSockets: this.staffSockets().length,
+      spectatorSockets: [...this.spectators().values()].reduce((n, set) => n + set.size, 0),
       pendingReceipts: Object.keys(this.pending).length,
       nextAlarmAt: (await this.ctx.storage.getAlarm()) ?? null,
       hubStartedAt: this.startedAt,
@@ -155,6 +243,12 @@ export class ChatHub extends DurableObject<Env> {
     try {
       if (msg.event === 'typing') await this.onTyping(a.userId, msg.data);
       else if (msg.event === 'message:delivered') await this.onDelivered(a.userId, msg.data);
+      else if (msg.event === 'spectate:join') await this.onSpectateJoin(ws, a, msg.data); // ---- spectate ----
+      else if (msg.event === 'spectate:leave') {
+        const cid = a.spectate;
+        this.stopSpectating(ws);
+        if (cid) this.sendRaw(ws, JSON.stringify({ event: 'spectate:status', data: { conversationId: cid, active: false } }));
+      }
       else if (msg.event === 'presence:refresh') {
         const related = await this.relatedUsers(a.userId);
         const online = new Set(await this.online());
@@ -170,6 +264,7 @@ export class ChatHub extends DurableObject<Env> {
   private async onSocketGone(ws: WebSocket) {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (!a) return;
+    if (a.spectate) this.spectators().get(a.spectate)?.delete(ws); // ---- spectate ----
     const remaining = this.socketsOf(a.userId).filter((s) => s !== ws && s.readyState === WebSocket.OPEN);
     if (remaining.length) return;
     const lastSeen = Date.now();
@@ -350,9 +445,10 @@ export async function emitToUser(env: Env, userId: number, event: string, data: 
 export async function conversationMemberIds(env: Env, convId: number) {
   return (await all<{ user_id: number }>(env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', convId)).map((r) => r.user_id);
 }
-/** Same payload to every member of a conversation (≈ Socket.IO room `conv:<id>`). */
+/** Same payload to every member of a conversation (≈ Socket.IO room `conv:<id>`), and to its spectators. */
 export async function emitToConversation(env: Env, convId: number, event: string, data: unknown) {
-  return emitToUsers(env, await conversationMemberIds(env, convId), event, data);
+  const ids = await conversationMemberIds(env, convId);
+  try { await hub(env).send(ids, event, data, undefined, convId); } catch (err) { console.warn('[hub] emit failed', (err as Error)?.message); }
 }
 /** Event to every socket of a user who holds review_flags (the `staff` attachment flag). */
 export async function emitToStaff(env: Env, event: string, data: unknown) {

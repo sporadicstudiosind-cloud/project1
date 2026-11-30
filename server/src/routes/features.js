@@ -7,7 +7,7 @@ import {
 } from '../middleware.js';
 import { serializeConversation, serializeMessage, serializeMessageRow, toPublicUser } from '../serialize.js';
 import { isSiteAdmin } from '../permissions.js';
-import { emitToUser, emitToConversation } from '../socket.js';
+import { emitToUser, emitToConversation, emitToSpectators } from '../socket.js';
 import { saveMentions, emitMentions } from '../mentions.js';
 import { screenForBlocklist, recordBlocklistFlag } from '../blocklist.js';
 
@@ -67,6 +67,7 @@ function emitMessageToMembers(req, convId, event, messageId) {
   for (const viewer of viewersOf.all(convId)) {
     emitToUser(i, viewer.id, event, serializeMessageRow(row, viewer));
   }
+  emitToSpectators(i, convId, event, (viewer) => serializeMessageRow(row, viewer)); // ---- spectate ----
 }
 
 /** Sends viewer-specific conversation:updated to each member. */

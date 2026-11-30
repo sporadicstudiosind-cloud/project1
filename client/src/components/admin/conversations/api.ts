@@ -52,6 +52,8 @@ export interface ConvListResult {
   pageSize: number
   filters: { createdBy: MiniUser | null; member: MiniUser | null }
   unresolved: ('createdBy' | 'member')[]
+  /** ---- spectate ---- the viewer may watch conversations live (permission + the owner's switch) */
+  canSpectate?: boolean
 }
 
 /**
@@ -98,6 +100,10 @@ export interface ConvOverview {
   topPosters: (MiniUser & { count: number })[]
   actions: ConvActions
   deletePhrase: string | null
+  /** ---- spectate ---- "Spectate live" is allowed here (never for global channels) */
+  canSpectate?: boolean
+  /** The viewer is a member (they open the chat normally instead of spectating). */
+  isMember?: boolean
 }
 export interface ConvMember {
   id: number

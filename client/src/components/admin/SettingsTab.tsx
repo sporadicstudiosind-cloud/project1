@@ -67,6 +67,7 @@ interface V4Settings {
   safety_transcript_reason?: boolean
   safety_notify_owner?: boolean
   allow_username_change?: boolean
+  spectating_enabled?: boolean // ---- spectate ----
 }
 type ServerSettings = AdminSettings & V3Settings & V4Settings
 // ---- end v4:CLIENT-ADMIN ----
@@ -114,6 +115,7 @@ interface Draft {
   safety_transcript_reason: boolean
   safety_notify_owner: boolean
   allow_username_change: boolean
+  spectating_enabled: boolean // ---- spectate ----
   // ---- end v4:CLIENT-ADMIN ----
 }
 
@@ -204,6 +206,7 @@ function toDraft(s: ServerSettings): Draft {
     safety_transcript_reason: s.safety_transcript_reason ?? false,
     safety_notify_owner: s.safety_notify_owner ?? true,
     allow_username_change: s.allow_username_change ?? true,
+    spectating_enabled: s.spectating_enabled ?? true, // ---- spectate ----
     // ---- end v4:CLIENT-ADMIN ----
   }
 }
@@ -322,6 +325,7 @@ function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings)
   if (has('safety_transcript_reason') && on('safety_transcript_reason')) p.safety_transcript_reason = d.safety_transcript_reason
   if (has('safety_notify_owner') && on('safety_notify_owner')) p.safety_notify_owner = d.safety_notify_owner
   if (has('allow_username_change') && on('allow_username_change')) p.allow_username_change = d.allow_username_change
+  if (has('spectating_enabled') && on('spectating_enabled')) p.spectating_enabled = d.spectating_enabled // ---- spectate ----
   // ---- end v4:CLIENT-ADMIN ----
 
   if (on('announcement')) p.announcement = limitedText(d.announcement, 'Announcement', MAX_ANNOUNCEMENT)
@@ -1339,6 +1343,17 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                     checked={draft.safety_transcript_reason}
                     onChange={(v) => set('safety_transcript_reason', v)}
                   />
+
+                  {/* ---- spectate ---- */}
+                  {has('spectating_enabled') && (
+                    <Toggle
+                      testid="safety-spectating-enabled"
+                      label="Allow staff to spectate conversations live"
+                      help="Staff with the Spectate conversations live permission can watch any chat in real time, read-only, without members seeing them. Every session is recorded in the audit log. When off, only you can. Risk controlled: quiet, ongoing surveillance of members’ private chats."
+                      checked={draft.spectating_enabled}
+                      onChange={(v) => set('spectating_enabled', v)}
+                    />
+                  )}
 
                   <Toggle
                     testid="safety-notify-owner"

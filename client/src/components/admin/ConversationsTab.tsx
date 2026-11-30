@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Me } from '../../types'
 // ---- v4:CLIENT-ADMIN imports ----
-import { useSafety } from './access'
+import { can, useSafety } from './access'
+import { requestSpectate } from '../../spectate' // ---- spectate ----
 import { askReason } from './shared'
 // ---- end v4:CLIENT-ADMIN imports ----
 import { takeTranscriptFocus } from './ux2/transcriptFocus'
@@ -65,6 +66,17 @@ export function ConversationsTab({
   }
   // ---- end v4:CLIENT-ADMIN ----
 
+  /** ---- spectate ---- from a list row: the same reason rule as opening the detail, then the live view. */
+  const spectate = async (conversationId: number) => {
+    let reason: string | undefined
+    if (policy.transcriptReason) {
+      const entered = await askReason({ title: 'Why are you watching this conversation?', confirmLabel: 'Spectate live', required: true })
+      if (entered === null) return
+      reason = entered
+    }
+    requestSpectate({ conversationId, reason })
+  }
+
   // Jumping here from the moderation queue opens that conversation's transcript, centred on the flagged message.
   useEffect(() => {
     if (focusId === null) return
@@ -90,5 +102,12 @@ export function ConversationsTab({
       />
     )
   }
-  return <ConversationList filters={filters} onFilters={setFilters} onOpen={(id) => void openView(id, null, 'overview')} />
+  return (
+    <ConversationList
+      filters={filters}
+      onFilters={setFilters}
+      onOpen={(id) => void openView(id, null, 'overview')}
+      onSpectate={can(me, 'spectate_conversations') ? (id) => void spectate(id) : undefined}
+    />
+  )
 }

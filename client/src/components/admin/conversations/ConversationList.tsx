@@ -50,7 +50,13 @@ function useDraft(value: string, commit: (v: string) => void, ms = 300) {
   return [draft, setDraft] as const
 }
 
-export function ConversationList({ filters, onFilters, onOpen }: { filters: ConvFilters; onFilters: (f: ConvFilters) => void; onOpen: (id: number) => void }) {
+export function ConversationList({ filters, onFilters, onOpen, onSpectate }: {
+  filters: ConvFilters
+  onFilters: (f: ConvFilters) => void
+  onOpen: (id: number) => void
+  /** ---- spectate ---- watch a conversation live; the action is shown only when the server says it is allowed */
+  onSpectate?: (id: number) => void
+}) {
   const set = (patch: Partial<ConvFilters>) => onFilters({ ...filters, page: 1, ...patch })
   const [q, setQ] = useDraft(filters.q, (v) => set({ q: v }))
   const [createdBy, setCreatedBy] = useDraft(filters.createdBy, (v) => set({ createdBy: v }), 500)
@@ -59,6 +65,7 @@ export function ConversationList({ filters, onFilters, onOpen }: { filters: Conv
   const ids = useId()
   const data = list.data
   const dirty = JSON.stringify({ ...filters, page: 1 }) !== JSON.stringify(DEFAULT_FILTERS)
+  const spectate = data?.canSpectate && onSpectate ? onSpectate : undefined
 
   /** Column header that sorts: first click sorts descending, the next flips the direction. */
   const sortTh = (col: ConvSort, label: string, className?: string) => {
@@ -166,10 +173,11 @@ export function ConversationList({ filters, onFilters, onOpen }: { filters: Conv
               {sortTh('flags', 'Open flags', 'num')}
               {sortTh('created', 'Created', 'hide-sm')}
               <th scope="col" className="hide-sm">Created by</th>
+              {spectate && <th scope="col"><span className="sr-only">Live</span></th>}
             </tr>
           </thead>
           <tbody>
-            {(data?.conversations ?? []).map((c) => <Row key={c.id} c={c} onOpen={onOpen} />)}
+            {(data?.conversations ?? []).map((c) => <Row key={c.id} c={c} onOpen={onOpen} onSpectate={spectate} />)}
           </tbody>
         </table>
         {!list.loading && data && data.conversations.length === 0 && !list.error && (
@@ -181,7 +189,7 @@ export function ConversationList({ filters, onFilters, onOpen }: { filters: Conv
   )
 }
 
-function Row({ c, onOpen }: { c: ConvRow; onOpen: (id: number) => void }) {
+function Row({ c, onOpen, onSpectate }: { c: ConvRow; onOpen: (id: number) => void; onSpectate?: (id: number) => void }) {
   const title = convTitle(c)
   const participants = c.isGlobal ? 'Everyone' : c.members.map((m) => `@${m.username}`).join(', ') + (c.memberCount > c.members.length ? ` +${c.memberCount - c.members.length}` : '')
   return (
@@ -215,6 +223,25 @@ function Row({ c, onOpen }: { c: ConvRow; onOpen: (id: number) => void }) {
       </td>
       <td className="nowrap hide-sm" title={fmtDateTime(c.createdAt)}>{fmtDate(c.createdAt)}</td>
       <td className="hide-sm">{c.createdBy ? (c.createdBy.displayName ?? c.createdBy.username) : <span className="muted-text">{c.isGlobal ? 'System' : 'Deleted account'}</span>}</td>
+      {onSpectate && (
+        <td className="nowrap">
+          {/* Global channels hold everyone, the viewer included: they open those normally. */}
+          {!c.isGlobal && (
+            <button
+              type="button"
+              className="btn small ghost cv-spectate"
+              data-testid="admin-conversation-row-spectate"
+              aria-label={`Spectate ${title} live`}
+              onClick={(e) => {
+                e.stopPropagation()
+                onSpectate(c.id)
+              }}
+            >
+              <span className="cv-live-dot" aria-hidden="true" /> Spectate
+            </button>
+          )}
+        </td>
+      )}
     </tr>
   )
 }

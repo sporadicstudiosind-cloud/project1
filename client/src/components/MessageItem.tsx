@@ -65,11 +65,13 @@ interface MessageItemProps {
   quoted?: Message
   /** Set by ChatView for messages that arrived after the list settled. Read once, at mount (data-new). */
   live?: boolean
+  /** ---- spectate ---- staff watching live: no reply, react, pin, forward, edit or vote; menu = copy + staff moderation */
+  readOnly?: boolean
 }
 
 type ReactMode = 'quick' | 'full' | null
 
-export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: MessageItemProps) {
+export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readOnly = false }: MessageItemProps) {
   const mine = msg.userId === me.id
   const pending = !!msg.pending
   const failed = !!msg.failed
@@ -109,9 +111,9 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
   const hiddenForMe = !!msg.moderation?.hidden && !isAdmin && !mine
   // Bumps when the message is deleted or hidden, so the body crossfades (see data-bump in motion.css).
   const goneBump = useBump(!!msg.deleted || hiddenForMe)
-  const canChange = mine && !msg.deleted && !pending && !failed
+  const canChange = mine && !msg.deleted && !pending && !failed && !readOnly
   const hasActions = !msg.deleted && !pending && !failed && !editing
-  const canPin = canPinIn(conv)
+  const canPin = canPinIn(conv) && !readOnly
 
   const run = async (fn: () => Promise<void>) => {
     setError(null)
@@ -158,6 +160,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
 
   const toggleReaction = (emoji: string) => {
     setReactMode(null)
+    if (readOnly) return // ---- spectate ---- spectators never react
     void run(() => actions.toggleReaction(conv.id, msg.id, emoji))
   }
 
@@ -214,6 +217,16 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       case 'delete':
         void (async () => {
           if (!(await confirmDelete())) return
+          // ---- spectate ---- a spectator deletes as staff (the admin endpoint); everyone else deletes their own
+          if (readOnly) {
+            try {
+              await adminApi.deleteMessage(msg.id)
+              toast.success('Message deleted')
+            } catch (err) {
+              toast.error(errorMessage(err))
+            }
+            return
+          }
           await run(() => actions.deleteMessage(conv.id, msg.id))
         })()
         break
@@ -282,14 +295,14 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
   // Swipe to reply (touch): a clearly horizontal drag follows the finger, past the threshold it starts a reply.
   const swipeReplyRef = useRef(() => {})
   swipeReplyRef.current = () => {
-    if (hasActions) {
+    if (hasActions && !readOnly) {
       setReactMode(null)
       onReply(msg)
     }
   }
   useEffect(() => {
     const el = rootRef.current
-    if (!el || !hasActions) return
+    if (!el || !hasActions || readOnly) return
     const content = el.querySelector<HTMLElement>('.msg-content')
     if (!content) return
     const dir = mine ? -1 : 1
@@ -438,7 +451,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       onFocus={placeToolbar}
       {...longPress}
     >
-      {hasActions && (
+      {hasActions && !readOnly && (
         <span className="swipe-hint" aria-hidden="true">
           <Icon name="reply" size={18} />
         </span>
@@ -546,7 +559,9 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
                 )}
               </>
             )}
-            {msg.poll && !msg.deleted && <PollCard msg={msg} poll={msg.poll} conv={conv} me={me} />}
+            {msg.poll && !msg.deleted && (readOnly ? (
+              <div inert className="poll-readonly"><PollCard msg={msg} poll={msg.poll} conv={conv} me={me} /></div>
+            ) : <PollCard msg={msg} poll={msg.poll} conv={conv} me={me} />)}
             {msg.attachment && !msg.deleted && (
               <AttachmentView attachment={msg.attachment} onOpenImage={() => setLightboxOpen(true)} />
             )}
@@ -556,7 +571,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
           </div>
         )}
 
-        <SuggestionVotes msg={msg} conv={conv} me={me} />{/* ---- algo ---- Suggestion box only */}
+        {!readOnly && <SuggestionVotes msg={msg} conv={conv} me={me} />}{/* ---- algo ---- Suggestion box only */}
 
         {!msg.deleted && msg.reactions.length > 0 && (
           <div className="reactions">
@@ -569,8 +584,9 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
                     type="button"
                     data-testid="reaction-chip"
                     className={`reaction-chip${reacted ? ' mine' : ''}`}
-                    aria-label={`${r.emoji} ${r.count}. ${who}. ${reacted ? 'Remove your reaction' : 'Add your reaction'}`}
+                    aria-label={readOnly ? `${r.emoji} ${r.count}. ${who}.` : `${r.emoji} ${r.count}. ${who}. ${reacted ? 'Remove your reaction' : 'Add your reaction'}`}
                     aria-pressed={reacted}
+                    aria-disabled={readOnly || undefined}
                     disabled={pending || failed}
                     onClick={() => toggleReaction(r.emoji)}
                     {...chipTouch}
@@ -589,7 +605,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
         )}
 
         {(() => {
-          const showReplies = !msg.deleted && !pending && !failed && (msg.replyCount ?? 0) > 0
+          const showReplies = !msg.deleted && !pending && !failed && (msg.replyCount ?? 0) > 0 && !readOnly
           const showTick = mine && !first && !pending
           if (!showReplies && !showTick) return null
           return (
@@ -625,7 +641,23 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
         {error && <div className="msg-error">{error}</div>}
       </div>
 
-      {hasActions && (
+      {hasActions && readOnly && (
+        <div className="msg-actions" role="toolbar" aria-label="Message actions" data-testid="message-actions">
+          <button
+            ref={moreRef}
+            type="button"
+            className="icon-btn"
+            aria-label="More actions"
+            title="More actions"
+            aria-haspopup="menu"
+            data-testid="message-more"
+            onClick={() => moreRef.current && setMenu(moreRef.current)}
+          >
+            <FIcon name="more" size={16} />
+          </button>
+        </div>
+      )}
+      {hasActions && !readOnly && (
         <div className="msg-actions" role="toolbar" aria-label="Message actions" data-testid="message-actions">
           <button
             ref={reactBtnRef}
@@ -687,7 +719,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
         </div>
       )}
 
-      {reactMode && (
+      {reactMode && !readOnly && (
         <div ref={popoverRef} className="reaction-popover" data-testid="reaction-popover">
           {reactMode === 'quick' ? (
             <div
@@ -741,9 +773,10 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
           me={me}
           onAction={runAction}
           onClose={() => setMenu(null)}
+          readOnly={readOnly}
         />
       )}
-      {forwardOpen && <ForwardDialog messageId={msg.id} onClose={() => setForwardOpen(false)} />}
+      {forwardOpen && !readOnly && <ForwardDialog messageId={msg.id} onClose={() => setForwardOpen(false)} />}
       {reactorsOpen && <ReactorsDialog msg={msg} conv={conv} me={me} onClose={() => setReactorsOpen(false)} />}
       {lightboxOpen && msg.attachment && (
         <Lightbox conversationId={conv.id} messageId={msg.id} onClose={() => setLightboxOpen(false)} />

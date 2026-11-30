@@ -7,6 +7,7 @@ import { quizFor, serializeMessage, serializeMessages, toMe, toPublicUser, viewe
 import { disconnectUser, emitToStaff, emitToConversation, emitToUser, emitToUsers, hub, onlineSet } from './hub';
 import { isStaff } from './permissions';
 import { permissionsFor } from './settings';
+import { SPECTATOR_KEY, spectatorCopy } from './spectate'; // ---- spectate ----
 import {
   ModerationError, CATEGORIES, anyProviderConfigured, classifyBatch, loadAi, providerStatus, saveAi,
   type AiCtx, type AiState, type Item, type Provider, type Verdict,
@@ -294,6 +295,7 @@ export async function emitMessages(env: Env, ids: number[]): Promise<number> {
         },
       };
     }
+    perUser[SPECTATOR_KEY] = spectatorCopy(f); // ---- spectate ---- forwarded by ChatHub to live spectators
     await emitToUsers(env, viewers.map((v) => v.id), 'message:updated', null, perUser);
     calls++;
   }

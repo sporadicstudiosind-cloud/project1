@@ -39,6 +39,11 @@ export interface State {
   /** Pending request to show a message in the open conversation. `seq` changes on every request. */
   jump: { conversationId: number; messageId: number; seq: number } | null
   // ---- end v3:SCROLL ----
+  /**
+   * ---- spectate ---- A conversation staff watch live, read-only (spectate.ts). Kept apart from `conversations` so it
+   * never shows in the sidebar; its messages live in `messages` like any other while it is open.
+   */
+  spectate: { conversation: Conversation; reason?: string } | null
 }
 
 export const initialState: State = {
@@ -55,6 +60,7 @@ export const initialState: State = {
   unreadAnchor: {},
   jump: null,
   // ---- end v3:SCROLL ----
+  spectate: null,
 }
 
 type PresenceAction = {
@@ -100,6 +106,10 @@ export type Action =
   | { type: 'pendingRemove'; conversationId: number; clientId: string }
   | { type: 'pendingPatch'; conversationId: number; clientId: string; patch: Partial<Message> }
   // ---- end v3:COMPOSER ----
+  // ---- spectate ----
+  | { type: 'spectateStart'; conversation: Conversation; reason?: string }
+  /** Ends spectating (when `id` is given, only if that conversation is the one watched) and drops its messages. */
+  | { type: 'spectateEnd'; id?: number }
 
 function omitKey<T>(record: Record<number, T>, key: number): Record<number, T> {
   const copy = { ...record }
@@ -119,7 +129,29 @@ function mergeMessages(a: Message[], b: Message[]): Message[] {
 }
 
 function setConversation(state: State, conv: Conversation): State {
+  // ---- spectate ---- the watched conversation is updated in place, never added to the list
+  if (state.spectate?.conversation.id === conv.id && !state.conversations[conv.id]) {
+    return { ...state, spectate: { ...state.spectate, conversation: conv } }
+  }
   return { ...state, conversations: { ...state.conversations, [conv.id]: conv } }
+}
+
+/** A listed conversation, or the one being spectated. */
+function convOf(state: State, id: number): Conversation | undefined {
+  return state.conversations[id] ?? (state.spectate?.conversation.id === id ? state.spectate.conversation : undefined)
+}
+
+/** Clears spectating and drops the watched conversation's messages (unless it is also a listed conversation). */
+function endSpectate(state: State): State {
+  if (!state.spectate) return state
+  const id = state.spectate.conversation.id
+  const listed = !!state.conversations[id]
+  return {
+    ...state,
+    spectate: null,
+    messages: listed ? state.messages : omitKey(state.messages, id),
+    typing: listed ? state.typing : omitKey(state.typing, id),
+  }
 }
 
 function updateMembers(conv: Conversation, fn: (m: Member) => Member): Conversation {
@@ -197,7 +229,21 @@ export function reducer(state: State, action: Action): State {
     }
 
     case 'upsertConversation':
+      // A real membership (e.g. added to the group) replaces spectating it.
+      if (state.spectate?.conversation.id === action.conversation.id) {
+        const ended = endSpectate(state)
+        return { ...ended, conversations: { ...ended.conversations, [action.conversation.id]: action.conversation } }
+      }
       return setConversation(state, action.conversation)
+
+    // ---- spectate ----
+    case 'spectateStart': {
+      const base = state.spectate && state.spectate.conversation.id !== action.conversation.id ? endSpectate(state) : state
+      return { ...base, activeId: null, spectate: { conversation: action.conversation, reason: action.reason } }
+    }
+    case 'spectateEnd':
+      if (!state.spectate || (action.id !== undefined && state.spectate.conversation.id !== action.id)) return state
+      return endSpectate(state)
 
     case 'removeConversation': {
       const conversations = { ...state.conversations }
@@ -216,6 +262,8 @@ export function reducer(state: State, action: Action): State {
     }
 
     case 'setActive': {
+      // ---- spectate ---- opening a real chat ends spectating
+      if (action.id !== null && state.spectate) state = endSpectate(state)
       // Opening a conversation also clears its @mention badge.
       const mentioned = action.id !== null && state.mentioned[action.id] ? omitKey(state.mentioned, action.id) : state.mentioned
       const base = mentioned === state.mentioned ? state : { ...state, mentioned }
@@ -310,7 +358,7 @@ export function reducer(state: State, action: Action): State {
         m = !existing.body && m.body && !existing.deleted ? { ...existing, body: m.body, attachment: m.attachment } : existing
       }
       let next = state
-      const c = state.conversations[cid]
+      const c = convOf(state, cid)
       if (c) {
         const mine = m.userId === action.myId
         next = setConversation(next, {
@@ -359,13 +407,13 @@ export function reducer(state: State, action: Action): State {
           },
         }
       }
-      const c = next.conversations[cid]
+      const c = convOf(next, cid)
       if (c && c.lastMessage?.id === m.id) next = setConversation(next, { ...c, lastMessage: m })
       return next
     }
 
     case 'memberDelivered': {
-      const c = state.conversations[action.conversationId]
+      const c = convOf(state, action.conversationId)
       if (!c) return state
       const next = updateMembers(c, (mm) =>
         mm.id === action.userId && mm.lastDeliveredMessageId < action.messageId
@@ -376,7 +424,7 @@ export function reducer(state: State, action: Action): State {
     }
 
     case 'memberRead': {
-      const c = state.conversations[action.conversationId]
+      const c = convOf(state, action.conversationId)
       if (!c) return state
       const members = c.members.map((mm) =>
         mm.id === action.userId && mm.lastReadMessageId < action.messageId

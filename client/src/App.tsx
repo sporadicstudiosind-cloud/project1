@@ -23,6 +23,9 @@ import { Sidebar } from './components/Sidebar'
 import { SettingsLauncher, openSettings } from './components/settings/SettingsLauncher'
 import { ProfileLayer } from './components/panel/ProfileCard'
 import { OPEN_ADMIN_EVENT } from './components/panel/panelEvents'
+import { SPECTATE_EVENT, startSpectate, stopSpectate, type SpectateRequest } from './spectate' // ---- spectate ----
+import { errorMessage } from './api'
+import { toast } from './ui'
 // ---- v3:SHELL ----
 import { MaintenanceScreen } from './components/shell/MaintenanceScreen'
 import { QuickSwitcher } from './components/shell/QuickSwitcher'
@@ -106,6 +109,18 @@ export default function App() {
     return () => window.removeEventListener(OPEN_ADMIN_EVENT, onOpenAdmin)
   }, [])
 
+  // ---- spectate ---- the admin console's "Spectate live": close the console and open the chat read-only.
+  useEffect(() => {
+    const onSpectate = (e: Event) => {
+      const detail = (e as CustomEvent<SpectateRequest>).detail
+      if (!detail?.conversationId) return
+      setDialog(null)
+      startSpectate(detail.conversationId, detail.reason).catch((err) => toast.error(errorMessage(err)))
+    }
+    window.addEventListener(SPECTATE_EVENT, onSpectate)
+    return () => window.removeEventListener(SPECTATE_EVENT, onSpectate)
+  }, [])
+
   // Any part of the app can ask for global search by dispatching this event.
   useEffect(() => {
     const onSearch = () => setDialog({ kind: 'search' })
@@ -180,6 +195,7 @@ export default function App() {
         helpOpen={helpOpen}
         setHelpOpen={setHelpOpen}
         active={state.activeId !== null ? state.conversations[state.activeId] : undefined}
+        spectating={state.spectate?.conversation}
         appName={meta.appName}
         welcomeMessage={meta.welcomeMessage}
       />
@@ -208,6 +224,8 @@ interface SignedInProps {
   helpOpen: boolean
   setHelpOpen: (open: boolean) => void
   active: Conversation | undefined
+  /** ---- spectate ---- a conversation watched read-only; shown instead of the active chat */
+  spectating: Conversation | undefined
   appName: string
   welcomeMessage: string
 }
@@ -222,6 +240,7 @@ function SignedIn({
   helpOpen,
   setHelpOpen,
   active,
+  spectating,
   appName,
   welcomeMessage,
 }: SignedInProps) {
@@ -229,10 +248,19 @@ function SignedIn({
     <>
       <div className="app-root">
         <AnnouncementBanner />
-        <div className={`app${active ? ' has-active' : ''}`}>
+        <div className={`app${active || spectating ? ' has-active' : ''}`}>
           <Sidebar me={me} onDialog={openDialog} />
           <main className="main">
-            {active ? (
+            {spectating ? (
+              <ChatView
+                key={`spectate-${spectating.id}`}
+                conversation={spectating}
+                me={me}
+                onBack={stopSpectate}
+                onGroupSettings={() => {}}
+                spectate
+              />
+            ) : active ? (
               <ChatView
                 key={active.id}
                 conversation={active}

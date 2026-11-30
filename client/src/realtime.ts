@@ -8,6 +8,7 @@ import { bindModerationRealtime } from './modstate'
 import { bindStaffActions } from './components/admin/staffActions'
 // ---- end v4:CLIENT-ADMIN ----
 import { reportDelivered } from './receipts'
+import { bindSpectateRealtime } from './spectate' // ---- spectate ----
 import { socket } from './socket'
 import { store, TYPING_TTL_MS } from './store'
 import type { Conversation, Message, PublicUser, UserStatus } from './types'
@@ -44,6 +45,11 @@ export function startRealtime(): () => void {
     const s = store.getState()
     const me = s.me
     if (!me) return
+    // ---- spectate ---- a watched conversation: show it, but no receipts, notifications, unread counts or list fetch
+    if (s.spectate?.conversation.id === m.conversationId && !s.conversations[m.conversationId]) {
+      store.dispatch({ type: 'messageArrived', message: m, myId: me.id, countUnread: false })
+      return
+    }
     const conv = s.conversations[m.conversationId]
     // A jumped (non-contiguous) window is not looking at the newest messages: the arrival counts as unread there.
     const isActive = s.activeId === m.conversationId && !s.messages[m.conversationId]?.hasNewer
@@ -139,9 +145,11 @@ export function startRealtime(): () => void {
   // ---- v4:CLIENT-ADMIN ----
   const unbindStaff = bindStaffActions()
   // ---- end v4:CLIENT-ADMIN ----
+  const unbindSpectate = bindSpectateRealtime() // ---- spectate ----
   socket.connect()
 
   return () => {
+    unbindSpectate()
     unbindModeration()
     // ---- v4:CLIENT-ADMIN ----
     unbindStaff()

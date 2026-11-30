@@ -201,7 +201,7 @@ function notifyOwner(c: Ctx, s: Settings, actor: UserRow, action: string,
 
 /** Which permission guards one settings key. PATCH /settings checks every key it receives. */
 function keyPermission(k: string): string {
-  if (k.startsWith('safety_') || k === 'edit_history_visibility') return 'manage_safety'; // ---- chatfx ----
+  if (k.startsWith('safety_') || k === 'edit_history_visibility' || k === 'spectating_enabled') return 'manage_safety'; // ---- chatfx / spectate ----
   if (k === 'role_permissions') return 'manage_permissions';
   if (AI_KEYS.has(k)) return 'manage_ai';
   if (k === 'announcement' || k === 'announcement_starts_at' || k === 'announcement_ends_at') return 'broadcast';
@@ -378,6 +378,7 @@ const settingsSchema = z.strictObject({
   safety_destructive_per_hour: z.number().int().min(0).max(1000).optional(), // owner only
   safety_owner_only_delete: z.boolean().optional(),        // owner only
   safety_transcript_reason: z.boolean().optional(),        // owner only
+  spectating_enabled: z.boolean().optional(),              // ---- spectate ---- owner only (manage_safety)
   safety_notify_owner: z.boolean().optional(),             // owner only
   allow_username_change: z.boolean().optional(),
   edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
@@ -1537,6 +1538,11 @@ r.patch('/settings', async (c) => {
     for (const u of rows) staff[u.id] = effectivePermissions(u.role, s.role_permissions, u).includes('review_flags');
     await hub(env).setStaff(staff);
   })().catch((err) => console.warn('[admin] staff re-sync failed', (err as Error)?.message)));
+  // ---- spectate ---- the owner turned live spectating off: end every session but the owner's (one hub call).
+  if (b.spectating_enabled === false) later(c, (async () => {
+    const owners = await all<{ id: number }>(db, "SELECT id FROM users WHERE role = 'owner'");
+    await hub(env).endSpectating({ keep: owners.map((o) => o.id), error: 'Live spectating is turned off' });
+  })().catch((err) => console.warn('[admin] spectate shutdown failed', (err as Error)?.message)));
   // ---- media ---- retention changed: wake the hub alarm so the voice sweeper runs now
   if (keys.includes('voice_retention_hours' as any)) {
     try { await hub(env).wakeVoice(true); } catch (err) { console.warn('[admin] could not wake voice sweeper', (err as Error)?.message); }

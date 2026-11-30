@@ -13,7 +13,7 @@ export const ALL_KEYS = [
   'logout_users', 'manage_roles', 'review_flags', 'view_conversations', 'hide_messages', 'delete_messages',
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
   'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles', 'profile_staff_actions',
-  'view_user_graph', 'lock_names',
+  'view_user_graph', 'lock_names', 'spectate_conversations',
 ] as const;
 export type PermKey = (typeof ALL_KEYS)[number];
 

@@ -3,6 +3,7 @@ import { all, first, inList } from './db';
 import { isStaff, effectivePermissions, basePermissionsOf } from './permissions';
 import { parsePrefs } from './prefs'; // ---- prefs ----
 import { crCol, publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles';
+import { SPECTATOR_KEY, spectatorCopy } from './spectate'; // ---- spectate ----
 
 // Port of server/src/serialize.js. D1 allows ~50 queries per Worker invocation on the free plan, so everything is
 // BULK: serializing 1 or 50 messages costs the same fixed handful of queries.
@@ -315,5 +316,6 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
       },
     };
   }
+  out[SPECTATOR_KEY] = spectatorCopy(full); // ---- spectate ---- the copy ChatHub forwards to live spectators
   return out;
 }

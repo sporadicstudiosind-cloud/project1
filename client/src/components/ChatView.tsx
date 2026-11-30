@@ -21,6 +21,7 @@ import { RepliesSheetHost } from './chat/RepliesSheet'
 import { openPanel } from './panel/panelState'
 import { openProfile, UserLink } from './UserLink'
 import './chat/scroll.css'
+import './chat/spectate.css' // ---- spectate ----
 import { readScrollAnchor, topVisibleAnchor, writeScrollAnchor, type ScrollAnchor } from './chat/scrollMemory'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from './chat/TopSuggestions' // ---- algo ----
 
@@ -100,9 +101,14 @@ interface ChatViewProps {
   me: Me
   onBack: () => void
   onGroupSettings: (conversationId: number) => void
+  /**
+   * ---- spectate ---- Staff watching live (spectate.ts): read-only. No composer, reactions, receipts, typing, pins or
+   * chat settings; the message menu offers copy and the moderation actions the viewer holds. onBack exits.
+   */
+  spectate?: boolean
 }
 
-export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: ChatViewProps) {
+export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spectate = false }: ChatViewProps) {
   const state = useAppState()
   const bucket = state.messages[conv.id]
   const items = useMemo(() => bucket?.items ?? [], [bucket])
@@ -259,7 +265,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
       const node = scrollRef.current
       if (!node) return
       const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM_PX
-      writeScrollAnchor(me.id, conv.id, atBottom ? null : topVisibleAnchor(node))
+      if (!spectate) writeScrollAnchor(me.id, conv.id, atBottom ? null : topVisibleAnchor(node))
     }, SCROLL_SAVE_MS)
   }
 
@@ -302,7 +308,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   const headLabel = other ? `Open ${other.displayName}'s profile` : `Open ${title} info`
   const openHead = (e: MouseEvent<HTMLButtonElement>) => {
     if (other) openProfile(other.id, e.currentTarget)
-    else openPanel('info')
+    else if (!spectate) openPanel('info') // the info panel acts on chats you are in
   }
 
   const typingPeople = Object.entries(state.typing[conv.id] ?? {}).map(([uid, t]) => ({
@@ -319,8 +325,17 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
   return (
     <section className="chat" data-palette={conv.theme || undefined} data-testid="chat-root">
       <ConnectionBanner />
+      {spectate && (
+        <div className="spectate-banner" role="status" data-testid="spectate-banner">
+          <span className="spectate-banner-dot" aria-hidden="true" />
+          <span className="spectate-banner-text">Spectating — read-only. Members can't see you.</span>
+          <button type="button" className="btn small" data-testid="spectate-exit" onClick={onBack}>
+            Exit
+          </button>
+        </div>
+      )}
       <header className="chat-header" data-testid="chat-header">
-        <IconButton label="Back" className="back-btn" onClick={onBack}>
+        <IconButton label={spectate ? 'Exit spectating' : 'Back'} className="back-btn" onClick={onBack}>
           <Icon name="back" />
         </IconButton>
         {/* The avatar and title open "the page" for this chat: a DM opens the other person's profile card, a group,
@@ -345,6 +360,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
           <div className="chat-title">{title}</div>
           <div className="chat-sub">{subtitle}</div>
         </button>
+        {!spectate && (
         <div className="chat-head-actions">
           <IconButton
             label={conv.muted ? 'Unmute notifications' : 'Mute notifications'}
@@ -360,8 +376,9 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
           )}
           <ChatMenu conv={conv} meId={me.id} />
         </div>
+        )}
       </header>
-      <PinnedBar conv={conv} />
+      {!spectate && <PinnedBar conv={conv} />}
       {/* ---- algo ---- Suggestion box: New (the timeline) or Top (ranked by votes); the timeline stays mounted while hidden. */}
       {conv.globalKind === 'suggestions' && <SuggestionSortBar value={suggestionSort} onChange={setSuggestionSort} />}
       {conv.globalKind === 'suggestions' && suggestionSort === 'top' && (
@@ -393,7 +410,11 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
           )}
           {bucket && items.length === 0 && (
             <div className="chat-empty-state">
-              <EmptyState title="Say hi 👋" body="No messages yet. Send the first one below." />
+              {spectate ? (
+                <EmptyState title="No messages yet" body="New messages appear here as they are sent." />
+              ) : (
+                <EmptyState title="Say hi 👋" body="No messages yet. Send the first one below." />
+              )}
             </div>
           )}
           {rows.map((row) => {
@@ -414,7 +435,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
             }
             return (
               <Fragment key={row.key}>
-                <MessageItem msg={row.msg} quoted={row.msg.replyTo ? byId.get(row.msg.replyTo.id) : undefined} first={row.first} me={me} conv={conv} onReply={setReplyTo} live={isLive(row.msg)} />
+                <MessageItem msg={row.msg} quoted={row.msg.replyTo ? byId.get(row.msg.replyTo.id) : undefined} first={row.first} me={me} conv={conv} onReply={setReplyTo} live={isLive(row.msg)} readOnly={spectate} />
                 {row.msg.id === lastOwnId && seenBy.length > 0 && <SeenByStack members={seenBy} />}
               </Fragment>
             )
@@ -424,7 +445,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
       </div>
 
       <div className="typing-slot">
-        {typingText && (
+        {typingText && !spectate && (
           <div className="typing" data-testid="typing-indicator">
             {typingPeople.length === 1 ? (
               <>{typingLink(typingPeople[0])} is typing…</>
@@ -442,7 +463,12 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
         )}
       </div>
 
-      {blockedOther && <BlockedNotice userId={blockedOther.id} name={blockedOther.displayName} />}
+      {blockedOther && !spectate && <BlockedNotice userId={blockedOther.id} name={blockedOther.displayName} />}
+      {spectate ? (
+        <div className="spectate-composer" data-testid="spectate-readonly">
+          Read-only. You are watching this chat; you cannot send messages here.
+        </div>
+      ) : (
       <Composer
         conversationId={conv.id}
         replyTo={replyTo ? (items.find((m) => m.id === replyTo.id) ?? replyTo) : null}
@@ -460,7 +486,8 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
           }
         }}
       />
-      <RepliesSheetHost conv={conv} me={me} />
+      )}
+      {!spectate && <RepliesSheetHost conv={conv} me={me} />}
     </section>
   )
 }
