@@ -64,6 +64,7 @@ interface V3Settings {
 interface V4Settings {
   safety_require_reason?: boolean
   safety_destructive_per_hour?: number
+  deleted_retention_days?: number
   safety_owner_only_delete?: boolean
   safety_transcript_reason?: boolean
   safety_notify_owner?: boolean
@@ -112,6 +113,7 @@ interface Draft {
   // ---- v4:CLIENT-ADMIN ----
   safety_require_reason: boolean
   safety_destructive_per_hour: string
+  deleted_retention_days: string
   safety_owner_only_delete: boolean
   safety_transcript_reason: boolean
   safety_notify_owner: boolean
@@ -203,6 +205,7 @@ function toDraft(s: ServerSettings): Draft {
     // ---- v4:CLIENT-ADMIN ----
     safety_require_reason: s.safety_require_reason ?? true,
     safety_destructive_per_hour: String(s.safety_destructive_per_hour ?? 20),
+    deleted_retention_days: String(s.deleted_retention_days ?? 30),
     safety_owner_only_delete: s.safety_owner_only_delete ?? true,
     safety_transcript_reason: s.safety_transcript_reason ?? false,
     safety_notify_owner: s.safety_notify_owner ?? true,
@@ -319,6 +322,9 @@ function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings)
 
   // ---- v4:CLIENT-ADMIN ---- safety switches (owner only; the server refuses other callers)
   if (has('safety_require_reason') && on('safety_require_reason')) p.safety_require_reason = d.safety_require_reason
+  if (has('deleted_retention_days') && on('deleted_retention_days')) {
+    p.deleted_retention_days = toInt(d.deleted_retention_days, 'Keep deleted messages for staff (days)', 0, 30)
+  }
   if (has('safety_destructive_per_hour') && on('safety_destructive_per_hour')) {
     p.safety_destructive_per_hour = toInt(d.safety_destructive_per_hour, 'Destructive actions per hour', 0, 1000)
   }
@@ -543,6 +549,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
   // (permissions.permissionForSetting); nothing read-only, greyed out or "needs permission" is shown.
   const show = {
     ai: can(me, 'manage_ai'),
+    enforcement: can(me, 'manage_settings'),
     registration: can(me, 'manage_invites'),
     maintenance: can(me, 'manage_settings'),
     branding: can(me, 'manage_settings'),
@@ -561,7 +568,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
     <form className="admin-settings" onSubmit={save} data-testid="admin-settings" data-page={page} aria-busy={saving || undefined}>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          {SECTIONS.filter((s) => (s.id === 'safety' ? show.safety || show.username : show[s.id])).map((s) => (
+          {SECTIONS.filter((s) => show[s.id]).map((s) => (
             <button
               key={s.id}
               type="button"
@@ -957,7 +964,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
             </div>
 
             <div className="subsection">
-              <h4 className="subhead">Enforcement</h4>
+              <h4 className="subhead">When messages are scanned</h4>
               <label className="field">
                 <span className="label">Mode</span>
                 <select
@@ -976,6 +983,18 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                 </span>
               </label>
 
+            </div>
+          </fieldset>
+          <ImageScanAdmin /> {/* ---- image scan ---- */}
+          </section>
+          )}
+
+          {/* strikes and automatic penalties (manage_settings), moved out of AI moderation onto the Filters & strikes page */}
+          {show.enforcement && (
+          <section id="settings-enforcement" className="admin-panel settings-section" aria-labelledby="settings-enforcement-title" data-testid="admin-enforcement">
+            <h3 id="settings-enforcement-title">Strikes and automatic penalties</h3>
+            <p className="help-text">What happens to flagged messages and to people who collect strikes (AI, word-filter and upheld report flags).</p>
+            <fieldset className="perm-fieldset">
               <Toggle
                 label="Hide flagged messages from everyone else"
                 help="When off, flagged messages stay visible while a moderator reviews them."
@@ -1000,9 +1019,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                   <span className="help-text">Auto-ban at this many strikes. 0 disables.</span>
                 </label>
               </div>
-            </div>
-          </fieldset>
-          <ImageScanAdmin /> {/* ---- image scan ---- */}
+            </fieldset>
           </section>
           )}
 
@@ -1294,7 +1311,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
           </section>
           )}
           {/* ---- v4:CLIENT-ADMIN ---- */}
-          {(show.safety || show.username) && (
+          {show.safety && (
           <section id="settings-safety" className="admin-panel settings-section" aria-labelledby="settings-safety-title" data-testid="admin-safety">
             <h3 id="settings-safety-title">Safety</h3>
             <p className="help-text">
@@ -1329,6 +1346,22 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                       runaway account doing damage fast.
                     </span>
                   </label>
+
+                  {has('deleted_retention_days') && (
+                    <label className="field">
+                      <span className="label">Keep deleted messages for staff (days)</span>
+                      <input
+                        className="input safety-number"
+                        type="number"
+                        min={0}
+                        max={30}
+                        data-testid="safety-deleted-retention-days"
+                        value={draft.deleted_retention_days}
+                        onChange={(e) => set('deleted_retention_days', e.target.value)}
+                      />
+                      <span className="help-text">0 = don't keep</span>
+                    </label>
+                  )}
 
                   <Toggle
                     testid="safety-owner-only-delete"
@@ -1366,7 +1399,19 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                   />
                   </>)}
 
-                  {show.username && (
+                </fieldset>
+                {show.safety && <EditHistoryAdmin me={me} />} {/* ---- chatfx ---- */}
+              </>
+            ) : (
+              <p className="help-text">Safety settings need a newer server version.</p>
+            )}
+          </section>
+          )}
+          {show.username && (
+          <section id="settings-names" className="admin-panel settings-section" aria-labelledby="settings-names-title" data-testid="admin-names">
+            <h3 id="settings-names-title">Names and @handles</h3>
+            <p className="help-text">Whether members can rename their @handle. Held and locked names are handled from the queue and each person's profile.</p>
+            <fieldset className="perm-fieldset">
                   <Toggle
                     testid="safety-allow-username-change"
                     label="Let members change their @handle"
@@ -1374,13 +1419,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                     checked={draft.allow_username_change}
                     onChange={(v) => set('allow_username_change', v)}
                   />
-                  )}
-                </fieldset>
-                {show.safety && <EditHistoryAdmin me={me} />} {/* ---- chatfx ---- */}
-              </>
-            ) : (
-              <p className="help-text">Safety settings need a newer server version.</p>
-            )}
+            </fieldset>
           </section>
           )}
           {/* ---- end v4:CLIENT-ADMIN ---- */}

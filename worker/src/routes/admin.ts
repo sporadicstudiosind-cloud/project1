@@ -22,6 +22,7 @@ import {
 import { crCol } from '../custom-roles';
 import customRoleRoutes from './custom-roles';
 import nameHoldRoutes from './name-holds'; // ---- name holds ----
+import queueRoutes from './admin-queue'; // ---- mod queue ----
 import { NAME_FLAG_MODEL, isNameFlag, pushUsers } from '../name-holds';
 import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
@@ -49,6 +50,8 @@ r.route('/analytics', analyticsRoutes);
 r.route('/', customRoleRoutes);
 // Name holds + name locks: /api/admin/name-holds*, /api/admin/users/:id/name-hold/*, /api/admin/users/:id/name-lock
 r.route('/', nameHoldRoutes);
+// Unified mod queue: /api/admin/queue, /api/admin/queue/count
+r.route('/', queueRoutes);
 
 const PAGE_SIZE = 50;
 const CSV_MAX = 5000;          // CSV exports are capped so one request stays inside the free-plan CPU budget

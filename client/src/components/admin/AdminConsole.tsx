@@ -4,7 +4,8 @@ import { KlipyKeyField } from './KlipyKeyField'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ErrorBoundary } from '../ErrorBoundary'
 import { markFlagsSeen, onFlagEvent } from '../../modstate'
-import { adminApi } from '../../adminApi'
+import { queueApi } from './queue/api'
+import { QuickSearch } from './QuickSearch'
 import { confirmDialog } from '../../ui'
 import type { Me } from '../../types'
 import '../../admin.css'
@@ -33,23 +34,25 @@ import { Icon, IconButton } from '../Icon'
 
 /** Core sections. ADMIN-FEAT adds its keys inside the marked block. */
 export type AdminTab =
+  | 'moderation' | 'users' | 'conversations' | 'audit'
   | 'dashboard' | 'analytics' | 'graph'
-  | 'users' | 'roles' | 'customRoles' | 'signups'
-  | 'moderation' | 'ai' | 'rules'
-  | 'conversations' | 'announce' | 'look' | 'media'
-  | 'system' | 'audit'
+  | 'rules' | 'ai' | 'roles' | 'customRoles' | 'signups' | 'announce' | 'look' | 'safety'
+  | 'system'
 
-/** Menu groups, in order. Each page has one job; related settings live next to the thing they control. */
+/**
+ * Menu groups, in order. "Moderate" holds the daily jobs (queue first), "Insights" the read-only views, "Settings"
+ * everything that configures the site. Each page has one job; related settings sit together in titled cards.
+ */
 export const ADMIN_GROUPS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'people', label: 'People' },
-  { id: 'safety', label: 'Safety' },
-  { id: 'community', label: 'Community' },
-  { id: 'system', label: 'System' },
+  { id: 'moderate', label: 'Moderate' },
+  { id: 'insights', label: 'Insights' },
+  { id: 'settings', label: 'Settings' },
 ] as const
 type GroupId = (typeof ADMIN_GROUPS)[number]['id']
 /** Old section keys still work (links, bookmarks, other components). */
-const TAB_ALIASES: Record<string, AdminTab> = { settings: 'ai', insights: 'dashboard', invites: 'signups', blocklist: 'rules' }
+const TAB_ALIASES: Record<string, AdminTab> = {
+  settings: 'ai', insights: 'dashboard', invites: 'signups', blocklist: 'rules', media: 'look', queue: 'moderation', flags: 'moderation',
+}
 
 interface TabContext {
   me: Me
@@ -86,74 +89,76 @@ interface TabDef {
   render: (ctx: TabContext) => ReactNode
 }
 
-// Section registry: the order here is the order of the tab bar.
-// ---- v3:ADMIN-FEAT tabs ----
-// Append new sections here, e.g. { key: 'blocklist', label: 'Blocklist', render: () => <BlocklistTab /> },
-// ---- end v3:ADMIN-FEAT tabs ----
+// Section registry: the order here is the order of the menu, and the first visible one opens by default (the mod
+// queue for anyone with review_flags).
 // ---- v4:CLIENT-ADMIN ----
-// Each section lists only when the account holds the matching permission (the owner holds all of them).
+// Each section lists only when the account holds the matching permission (the owner holds all of them); inside a
+// section, each card renders only with its own permission.
 const SETTINGS_PAGE = (page: string) => (c: TabContext) => (
   <SettingsTab me={c.me} onDirtyChange={c.setSettingsDirty} openTab={c.openTab} hasTab={c.hasTab} page={page} />
 )
+const gap = <div className="admin-page-gap" />
 const TABS: TabDef[] = [
-  // Overview
+  // Moderate: the daily jobs
   {
-    key: 'dashboard', label: 'Dashboard', group: 'overview', hint: 'Health at a glance, trends and insights',
+    key: 'moderation', label: 'Mod queue', group: 'moderate', hint: 'Reports, AI, word-filter and image flags, and held names: everything waiting for staff',
+    count: (c) => c.openFlags, visible: (me) => can(me, 'review_flags'),
+    render: (c) => <ModerationTab me={c.me} onOpenConversation={c.hasTab('conversations') ? c.openConversation : undefined} onOpenUser={c.hasTab('users') ? c.openUser : undefined} />,
+  },
+  { key: 'users', label: 'Users', group: 'moderate', hint: 'Find someone, then warn, suspend, ban, lock their name or edit them', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} focusUserId={c.focusUser} onFocusUserConsumed={c.consumeFocusUser} /> },
+  { key: 'conversations', label: 'Chats', group: 'moderate', hint: 'Look up any chat, read its transcript or spectate it live (every view is logged)', visible: (me) => can(me, 'view_conversations'), render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} onOpenUser={c.hasTab('users') ? c.openUser : undefined} /> },
+  { key: 'audit', label: 'Audit log', group: 'moderate', hint: 'Every staff action, with reasons', visible: (me) => can(me, 'view_audit'), render: (c) => <AuditTab me={c.me} /> },
+  // Insights
+  {
+    key: 'dashboard', label: 'Dashboard', group: 'insights', hint: 'Health at a glance, trends and insights',
     visible: (me) => can(me, 'view_dashboard'),
-    render: (c) => (<><DashboardTab onTab={c.openTab} hasTab={c.hasTab} /><div className="admin-page-gap" /><InsightsTab /></>),
+    render: (c) => (<><DashboardTab onTab={c.openTab} hasTab={c.hasTab} />{gap}<InsightsTab /></>),
   },
   {
-    key: 'analytics', label: 'Analytics', group: 'overview', hint: 'In-depth activity for people, chats and the site',
+    key: 'analytics', label: 'Analytics', group: 'insights', hint: 'In-depth activity for people, chats and the site',
     visible: (me) => can(me, 'view_analytics'),
     render: (c) => <AnalyticsTab me={c.me} focus={c.analyticsFocus} onFocusConsumed={c.consumeAnalyticsFocus} />,
   },
   {
     // ---- graph ---- who interacts with whom (counts only); every view is audit-logged
-    key: 'graph', label: 'Social graph', group: 'overview', hint: 'Who interacts with whom: groups, DMs, replies, mentions, reactions',
+    key: 'graph', label: 'Social graph', group: 'insights', hint: 'Who interacts with whom: groups, DMs, replies, mentions, reactions',
     visible: (me) => can(me, 'view_user_graph'),
     render: (c) => <SocialGraphTab me={c.me} onOpenUser={c.hasTab('users') ? c.openUser : undefined} />,
   },
-  // People
-  { key: 'users', label: 'Users', group: 'people', hint: 'Find, edit, suspend or ban accounts', visible: (me) => can(me, 'view_users'), render: (c) => <UsersTab me={c.me} onOpenAnalytics={(id) => c.openAnalytics({ view: 'people', id })} focusUserId={c.focusUser} onFocusUserConsumed={c.consumeFocusUser} /> },
+  // Settings
   {
-    key: 'roles', label: 'Roles & permissions', group: 'people', hint: 'Who can do what',
+    key: 'rules', label: 'Filters & strikes', group: 'settings', hint: 'Strikes and automatic penalties, word filters, blocklist, @handle changes',
+    visible: (me) => can(me, 'manage_blocklist') || can(me, 'manage_settings'),
+    // Each card renders only with its permission: strikes and @handles need manage_settings, the filters and the blocklist
+    // manage_blocklist.
+    render: (c) => (<>{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}<SevereFilterAdmin me={c.me} />{gap}<SpamFilterAdmin me={c.me} />{gap}<BlocklistTab /></>)}</>),
+  },
+  { key: 'ai', label: 'AI moderation', group: 'settings', hint: 'Providers, keys, batching, scan mode and image scanning', visible: (me) => can(me, 'manage_ai'), render: SETTINGS_PAGE('ai') },
+  {
+    key: 'roles', label: 'Roles & permissions', group: 'settings', hint: 'Who can do what',
     // Owner and admins only: mods never see the permission matrix.
     visible: (me) => (me.role === 'owner' || me.role === 'admin') && can(me, 'view_users'),
     render: (c) => <RolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
   },
   {
-    key: 'customRoles', label: 'Custom roles', group: 'people', hint: 'Badges, colours, extra powers, perks and profile stats',
+    key: 'customRoles', label: 'Custom roles', group: 'settings', hint: 'Badges, colours, extra powers, perks and profile stats',
     // Managing the catalogue is manage_custom_roles; assigning (assign_custom_roles) happens in the Users drawer and on profile cards.
     visible: (me) => can(me, 'manage_custom_roles'),
     render: (c) => <CustomRolesTab me={c.me} onDirtyChange={c.setSettingsDirty} />,
   },
   {
-    key: 'signups', label: 'Sign-ups & invites', group: 'people', hint: 'Who can join, and invite codes',
+    key: 'signups', label: 'Sign-ups & invites', group: 'settings', hint: 'Who can join, and invite codes',
     visible: (me) => can(me, 'manage_invites'),
-    render: (c) => (<>{SETTINGS_PAGE('signups')(c)}<div className="admin-page-gap" /><InvitesTab onTab={c.openTab} /></>),
+    render: (c) => (<>{SETTINGS_PAGE('signups')(c)}{gap}<InvitesTab onTab={c.openTab} /></>),
   },
-  // Safety
-  { key: 'moderation', label: 'Moderation queue', group: 'safety', hint: 'Flagged and reported messages', count: (c) => c.openFlags, visible: (me) => can(me, 'review_flags'), render: (c) => <ModerationTab onOpenConversation={c.hasTab('conversations') ? c.openConversation : undefined} /> },
-  { key: 'ai', label: 'AI moderation', group: 'safety', hint: 'Providers, keys, batching and enforcement', visible: (me) => can(me, 'manage_ai'), render: SETTINGS_PAGE('ai') },
+  { key: 'announce', label: 'Announcements', group: 'settings', hint: 'Site-wide announcement and maintenance mode', visible: (me) => can(me, 'broadcast') || can(me, 'manage_settings'), render: SETTINGS_PAGE('announce') },
   {
-    key: 'rules', label: 'Rules & filters', group: 'safety', hint: 'Blocklist, built-in filter, repeat filter, safety limits, edit history',
-    visible: (me) => me.role === 'owner' || can(me, 'manage_blocklist') || can(me, 'manage_settings'),
-    // Each part renders only with its permission: the filters and blocklist need manage_blocklist; the Settings page
-    // part shows the owner's safety switches and (manage_settings) the @handle switch.
-    render: (c) => (<>{can(c.me, 'manage_blocklist') && (<><SevereFilterAdmin me={c.me} /><div className="admin-page-gap" /><SpamFilterAdmin me={c.me} /><div className="admin-page-gap" /></>)}{SETTINGS_PAGE('rules')(c)}{can(c.me, 'manage_blocklist') && (<><div className="admin-page-gap" /><BlocklistTab /></>)}</>),
+    key: 'look', label: 'Appearance & media', group: 'settings', hint: 'Name, colours, themes, custom emoji, GIF search and voice message clean-up',
+    visible: (me) => can(me, 'manage_settings') || can(me, 'manage_ai') || can(me, 'delete_messages'),
+    render: (c) => (<>{SETTINGS_PAGE('look')(c)}{can(c.me, 'manage_ai') && (<>{gap}<section className="admin-panel settings-section"><KlipyKeyField /></section></>)}</>),
   },
-  // Community
-  { key: 'conversations', label: 'Conversations', group: 'community', hint: 'Look up chats and transcripts (logged)', visible: (me) => can(me, 'view_conversations'), render: (c) => <ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeFocus} onOpenUser={c.hasTab('users') ? c.openUser : undefined} /> },
-  { key: 'announce', label: 'Announcements', group: 'community', hint: 'Site-wide announcement and maintenance mode', visible: (me) => can(me, 'broadcast') || can(me, 'manage_settings'), render: SETTINGS_PAGE('announce') },
-  { key: 'look', label: 'Look & feel', group: 'community', hint: 'Name, colours, themes and custom emoji', visible: (me) => can(me, 'manage_settings'), render: SETTINGS_PAGE('look') },
-  {
-    key: 'media', label: 'Media', group: 'community', hint: 'GIF search and voice message clean-up',
-    visible: (me) => can(me, 'manage_ai') || can(me, 'delete_messages'),
-    render: (c) => (<>{can(c.me, 'manage_ai') && <section className="admin-panel settings-section"><KlipyKeyField /></section>}{SETTINGS_PAGE('media')(c)}</>),
-  },
-  // System
-  { key: 'system', label: 'Storage & status', group: 'system', hint: 'Database use, background jobs, services', visible: (me) => can(me, 'view_system'), render: (c) => <SystemTab me={c.me} /> },
-  { key: 'audit', label: 'Audit log', group: 'system', hint: 'Every staff action, with reasons', visible: (me) => can(me, 'view_audit'), render: (c) => <AuditTab me={c.me} /> },
+  { key: 'safety', label: 'Staff guardrails', group: 'settings', hint: 'Owner only: limits on what staff can do, and edit-history visibility', visible: (me) => me.role === 'owner', render: SETTINGS_PAGE('safety') },
+  { key: 'system', label: 'Storage & status', group: 'settings', hint: 'Database use, background jobs, services', visible: (me) => can(me, 'view_system'), render: (c) => <SystemTab me={c.me} /> },
 ]
 
 /** Sections this account may open, in tab-bar order. */
@@ -208,12 +213,15 @@ export function AdminConsole({ me, onClose, initialUserId }: AdminConsoleProps) 
 
   // The tab badge shows the open moderation queue, read from the server.
   const refreshOpenFlags = useCallback(() => {
-    adminApi
-      .stats()
-      .then((s) => setOpenFlags(s.openFlags))
+    // The queue's own count needs only review_flags (the dashboard stats need view_dashboard).
+    if (!can(me, 'review_flags')) return
+    queueApi
+      .count()
+      .then((r) => setOpenFlags(r.open))
       .catch(() => {
         // Keep the last known count; the Moderation tab shows its own errors.
       })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
     refreshOpenFlags()
@@ -372,6 +380,7 @@ export function AdminConsole({ me, onClose, initialUserId }: AdminConsoleProps) 
             </span>
           </div>
         </div>
+        <QuickSearch me={me} onOpenUser={hasTab('users') ? openUser : undefined} onOpenConversation={hasTab('conversations') ? openConversation : undefined} />
         <IconButton label="Close admin console" testid="admin-close" onClick={() => void requestClose()}>
           <Icon name="close" />
         </IconButton>

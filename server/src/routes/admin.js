@@ -18,6 +18,7 @@ import {
 } from '../permissions.js';
 import customRolesRouter from './custom-roles.js';
 import nameHoldsRouter from './name-holds.js'; // ---- name holds ----
+import queueRouter from './admin-queue.js'; // ---- mod queue ----
 import { isNameFlag, clearNameHoldFor } from '../name-holds.js';
 import { invalidateCustomRoles } from '../custom-roles.js';
 import { usernameSchema } from './auth.js';
@@ -41,6 +42,8 @@ router.use('/analytics', analyticsRouter);
 router.use(customRolesRouter);
 // Name holds + name locks: /api/admin/name-holds*, /api/admin/users/:id/name-hold/*, /api/admin/users/:id/name-lock
 router.use(nameHoldsRouter);
+// Unified mod queue: /api/admin/queue, /api/admin/queue/count
+router.use(queueRouter);
 
 const PAGE_SIZE = 50;
 // Lazy so moderation.js can be added/changed independently; handlers degrade if it is absent.

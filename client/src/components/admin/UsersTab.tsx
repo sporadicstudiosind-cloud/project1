@@ -547,7 +547,6 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
   const canResetPassword = can(me, 'reset_passwords')
   const canDelete = can(me, 'delete_users') && !(policy.ownerOnlyDelete && !isOwner(me))
   const canEdit = isSelf ? isOwner(me) : can(me, 'edit_users')
-  const showModeration = canBan || canSuspend || canResetStrikes || canChangeRole
   const hier = user ? hierarchyReason(me, user) : null
   const banReasonBlock = hier
   const suspendReasonBlock = hier
@@ -560,6 +559,9 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
   )
   const deleteReasonBlock = firstReason(isSelf && 'You cannot delete your own account here.', hier)
   const editReasonBlock = isSelf ? null : hier
+  // Controls the viewer cannot use on this account are not rendered (no greyed-out buttons): one line says why instead.
+  const reach = !hier
+  const showModeration = reach && (canBan || canSuspend || (canResetStrikes && (user?.strikes ?? 0) > 0) || (canChangeRole && !roleReasonBlock))
 
   const name = editName.trim()
   const handle = editHandle.trim()
@@ -708,76 +710,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
 
       <Notice notice={notice} />
 
-      <ActivitySection user={user} conversationCount={detail.data?.conversations.length ?? 0} openFlags={openFlags} />
-
-      {/* ---- v4:CLIENT-ADMIN ---- inline name and @handle edit */}
-      {canEdit && (
-      <section className="drawer-section" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
-        <h4 id="ux2-edit-h">Name and @handle</h4>
-        {editReasonBlock && <p className="muted-text">{editReasonBlock}</p>}
-        <div className="edit-grid">
-          <label className="field">
-            <span className="label">Display name</span>
-            <input
-              className="input"
-              data-testid="admin-user-edit-name"
-              maxLength={40}
-              value={editName}
-              disabled={!!editReasonBlock || busy}
-              aria-invalid={!!nameError || undefined}
-              onChange={(e) => setEditName(e.target.value)}
-            />
-            {editName.length > 0 && nameError ? (
-              <span className="ux2-field-error">{nameError}</span>
-            ) : (
-              <span className="help-text">1 to 40 characters.</span>
-            )}
-          </label>
-          <label className="field">
-            <span className="label">@handle</span>
-            <input
-              className="input"
-              data-testid="admin-user-edit-username"
-              maxLength={24}
-              autoComplete="off"
-              spellCheck={false}
-              value={editHandle}
-              disabled={!!editReasonBlock || busy}
-              aria-invalid={!!handleError || (editHandle.length > 0 && !!handleFormatError) || undefined}
-              aria-describedby="ux2-handle-hint"
-              onChange={(e) => {
-                setEditHandle(e.target.value)
-                setHandleError(null)
-              }}
-            />
-            <span id="ux2-handle-hint" className="help-text">
-              {MIN_HANDLE_HINT} Unique, ignoring case.
-            </span>
-            {handleError ? (
-              <span className="ux2-field-error" role="alert">
-                {handleError}
-              </span>
-            ) : editHandle.length > 0 && handleFormatError ? (
-              <span className="ux2-field-error">{handleFormatError}</span>
-            ) : null}
-          </label>
-        </div>
-        <p className="help-text">Changes are recorded in the audit log under this account.</p>
-        <Guard allowed={!editReasonBlock} reason={editReasonBlock}>
-          <button
-            type="button"
-            className="btn primary"
-            data-testid="admin-user-edit-save"
-            disabled={!canSaveProfile}
-            onClick={() => void saveProfile()}
-          >
-            {busy ? 'Saving...' : 'Save name and handle'}
-          </button>
-        </Guard>
-      </section>
-      )}
-      {/* ---- end v4:CLIENT-ADMIN ---- */}
-
+      {hier && !isSelf && <p className="muted-text" data-testid="admin-user-reach">{hier} Only viewing is possible.</p>}
       {showModeration && (
       <section className="drawer-section" aria-labelledby="ux2-mod-h">
         <h4 id="ux2-mod-h">Moderation</h4>
@@ -802,7 +735,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
               </button>
             </Guard>
           ) : null}
-          {canResetStrikes && (
+          {canResetStrikes && user.strikes > 0 && (
           <Guard allowed={!hier && user.strikes > 0} reason={hier ?? 'This account has no strikes to reset.'}>
             <button type="button" className="btn" disabled={busy} onClick={() => void patch({ resetStrikes: true }, 'Strikes reset')}>
               Reset strikes
@@ -812,7 +745,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         </div>
 
         {/* ---- v4:CLIENT-ADMIN ---- role select, limited to roles the actor may assign */}
-        {canChangeRole && (
+        {canChangeRole && !roleReasonBlock && (
         <div className="field role-field">
           <span className="label" id="ux2-role-h">
             Role
@@ -911,6 +844,79 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       </section>
       )}
 
+      <DeviceBan me={me} user={user} />
+      <NameHoldSection me={me} user={user} onChanged={() => { onChanged(); detail.reload() }} />
+
+      <ActivitySection user={user} conversationCount={detail.data?.conversations.length ?? 0} openFlags={openFlags} />
+
+      {/* ---- v4:CLIENT-ADMIN ---- inline name and @handle edit */}
+      {canEdit && !editReasonBlock && (
+      <section className="drawer-section" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
+        <h4 id="ux2-edit-h">Name and @handle</h4>
+        {editReasonBlock && <p className="muted-text">{editReasonBlock}</p>}
+        <div className="edit-grid">
+          <label className="field">
+            <span className="label">Display name</span>
+            <input
+              className="input"
+              data-testid="admin-user-edit-name"
+              maxLength={40}
+              value={editName}
+              disabled={!!editReasonBlock || busy}
+              aria-invalid={!!nameError || undefined}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+            {editName.length > 0 && nameError ? (
+              <span className="ux2-field-error">{nameError}</span>
+            ) : (
+              <span className="help-text">1 to 40 characters.</span>
+            )}
+          </label>
+          <label className="field">
+            <span className="label">@handle</span>
+            <input
+              className="input"
+              data-testid="admin-user-edit-username"
+              maxLength={24}
+              autoComplete="off"
+              spellCheck={false}
+              value={editHandle}
+              disabled={!!editReasonBlock || busy}
+              aria-invalid={!!handleError || (editHandle.length > 0 && !!handleFormatError) || undefined}
+              aria-describedby="ux2-handle-hint"
+              onChange={(e) => {
+                setEditHandle(e.target.value)
+                setHandleError(null)
+              }}
+            />
+            <span id="ux2-handle-hint" className="help-text">
+              {MIN_HANDLE_HINT} Unique, ignoring case.
+            </span>
+            {handleError ? (
+              <span className="ux2-field-error" role="alert">
+                {handleError}
+              </span>
+            ) : editHandle.length > 0 && handleFormatError ? (
+              <span className="ux2-field-error">{handleFormatError}</span>
+            ) : null}
+          </label>
+        </div>
+        <p className="help-text">Changes are recorded in the audit log under this account.</p>
+        <Guard allowed={!editReasonBlock} reason={editReasonBlock}>
+          <button
+            type="button"
+            className="btn primary"
+            data-testid="admin-user-edit-save"
+            disabled={!canSaveProfile}
+            onClick={() => void saveProfile()}
+          >
+            {busy ? 'Saving...' : 'Save name and handle'}
+          </button>
+        </Guard>
+      </section>
+      )}
+      {/* ---- end v4:CLIENT-ADMIN ---- */}
+
       <UserCustomRoles me={me} user={user} onChanged={() => { onChanged(); detail.reload() }} />
 
       <StrikesTimeline flags={flags} strikes={user.strikes} />
@@ -918,13 +924,11 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       <AdminUserStats me={me} userId={user.id} onOpenFull={onOpenAnalytics ? () => { onClose(); onOpenAnalytics(user.id) } : undefined} />
       <AdminThemeGrants me={me} user={user} />
       <GeneralReset me={me} user={user} />
-      <DeviceBan me={me} user={user} />
-      <NameHoldSection me={me} user={user} onChanged={() => { onChanged(); detail.reload() }} />
 
       <NotesSection
         userId={userId}
         onChanged={() => undefined}
-        canWarn={canSuspend}
+        canWarn={canSuspend && reach}
         warnReason={hier}
       />
 
@@ -957,7 +961,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         </section>
       )}
 
-      {canLogout && (
+      {canLogout && reach && (
       <section className="drawer-section">
         <h4>Sessions</h4>
         <p className="muted-text">Signs the user out on every device and closes their open connections.</p>
@@ -969,7 +973,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       </section>
       )}
 
-      {canResetPassword && (
+      {canResetPassword && reach && (
       <section className="drawer-section">
         <h4>Reset password</h4>
         <div className="inline-form">
@@ -994,7 +998,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       </section>
       )}
 
-      {canDelete && (
+      {canDelete && !deleteReasonBlock && (
       <section className="drawer-section danger-zone">
         <h4>Delete account</h4>
         <p className="muted-text">Permanently removes the account and its data.</p>

@@ -141,10 +141,12 @@ test.describe('v2: admin, moderation, receipts and popular features', () => {
     await expect(alice.page.getByTestId('message-send')).toBeDisabled();
 
     await openAdminTab(admin.page, 'moderation');
-    const row = admin.page.getByTestId('admin-flag-row').filter({ hasText: firstText });
+    // The queue shows neighbouring messages as context, so the row is found by its message id, not its text.
+    const row = admin.page.locator(`[data-testid="admin-flag-row"][data-message-id="${firstId}"]`);
     await expect(row).toHaveCount(1, { timeout: 8000 });
+    await expect(row).toContainText(firstText);
     await row.getByTestId('admin-flag-dismiss').click();
-    await expect(admin.page.getByTestId('admin-flag-row').filter({ hasText: firstText })).toHaveCount(0, {
+    await expect(admin.page.locator(`[data-testid="admin-flag-row"][data-message-id="${firstId}"]`)).toHaveCount(0, {
       timeout: 8000,
     });
 
@@ -176,8 +178,9 @@ test.describe('v2: admin, moderation, receipts and popular features', () => {
     await expect(itemById(bob.page, id).getByTestId('message-body')).toContainText(text);
 
     await openAdminTab(admin.page, 'moderation');
-    const row = admin.page.getByTestId('admin-flag-row').filter({ hasText: text });
+    const row = admin.page.locator(`[data-testid="admin-flag-row"][data-message-id="${id}"]`);
     await expect(row).toBeVisible({ timeout: 8000 });
+    await expect(row).toContainText(text);
     await expect(row).toContainText('Reported by');
   });
 

@@ -1,0 +1,96 @@
+/* ---- mod queue ---- (ModQueue.tsx). Uses the app's theme tokens only, so light and dark themes both work. */
+.mq { gap: 12px; }
+.mq-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+.mq-types { flex-wrap: wrap; }
+.mq-chip-count {
+  display: inline-block; margin-left: 6px; padding: 0 6px; min-width: 18px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; line-height: 18px; text-align: center;
+  background: var(--surface-hover); color: var(--text-2);
+}
+.filter-chip.active .mq-chip-count { background: var(--accent-solid); color: var(--on-solid); }
+
+.mq-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.mq-select { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.mq-select .input { min-height: 32px; padding: 2px 8px; width: auto; max-width: 190px; font-size: 13px; }
+.mq-group-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin: 0; }
+
+.mq-keys { padding: 6px 10px; border-radius: var(--radius-md); background: var(--surface-inset); }
+.mq-keys-toggle, .mq-keys-show { align-self: flex-start; }
+.mq-keys-toggle kbd, .mq-keys-show kbd, .mq-panel kbd {
+  font: 600 11px var(--mono, monospace); padding: 0 5px; margin-left: 4px; border: 1px solid var(--border);
+  border-radius: 5px; background: var(--surface-hover); color: var(--text);
+}
+.mq-select-all { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; font-size: 13px; }
+
+.mq-empty {
+  display: flex; flex-direction: column; gap: 4px; padding: 28px 16px; text-align: center; align-items: center;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface);
+}
+
+.mq-list { display: flex; flex-direction: column; gap: 10px; }
+.mq-item {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.mq-item.sev-border-low { border-left-color: var(--online); }
+.mq-item.sev-border-medium { border-left-color: var(--away); }
+.mq-item.sev-border-high { border-left-color: var(--danger); }
+.mq-item.is-active { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mq-item.is-selected { background: var(--accent-tint); }
+
+.mq-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.mq-pick { display: inline-flex; }
+.mq-pick input { width: 18px; height: 18px; }
+.mq-who { display: flex; flex-direction: column; min-width: 0; flex: 1 1 140px; }
+.mq-name { font-weight: 700; overflow-wrap: anywhere; }
+.mq-who .muted-text { font-size: 13px; overflow-wrap: anywhere; }
+.mq-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mq-count { font-weight: 700; }
+.mq-time { font-size: 12.5px; }
+.mq-type { font-size: 12px; }
+.mq-type-report { color: var(--accent-text); }
+.mq-type-image { color: var(--warning-text, var(--text-2)); }
+.mq-type-name { color: var(--text-2); }
+
+.mq-flags { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mq-flag {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; min-width: 0;
+  border-radius: var(--radius-md); background: var(--bg); border: 1px solid var(--border);
+}
+.mq-flag-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; }
+.mq-src { color: var(--text-2); overflow-wrap: anywhere; }
+.mq-cats { gap: 4px; }
+.mq-flag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mq-flag-actions:empty { display: none; }
+.mq-more { margin: 0; font-size: 13px; }
+
+.btn.tiny { min-height: 26px; padding: 0 8px; font-size: 12.5px; border-radius: var(--radius-sm, 8px); }
+@media (hover: none) { .btn.tiny { min-height: 34px; } }
+
+.mq-context { list-style: none; margin: 0; padding: 6px 0; display: flex; flex-direction: column; gap: 2px; border-radius: var(--radius-md); background: var(--surface-inset); }
+.mq-context li { display: flex; gap: 8px; padding: 3px 10px; font-size: 13.5px; min-width: 0; color: var(--text-2); }
+.mq-context li.is-target { color: var(--text); background: var(--surface-hover); border-left: 3px solid var(--danger); padding-left: 7px; }
+.mq-context-author { font-weight: 700; flex: 0 0 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mq-context-body { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+
+.mq-attach { margin: 0; font-size: 13px; }
+.mq-attach-img { position: relative; display: inline-flex; align-items: center; justify-content: center; max-width: 220px; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-inset); }
+.mq-attach-img img { display: block; max-width: 220px; max-height: 160px; object-fit: contain; }
+.mq-attach-img.is-blurred img { filter: blur(18px); }
+.mq-attach-img.is-blurred .btn { position: absolute; }
+
+.mq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mq-actions-sep { flex: 1 1 0; min-width: 4px; }
+
+.mq-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-inset); border: 1px solid var(--border); }
+.mq-panel-title { font-size: 14px; }
+.mq-panel .field { margin: 0; }
+.mq-panel .toggle-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .mq-item { padding: 10px; }
+  .mq-actions-sep { display: none; }
+  .mq-select .input { max-width: 150px; }
+  .mq-context-author { max-width: 35%; }
+}
