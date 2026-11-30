@@ -182,6 +182,7 @@ function softDeleteMessage(mid) {
   db.prepare(`UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL
     WHERE id = ?`).run(now(), mid);
   db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
+  db.prepare('DELETE FROM bookmarks WHERE message_id = ?').run(mid);
 }
 
 /** Account-deletion cleanup, mirrored from routes/auth.js DELETE /account. Returns the user's former conversations. */

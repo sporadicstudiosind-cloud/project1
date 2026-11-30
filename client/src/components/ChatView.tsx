@@ -17,6 +17,7 @@ import { PinnedBar } from './PinnedBar'
 import { ConnectionBanner } from './chat/ConnectionBanner'
 import { JumpToLatest } from './chat/JumpToLatest'
 import { UnreadDivider } from './chat/UnreadDivider'
+import { RepliesSheetHost } from './chat/RepliesSheet'
 import { openPanel } from './panel/panelState'
 import { openProfile, UserLink } from './UserLink'
 import './chat/scroll.css'
@@ -459,6 +460,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings }: Ch
           }
         }}
       />
+      <RepliesSheetHost conv={conv} me={me} />
     </section>
   )
 }

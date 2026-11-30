@@ -371,6 +371,56 @@ router.get('/api/stars', requireAuth, validate(starsQuery, 'query'), (req, res) 
   });
 });
 
+// ============================================================ BOOKMARKS ("Saved": private per-user saved messages)
+const insertBookmark = db.prepare('INSERT OR IGNORE INTO bookmarks (user_id, message_id, created_at) VALUES (?, ?, ?)');
+const deleteBookmark = db.prepare('DELETE FROM bookmarks WHERE user_id = ? AND message_id = ?');
+const bookmarksQuery = z.object({
+  // Cursor: the last row's savedAt and message id (rows are newest-saved first).
+  before: posId.optional(),
+  beforeId: posId.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** Only members can bookmark; the reply is the message as the caller sees it, and their other tabs get it too. */
+function setBookmark(req, res, on) {
+  const mid = parseId(req.params.messageId);
+  const me = req.user.id;
+  const row = findMsgById.get(mid);
+  if (!row) throw new HttpError(404, 'Message not found');
+  requireMember(row.conversation_id, me);
+  if (on) {
+    if (row.deleted_at != null) throw new HttpError(400, 'Cannot save a deleted message');
+    insertBookmark.run(me, mid, now());
+  } else {
+    deleteBookmark.run(me, mid);
+  }
+  const message = serializeMessageRow(row, req.user);
+  const i = io(req);
+  if (i) emitToUser(i, me, 'message:updated', message); // other members never see someone else's bookmarks
+  res.json({ message });
+}
+router.put('/api/messages/:messageId/bookmark', requireAuth, (req, res) => setBookmark(req, res, true));
+router.delete('/api/messages/:messageId/bookmark', requireAuth, (req, res) => setBookmark(req, res, false));
+
+// Newest-saved first. Messages the viewer can no longer see drop out: left the conversation, deleted, or hidden by
+// moderation (unless they wrote it or are a site admin).
+router.get('/api/bookmarks', requireAuth, validate(bookmarksQuery, 'query'), (req, res) => {
+  const me = req.user.id;
+  const { before, beforeId, limit } = req.query;
+  const siteAdmin = isSiteAdmin(req.user);
+  const rows = db.prepare(`SELECT m.*, b.created_at AS saved_at FROM bookmarks b
+    JOIN messages m ON m.id = b.message_id
+    JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = b.user_id
+    WHERE b.user_id = ? AND m.deleted_at IS NULL AND (m.hidden_at IS NULL OR m.user_id = ? OR ? = 1)
+      AND (? IS NULL OR b.created_at < ? OR (b.created_at = ? AND b.message_id < ?))
+    ORDER BY b.created_at DESC, b.message_id DESC LIMIT ?`)
+    .all(me, me, siteAdmin ? 1 : 0, before ?? null, before ?? null, before ?? null, beforeId ?? Number.MAX_SAFE_INTEGER, limit + 1);
+  res.json({
+    bookmarks: rows.slice(0, limit).map((r) => ({ savedAt: r.saved_at, message: serializeMessageRow(r, req.user) })),
+    hasMore: rows.length > limit,
+  });
+});
+
 // ============================================================ CHAT PREFS (sidebar pin / archive)
 const prefsSchema = z.object({
   pinned: z.boolean().optional(),

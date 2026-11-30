@@ -213,6 +213,14 @@ CREATE TABLE IF NOT EXISTS stars (
   PRIMARY KEY (user_id, message_id)
 );
 CREATE INDEX IF NOT EXISTS idx_stars_message ON stars(message_id);
+-- Bookmarks ("Saved"): private per-user saved messages. Same table as worker/migrations/0029_bookmarks.sql.
+CREATE TABLE IF NOT EXISTS bookmarks (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_message ON bookmarks(message_id);
 CREATE TABLE IF NOT EXISTS user_notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -7,6 +7,7 @@ import type {
   MediaItem, // ---- v3:PANELS ----
   MediaKind,
   Message,
+  Bookmark,
   UserProfileResponse,
   StaffActionsResponse,
   NotifyLevel, // ---- v3:SIDEBAR ----
@@ -178,6 +179,14 @@ export const api = {
   // ---- v3:MSG ----
   star: (messageId: number, starred: boolean) => req<void>('POST', `/messages/${messageId}/star`, { starred }),
   // ---- end v3:MSG ----
+  /** Saves (bookmarks) or unsaves a message. Private to the caller; returns the message as they see it. */
+  bookmark: (messageId: number, on: boolean) =>
+    req<{ message: Message }>(on ? 'PUT' : 'DELETE', `/messages/${messageId}/bookmark`),
+  /** Saved messages, newest-saved first. Pass the last row's savedAt and message id to read the next page. */
+  bookmarks: (cursor?: { before: number; beforeId: number }) => {
+    const qs = cursor ? `?before=${cursor.before}&beforeId=${cursor.beforeId}` : ''
+    return req<{ bookmarks: Bookmark[]; hasMore: boolean }>('GET', `/bookmarks${qs}`)
+  },
 
   listMessages: (id: number, opts: { before?: number; limit?: number }) => {
     const params = new URLSearchParams()

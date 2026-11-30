@@ -56,6 +56,17 @@ function loadMessage(convId, messageId) {
   if (!row) throw new HttpError(404, 'Message not found');
   return row;
 }
+const convMemberIds = db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?');
+const liveReplyCount = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_to_id = ? AND deleted_at IS NULL');
+/**
+ * `message:replies` {conversationId, messageId, replyCount}: a parent's reply count changed (a reply was sent or deleted).
+ * Small on purpose (the worker sends the same event without re-serializing the parent); clients patch the loaded copy.
+ */
+export function emitReplyCount(io, convId, parentId) {
+  if (!io) return;
+  const payload = { conversationId: convId, messageId: parentId, replyCount: liveReplyCount.get(parentId).n };
+  for (const m of convMemberIds.all(convId)) emitToUser(io, m.user_id, 'message:replies', payload);
+}
 const isHidden = (messageId) => hiddenAt.get(messageId)?.hidden_at != null;
 
 // 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
@@ -270,7 +281,10 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     for (const uid of ids) if (un.run(convId, uid).changes) emitToUser(io, uid, 'conversation:updated', serializeConversation(convId, uid));
   }
   emitMessageToMembers(io, convId, 'message:new', id);
-  if (replyToId) emitMessageToMembers(io, convId, 'message:updated', replyToId); // parent's replyCount changed
+  if (replyToId) {
+    emitMessageToMembers(io, convId, 'message:updated', replyToId); // parent's replyCount changed
+    emitReplyCount(io, convId, replyToId);
+  }
   if (!hidden && ids.length && io) emitMentions(io, id, convId, me, ids);
   if (mode === 'async') void moderateMessage(id);
   if (!hidden) void notifyNewMessage(id, { origin });
@@ -339,8 +353,10 @@ router.delete('/:messageId', (req, res) => {
       db.prepare('DELETE FROM reactions WHERE message_id = ?').run(mid);
       db.prepare('DELETE FROM message_edits WHERE message_id = ?').run(mid); // ---- chatfx ----
       db.prepare('DELETE FROM suggestion_votes WHERE message_id = ?').run(mid); // ---- algo ----
+      db.prepare('DELETE FROM bookmarks WHERE message_id = ?').run(mid); // a deleted message leaves everyone's Saved list
     });
     emitMessageToMembers(req.app.get('io'), convId, 'message:updated', mid);
+    if (row.reply_to_id) emitReplyCount(req.app.get('io'), convId, row.reply_to_id); // the parent's "N Replies" drops
   }
   res.status(204).end();
 });

@@ -100,7 +100,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const replyIds = [...new Set(rows.map((m) => m.reply_to_id).filter(Boolean))];
   const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
-  const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts, suggestionVotes] = await Promise.all([
+  const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts, suggestionVotes, bookmarkRows] = await Promise.all([
     userIds.length ? all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
     all<any>(db, `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`, JSON.stringify(ids)),
     all<any>(db, `SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
@@ -109,11 +109,15 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     all<any>(db, `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
     isStaffViewer(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
     viewer ? all<any>(db, `SELECT message_id FROM stars WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
-    all<any>(db, `SELECT reply_to_id AS id, COUNT(*) AS n FROM messages WHERE reply_to_id IN (SELECT value FROM json_each(?)) GROUP BY reply_to_id`, JSON.stringify(ids)),
+    // Deleted replies do not count (the replies sheet hides them too).
+    all<any>(db, `SELECT reply_to_id AS id, COUNT(*) AS n FROM messages WHERE reply_to_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL GROUP BY reply_to_id`, JSON.stringify(ids)),
     // ---- algo ---- Suggestion box votes: aggregate counts plus the viewer's own vote, one query for the whole page.
     all<any>(db, `SELECT message_id, SUM(value = 1) AS up, SUM(value = -1) AS down, MAX(CASE WHEN user_id = ? THEN value END) AS mine
       FROM suggestion_votes WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, viewer?.id ?? 0, JSON.stringify(ids)),
+    // Bookmarks ("Saved") are private: only the viewer's own.
+    viewer ? all<any>(db, `SELECT message_id FROM bookmarks WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
   ]);
+  const bookmarked = new Set(bookmarkRows.map((x) => x.message_id));
   const voteTally = new Map(suggestionVotes.map((x) => [x.message_id, { up: Number(x.up) || 0, down: Number(x.down) || 0, mine: Number(x.mine ?? 0) }]));
   const starred = new Set(starRows.map((x) => x.message_id));
   const replyCountMap = new Map(replyCounts.map((x) => [x.id, x.n]));
@@ -166,6 +170,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
       forwarded: m.forwarded_from_id != null,
       clientId: m.client_id ?? null,
       starred: starred.has(m.id),
+      bookmarked: bookmarked.has(m.id),
       replyCount: replyCountMap.get(m.id) ?? 0,
       votes: deleted ? undefined : voteTally.get(m.id), // ---- algo ---- {up, down, mine} when the message has votes
     };
@@ -281,7 +286,11 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
       'SELECT v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id = ?', row.id)
     : [];
   const quizRow = full.poll ? await first<any>(env.DB, 'SELECT quiz_correct, quiz_explanation FROM polls WHERE message_id = ?', row.id) : null;
-  const starrers = new Set((await all<{ user_id: number }>(env.DB, 'SELECT user_id FROM stars WHERE message_id = ?', row.id)).map((x) => x.user_id));
+  // Stars and bookmarks ("Saved") in one query: both are per-viewer flags on this message.
+  const marks = await all<{ user_id: number; k: string }>(env.DB,
+    "SELECT user_id, 's' AS k FROM stars WHERE message_id = ?1 UNION ALL SELECT user_id, 'b' AS k FROM bookmarks WHERE message_id = ?1", row.id);
+  const starrers = new Set(marks.filter((x) => x.k === 's').map((x) => x.user_id));
+  const savers = new Set(marks.filter((x) => x.k === 'b').map((x) => x.user_id));
   // ---- algo ---- each viewer's own suggestion vote (only when the message has votes at all)
   const voteRows = full.votes ? await all<{ user_id: number; value: number }>(env.DB, 'SELECT user_id, value FROM suggestion_votes WHERE message_id = ?', row.id) : [];
   const voteOf = new Map(voteRows.map((x) => [x.user_id, x.value]));
@@ -293,6 +302,7 @@ export async function serializeMessageForViewers(env: Env, row: any, viewers: Vi
     out[v.id] = {
       ...full,
       starred: starrers.has(v.id),
+      bookmarked: savers.has(v.id),
       votes: full.votes ? { ...full.votes, mine: voteOf.get(v.id) ?? 0 } : undefined,
       replyTo: viewerReplyTo(full, v),
       body: blank ? '' : full.body,

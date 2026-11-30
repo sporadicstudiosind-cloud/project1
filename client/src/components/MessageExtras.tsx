@@ -2,7 +2,7 @@ import { errorMessage } from '../api'
 import { setPinned } from '../featureActions'
 import type { Conversation, Message } from '../types'
 import { toast } from '../ui'
-import { dispatchOpenThread } from './chat/MessageMenu'
+import { openReplies } from './chat/RepliesSheet'
 import { FIcon } from './featureIcons'
 import './features.css'
 import './chat/message.css'
@@ -31,7 +31,7 @@ export function MessageTags({ msg }: { msg: Message }) {
   )
 }
 
-/** "N replies" link under a message that has a thread. Opens the thread view (PANELS listens). */
+/** "N Replies" link under a message that has replies. Opens the replies sheet (RepliesSheetHost in ChatView). */
 export function RepliesLink({ conversationId, msg }: { conversationId: number; msg: Message }) {
   const count = msg.replyCount ?? 0
   if (count <= 0) return null
@@ -40,11 +40,23 @@ export function RepliesLink({ conversationId, msg }: { conversationId: number; m
       type="button"
       className="msg-replies"
       data-testid="message-replies"
-      onClick={() => dispatchOpenThread(conversationId, msg.id)}
+      onClick={() => openReplies(conversationId, msg.id)}
     >
-      {count} {count === 1 ? 'reply' : 'replies'}
+      {count} {count === 1 ? 'Reply' : 'Replies'}
     </button>
   )
+}
+
+/** Most names a reaction tooltip lists before "and N others". */
+export const REACTOR_NAMES_MAX = 10
+
+/** "You, Ana and Bo" / "You, Ana, ... and 3 others": who reacted, for a reaction chip's tooltip. */
+export function reactorNames(userIds: number[], nameOf: (id: number) => string, max = REACTOR_NAMES_MAX): string {
+  const names = userIds.slice(0, max).map(nameOf)
+  const rest = userIds.length - names.length
+  if (rest > 0) return `${names.join(', ')} and ${rest} ${rest === 1 ? 'other' : 'others'}`
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
 /** Pins or unpins. Pinning is limited to owners and admins in groups; either participant in a DM. */

@@ -65,6 +65,14 @@ export function startRealtime(): () => void {
 
   const onMessageUpdated = (m: Message) => store.dispatch({ type: 'messageUpdated', message: m })
 
+  // A reply was sent or deleted: patch the parent's "N Replies" count in the loaded transcript (no-op when not loaded).
+  const onMessageReplies = (p: { conversationId: number; messageId: number; replyCount: number }) => {
+    const existing = store.getState().messages[p.conversationId]?.items.find((m) => m.id === p.messageId)
+    if (existing && existing.replyCount !== p.replyCount) {
+      store.dispatch({ type: 'messageUpdated', message: { ...existing, replyCount: p.replyCount } })
+    }
+  }
+
   const onConversationNew = (c: Conversation) => store.dispatch({ type: 'upsertConversation', conversation: c })
 
   // Room broadcasts carry no per-viewer fields (unread, muted, myRole), so refetch.
@@ -117,6 +125,7 @@ export function startRealtime(): () => void {
   socket.on('connect', onConnect)
   socket.on('message:new', onMessageNew)
   socket.on('message:updated', onMessageUpdated)
+  socket.on('message:replies', onMessageReplies)
   socket.on('conversation:new', onConversationNew)
   socket.on('conversation:updated', onConversationUpdated)
   socket.on('conversation:removed', onConversationRemoved)
@@ -140,6 +149,7 @@ export function startRealtime(): () => void {
     socket.off('connect', onConnect)
     socket.off('message:new', onMessageNew)
     socket.off('message:updated', onMessageUpdated)
+    socket.off('message:replies', onMessageReplies)
     socket.off('conversation:new', onConversationNew)
     socket.off('conversation:updated', onConversationUpdated)
     socket.off('conversation:removed', onConversationRemoved)

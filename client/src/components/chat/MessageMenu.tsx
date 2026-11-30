@@ -16,6 +16,7 @@ export type MessageAction =
   | 'quote'
   | 'link'
   | 'star'
+  | 'bookmark'
   | 'pin'
   | 'forward'
   | 'replies'
@@ -63,8 +64,9 @@ export function messageMenuItems(
     item('Forward', 'forward', <FIcon name="forward" size={16} />),
     sep,
     item(msg.starred ? 'Unstar' : 'Star', 'star', msg.starred ? 'star-filled' : 'star'),
+    item(msg.bookmarked ? 'Remove from Saved' : 'Save', 'bookmark', msg.bookmarked ? 'bookmark-filled' : 'bookmark'),
     item(msg.pinned ? 'Unpin' : 'Pin', 'pin', <FIcon name="pin" size={16} />, { hidden: !canPin }),
-    item(`Jump to thread (${replies} ${replies === 1 ? 'reply' : 'replies'})`, 'replies', 'thread', { hidden: replies === 0 }),
+    item(`View ${replies} ${replies === 1 ? 'Reply' : 'Replies'}`, 'replies', 'thread', { hidden: replies === 0 }),
     item('Who reacted', 'reactions', 'smile', { hidden: msg.reactions.length === 0 }),
     sep,
     item('Edit', 'edit', 'edit', { hidden: !mine }),
@@ -156,6 +158,20 @@ export async function toggleStar(msg: Message): Promise<void> {
   const latest = store.getState().messages[msg.conversationId]?.items.find((m) => m.id === msg.id) ?? msg
   store.dispatch({ type: 'messageUpdated', message: { ...latest, starred } })
   toast.success(starred ? 'Starred' : 'Removed from starred')
+}
+
+/** Saves or unsaves (bookmarks) a message. Private: only the caller's copy changes. */
+export async function toggleBookmark(msg: Message): Promise<void> {
+  const on = !msg.bookmarked
+  try {
+    await api.bookmark(msg.id, on)
+  } catch (err) {
+    toast.error(errorMessage(err))
+    return
+  }
+  const latest = store.getState().messages[msg.conversationId]?.items.find((m) => m.id === msg.id) ?? msg
+  store.dispatch({ type: 'messageUpdated', message: { ...latest, bookmarked: on } })
+  toast.success(on ? 'Saved' : 'Removed from Saved')
 }
 
 /** Delete needs an explicit confirm: the server has no undelete. Resolves true when deleted. */

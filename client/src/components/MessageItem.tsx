@@ -1,5 +1,5 @@
 import { gifSrc, retryGif } from '../gifApi'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
 import { adminApi } from '../adminApi'
@@ -19,7 +19,7 @@ import { ForwardDialog } from './ForwardDialog'
 import { Icon, IconButton } from './Icon'
 import { ReceiptTicks } from './ReceiptTicks'
 import { ReportMessageButton } from './moderation/ReportMessage'
-import { canPinIn, MessageTags, RepliesLink } from './MessageExtras'
+import { canPinIn, MessageTags, reactorNames, RepliesLink } from './MessageExtras'
 import { Bump } from '../motion/Bump'
 import { useBump } from '../motion/useBump'
 import { PollCard } from './PollCard'
@@ -29,16 +29,17 @@ import { Lightbox } from './chat/Lightbox'
 import {
   confirmDelete,
   copyText,
-  dispatchOpenThread,
   dispatchQuote,
   messageLink,
   MessageMenu,
+  toggleBookmark,
   toggleStar,
   useLongPress,
   type MenuAnchor,
   type MessageAction,
 } from './chat/MessageMenu'
 import './chat/message.css'
+import { openReplies } from './chat/RepliesSheet'
 import { EditedButton } from './chat/EditHistory' // ---- chatfx ----
 import { SuggestionVotes } from './chat/SuggestionVotes' // ---- algo ----
 import { quickReactions, recordEmojiUse } from '../lib/frecency' // ---- algo ----
@@ -187,8 +188,11 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
       case 'forward':
         setForwardOpen(true)
         break
+      case 'bookmark':
+        void toggleBookmark(msg)
+        break
       case 'replies':
-        dispatchOpenThread(conv.id, msg.id)
+        openReplies(conv.id, msg.id)
         break
       case 'reactions':
         setReactorsOpen(true)
@@ -364,7 +368,49 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
     }
   }, [hasActions, mine, msg.id])
 
-  const nameOf = (id: number) => (id === me.id ? 'You' : nameIn(conv, id, 'Someone'))
+  const nameOf = (id: number) => (id === me.id ? 'You' : nameIn(conv, id, 'Someone who left'))
+
+  // Long-press on a reaction chip (touch) opens "Who reacted" instead of toggling the reaction.
+  const chipPress = useRef<{ timer?: number; x: number; y: number; fired: boolean }>({ x: 0, y: 0, fired: false })
+  const chipTouch = {
+    onTouchStart(e: TouchEvent<HTMLButtonElement>) {
+      const t = e.touches[0]
+      const p = chipPress.current
+      window.clearTimeout(p.timer)
+      p.fired = false
+      p.x = t?.clientX ?? 0
+      p.y = t?.clientY ?? 0
+      p.timer = window.setTimeout(() => {
+        p.fired = true
+        p.timer = undefined
+        setReactorsOpen(true)
+      }, 500)
+    },
+    onTouchMove(e: TouchEvent<HTMLButtonElement>) {
+      const t = e.touches[0]
+      const p = chipPress.current
+      if (t && Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) window.clearTimeout(p.timer)
+    },
+    onTouchEnd(e: TouchEvent<HTMLButtonElement>) {
+      const p = chipPress.current
+      window.clearTimeout(p.timer)
+      if (p.fired) {
+        e.preventDefault() // no toggle from the click that follows a long press
+        p.fired = false
+      }
+    },
+    onTouchCancel() {
+      window.clearTimeout(chipPress.current.timer)
+      chipPress.current.fired = false
+    },
+    onContextMenu(e: MouseEvent<HTMLButtonElement>) {
+      // Android's long-press (and a right-click) on a chip: show who reacted, not the message menu.
+      e.preventDefault()
+      e.stopPropagation()
+      setReactorsOpen(true)
+    },
+  }
+  useEffect(() => () => window.clearTimeout(chipPress.current.timer), [])
 
   const classes = [
     'message',
@@ -516,7 +562,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
           <div className="reactions">
             {msg.reactions.map((r) => {
               const reacted = r.userIds.includes(me.id)
-              const who = r.userIds.map(nameOf).join(', ')
+              const who = reactorNames(r.userIds, nameOf)
               return (
                 <Tooltip key={r.emoji} label={`${who} reacted with ${r.emoji}`}>
                   <button
@@ -527,6 +573,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live }: Mes
                     aria-pressed={reacted}
                     disabled={pending || failed}
                     onClick={() => toggleReaction(r.emoji)}
+                    {...chipTouch}
                   >
                     <Bump value={reacted} aria-hidden="true">
                       <EmojiGlyph emoji={r.emoji} />

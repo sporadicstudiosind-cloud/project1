@@ -69,7 +69,9 @@ export function broadcastUserUpdated(io, userId) {
 }
 const userById = db.prepare('SELECT * FROM users WHERE id = ?');
 const starredByViewer = db.prepare('SELECT 1 AS hit FROM stars WHERE user_id = ? AND message_id = ?');
-const replyCountOf = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_to_id = ?');
+const bookmarkedByViewer = db.prepare('SELECT 1 AS hit FROM bookmarks WHERE user_id = ? AND message_id = ?');
+// Deleted replies do not count (the replies sheet hides them too).
+const replyCountOf = db.prepare('SELECT COUNT(*) AS n FROM messages WHERE reply_to_id = ? AND deleted_at IS NULL');
 const memberViewers = db.prepare(`SELECT cm.user_id AS id, u.role AS role FROM conversation_members cm
   JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`);
 const messageRowById = db.prepare('SELECT * FROM messages WHERE id = ?');
@@ -146,6 +148,7 @@ export function serializeMessageRow(m, viewer = null) {
     forwarded: m.forwarded_from_id != null,
     clientId: m.client_id ?? null,
     starred: !!viewer?.id && !!starredByViewer.get(viewer.id, m.id),
+    bookmarked: !!viewer?.id && !!bookmarkedByViewer.get(viewer.id, m.id),
     replyCount: replyCountOf.get(m.id).n,
     votes: serializeVotes(m, viewer?.id), // ---- algo ----
   };

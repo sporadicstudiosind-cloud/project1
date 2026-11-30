@@ -377,6 +377,51 @@ r.get('/api/stars', requireAuth, async (c) => {
   return c.json({ messages: await serializeMessages(c.env, rows.slice(0, limit), me, await online(c)), hasMore });
 });
 
+// ============================================================ BOOKMARKS ("Saved": private per-user saved messages)
+
+/** Only members can bookmark. Replies with the message as the caller sees it; their other tabs get it too. */
+async function setBookmark(c: Ctx, on: boolean) {
+  const env = c.env;
+  const mid = parseId(c, 'messageId');
+  const user = c.get('user');
+  const row = await first<any>(env.DB, 'SELECT * FROM messages WHERE id = ?', mid);
+  if (!row) throw new HttpError(404, 'Message not found');
+  await requireMember(c, row.conversation_id);
+  if (on && row.deleted_at != null) throw new HttpError(400, 'Cannot save a deleted message');
+  if (on) await run(env.DB, 'INSERT OR IGNORE INTO bookmarks (user_id, message_id, created_at) VALUES (?, ?, ?)', user.id, mid, now());
+  else await run(env.DB, 'DELETE FROM bookmarks WHERE user_id = ? AND message_id = ?', user.id, mid);
+  const message = await serializeMessageRow(env, row, user, await online(c));
+  later(c, emitToUsers(env, [user.id], 'message:updated', message)); // other members never see someone else's bookmarks
+  return c.json({ message });
+}
+r.put('/api/messages/:messageId/bookmark', requireAuth, (c) => setBookmark(c, true));
+r.delete('/api/messages/:messageId/bookmark', requireAuth, (c) => setBookmark(c, false));
+
+const bookmarksQuery = z.object({
+  // Cursor: the last row's savedAt and message id (rows are newest-saved first).
+  before: z.coerce.number().int().positive().optional(),
+  beforeId: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+// Newest-saved first, one query plus the bulk serializer. Messages the viewer can no longer see drop out: left the
+// conversation, deleted, or hidden by moderation (unless they wrote it or are staff).
+r.get('/api/bookmarks', requireAuth, async (c) => {
+  const { before, beforeId, limit } = query(c, bookmarksQuery);
+  const me = c.get('user');
+  const cursor = before ?? null;
+  const rows = await all<any>(c.env.DB, `SELECT m.*, b.created_at AS saved_at FROM bookmarks b
+      JOIN messages m ON m.id = b.message_id
+      JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = b.user_id
+      WHERE b.user_id = ? AND m.deleted_at IS NULL AND (m.hidden_at IS NULL OR m.user_id = ? OR ? = 1)
+        AND (? IS NULL OR b.created_at < ? OR (b.created_at = ? AND b.message_id < ?))
+      ORDER BY b.created_at DESC, b.message_id DESC LIMIT ?`,
+    me.id, me.id, isStaff(me.role) ? 1 : 0, cursor, cursor, cursor, beforeId ?? Number.MAX_SAFE_INTEGER, limit + 1);
+  const page = rows.slice(0, limit);
+  const messages = await serializeMessages(c.env, page, me, await online(c));
+  return c.json({ bookmarks: page.map((row, i) => ({ savedAt: row.saved_at, message: messages[i] })), hasMore: rows.length > limit });
+});
+
 // ============================================================ CHAT PREFS (sidebar pin / archive)
 
 const prefsSchema = z.object({

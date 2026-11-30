@@ -82,6 +82,18 @@ function emitMessage(c: Ctx, convId: number, event: string, messageId: number, p
   });
 }
 
+/**
+ * `message:replies` {conversationId, messageId, replyCount}: a parent's reply count changed (a reply was sent or deleted).
+ * Two small queries after the response instead of re-serializing the parent for every member; clients patch their copy.
+ */
+function emitReplyCount(c: Ctx, convId: number, parentId: number, memberIds?: number[]) {
+  after(c, async () => {
+    const row = await first<{ n: number }>(c.env.DB, 'SELECT COUNT(*) AS n FROM messages WHERE reply_to_id = ? AND deleted_at IS NULL', parentId);
+    const ids = memberIds ?? (await all<{ user_id: number }>(c.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', convId)).map((x) => x.user_id);
+    await emitToUsers(c.env, ids, 'message:replies', { conversationId: convId, messageId: parentId, replyCount: row?.n ?? 0 });
+  });
+}
+
 // 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
 async function moderationPlan(c: Ctx, text: string) {
   if (!text || !(await isModerationActive(c.env))) return null;
@@ -292,6 +304,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:new', null, built.copies);
     await recordBlocklistFlags(c.env, hits, mid, me, convId, text);
   });
+  if (replyToId) emitReplyCount(c, convId, replyToId, built.viewers.map((v) => v.id)); // the parent's "N Replies" grows
   if (!hidden) {
     const origin = p.origin;
     after(c, () => notifyNewMessage(c.env, {
@@ -365,8 +378,10 @@ r.delete('/:messageId', async (c) => {
       stmt(c.env.DB, 'DELETE FROM reactions WHERE message_id = ?', mid),
       stmt(c.env.DB, 'DELETE FROM message_edits WHERE message_id = ?', mid), // ---- chatfx ----
       stmt(c.env.DB, 'DELETE FROM suggestion_votes WHERE message_id = ?', mid), // ---- algo ----
+      stmt(c.env.DB, 'DELETE FROM bookmarks WHERE message_id = ?', mid), // a deleted message leaves everyone's Saved list
     ]);
     emitMessage(c, convId, 'message:updated', mid, await online(c));
+    if (row.reply_to_id) emitReplyCount(c, convId, row.reply_to_id); // the parent's "N Replies" drops
   }
   return c.body(null, 204);
 });

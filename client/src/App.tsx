@@ -16,6 +16,7 @@ import { ChatView } from './components/ChatView'
 import { GroupSettings } from './components/GroupSettings'
 import { NewDmDialog } from './components/NewDmDialog'
 import { DiscoverDialog } from './components/DiscoverDialog'
+import { SavedDialog } from './components/SavedDialog'
 import { NewGroupDialog } from './components/NewGroupDialog'
 import { SearchModal } from './components/SearchModal'
 import { Sidebar } from './components/Sidebar'
@@ -258,6 +259,7 @@ function SignedIn({
       {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={onClose} initialUserId={dialog.userId} />}
       {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={onClose} />}
       {dialog?.kind === 'search' && <SearchModal me={me} onClose={onClose} />}
+      {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={onClose} />}
       {dialog?.kind === 'group' && (
         <GroupSettings conversationId={dialog.conversationId} me={me} onClose={onClose} />
       )}

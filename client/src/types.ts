@@ -107,6 +107,7 @@ export type Dialog =
   | { kind: 'group'; conversationId: number }
   | { kind: 'admin'; /** Opens the Users section with this person's drawer. */ userId?: number }
   | { kind: 'discover' }
+  | { kind: 'saved' }
 
 // ---- admin & moderation ----
 // ---- v4:CLIENT-ADMIN ----
@@ -307,6 +308,8 @@ export interface Message {
 export interface Message {
   /** Viewer-specific: whether the viewer starred this message. */
   starred?: boolean
+  /** Viewer-specific: whether the viewer saved (bookmarked) this message. Private to the viewer. */
+  bookmarked?: boolean
   /** Number of messages whose reply_to_id is this message. */
   replyCount?: number
   /** Client-generated id echoed back for the sender's optimistic reconciliation. */
@@ -511,3 +514,9 @@ export interface AdminUser {
   nameLocked?: boolean
 }
 // ---- end name holds ----
+
+/** One row of the Saved list (GET /api/bookmarks): a message the viewer bookmarked, and when. */
+export interface Bookmark {
+  savedAt: number
+  message: Message
+}

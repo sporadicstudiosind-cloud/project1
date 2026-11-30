@@ -1,0 +1,266 @@
+/* iMessage-style replies sheet (RepliesSheet.tsx). Theme tokens only, so every theme and dark mode carry over. */
+.rs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: fade-in var(--dur-base) ease-out;
+}
+
+.rs-sheet {
+  width: min(520px, 100%);
+  height: min(720px, calc(100dvh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-3);
+  overflow: hidden;
+  outline: none;
+}
+
+.rs-head {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.rs-title {
+  margin: 0;
+  text-align: center;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.rs-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+/* The original message: centred and set apart, like the focused bubble in iMessage. */
+.rs-parent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.rs-parent .rs-meta {
+  justify-content: center;
+}
+.rs-parent-bubble {
+  max-width: 92%;
+  box-shadow: var(--shadow-2);
+}
+.rs-link {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.rs-link:hover {
+  text-decoration: underline;
+}
+.rs-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.rs-meta {
+  display: flex;
+  gap: var(--space-1-5);
+  align-items: baseline;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  padding: 0 var(--space-2);
+}
+.rs-name {
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+}
+
+.rs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rs-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1-5);
+}
+.rs-row.run-start {
+  margin-top: var(--space-2);
+}
+.rs-row.mine {
+  justify-content: flex-end;
+}
+.rs-avatar {
+  flex: none;
+  width: 26px;
+}
+.rs-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 78%;
+}
+.rs-row.mine .rs-col {
+  align-items: flex-end;
+}
+
+.rs-bubble {
+  padding: 7px 12px;
+  border-radius: var(--radius-bubble);
+  background: var(--bubble-other);
+  color: var(--text-1);
+  box-shadow: var(--shadow-1);
+  overflow-wrap: anywhere;
+  font-size: var(--fs-base);
+  line-height: 1.4;
+  max-width: 100%;
+}
+.rs-bubble.mine {
+  background: var(--bubble-mine);
+  color: var(--bubble-mine-text);
+}
+.rs-bubble.mine a {
+  color: inherit;
+}
+.rs-bubble.pending {
+  opacity: 0.6;
+}
+.rs-bubble.failed {
+  outline: 1.5px solid var(--danger);
+}
+.rs-failed {
+  font-size: var(--fs-2xs);
+  color: var(--danger-text);
+  padding: 0 var(--space-2);
+}
+.rs-text {
+  white-space: pre-wrap;
+}
+.rs-image {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: calc(var(--radius-bubble) - 8px);
+  margin: 2px 0;
+}
+.rs-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+}
+.rs-loading {
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  padding: var(--space-3) 0;
+}
+
+/* Composer: a pill field with a round send button, as in Messages. */
+.rs-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.rs-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  max-height: 140px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-bubble);
+  background: var(--field-bg);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-base);
+  line-height: 1.4;
+}
+.rs-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+.rs-send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-solid);
+  color: var(--on-solid);
+  cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
+}
+.rs-send:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.rs-send:not(:disabled):active {
+  transform: scale(0.92);
+}
+.rs-send:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Phones: a bottom sheet. */
+@media (max-width: 767px) {
+  .rs-backdrop {
+    padding: 0;
+    align-items: end;
+  }
+  .rs-sheet {
+    width: 100%;
+    height: 92dvh;
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    border-bottom: 0;
+  }
+  .rs-col {
+    max-width: 84%;
+  }
+  .rs-input {
+    font-size: 16px; /* no zoom-on-focus in iOS Safari */
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) .rs-sheet {
+    animation: motion-modal-in var(--dur-base) var(--ease-out) backwards;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 767px) {
+  html:not([data-reduce-motion='true']) .rs-sheet {
+    animation-name: motion-sheet-up;
+  }
+}

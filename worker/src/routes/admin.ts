@@ -1295,6 +1295,7 @@ r.delete('/messages/:id', requirePerm('delete_messages'), async (c) => {
       stmt(db, `UPDATE messages SET body = '', deleted_at = ?, attachment_url = NULL, attachment_name = NULL, attachment_type = NULL
         WHERE id = ?`, now(), mid),
       stmt(db, 'DELETE FROM reactions WHERE message_id = ?', mid),
+      stmt(db, 'DELETE FROM bookmarks WHERE message_id = ?', mid),
       auditStmt(env, actor.id, 'message.delete', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id }),
     ]);
     await broadcastMessage(env, await online(c), row.conversation_id, mid);
