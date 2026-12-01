@@ -433,6 +433,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_conv_hidden ON messages(conversation_id,
 CREATE INDEX IF NOT EXISTS idx_messages_conv_deleted ON messages(conversation_id, id) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_conv_attach ON messages(conversation_id, id) WHERE attachment_url IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_conv_system ON messages(conversation_id, id) WHERE kind = 'system';`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_pending ON messages(id) WHERE moderation_status = 'pending' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_pinned ON messages(conversation_id, pinned_at) WHERE pinned_at IS NOT NULL AND deleted_at IS NULL;`);
 }
 
 // ---- device bans ---- same as worker/migrations/0026_device_links.sql (idempotent): which accounts signed in from which
