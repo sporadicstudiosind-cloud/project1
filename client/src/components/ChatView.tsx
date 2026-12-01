@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import { actions } from '../actions'
 import { convAvatar, convTitle, nameIn, otherMember, presenceLabel } from '../conv'
 import { dayLabel, isSameDay } from '../format'
@@ -22,7 +22,6 @@ import { openPanel } from './panel/panelState'
 import { openProfile, UserLink } from './UserLink'
 import './chat/scroll.css'
 import './chat/spectate.css' // ---- spectate ----
-import { readScrollAnchor, topVisibleAnchor, writeScrollAnchor, type ScrollAnchor } from './chat/scrollMemory'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from './chat/TopSuggestions' // ---- algo ----
 
 const GROUP_GAP_MS = 5 * 60 * 1000
@@ -30,12 +29,8 @@ const NEAR_TOP_PX = 120
 const NEAR_BOTTOM_PX = 80
 /** Show the jump button only when this far above the newest message. */
 const JUMP_BUTTON_PX = 300
-/** Space kept between the top of the viewport and the unread divider when scrolling to it. */
-const DIVIDER_OFFSET_PX = 12
 /** Must match the jump-target animation in scroll.css. */
 const JUMP_FLASH_MS = 1600
-/** Scroll settles this long before the reading position is remembered. */
-const SCROLL_SAVE_MS = 200
 
 type Row =
   | { kind: 'day'; key: string; label: string }
@@ -61,26 +56,6 @@ function buildRows(items: Message[], unreadId: number | null, unreadCount: numbe
   return rows
 }
 
-/**
- * Places the viewer at the newest message, or at the unread divider when that is off screen. Without unread
- * messages, a remembered reading position (from before a reload) wins when its message is in the loaded page.
- * Returns whether the view should stay pinned to the bottom.
- */
-function placeInitial(el: HTMLDivElement, saved: ScrollAnchor | null): boolean {
-  el.scrollTop = el.scrollHeight
-  const box = el.getBoundingClientRect()
-  const divider = el.querySelector<HTMLElement>('[data-unread-divider]')
-  if (divider) {
-    const line = divider.getBoundingClientRect()
-    if (line.top >= box.top && line.bottom <= box.bottom) return true
-    el.scrollTop += line.top - box.top - DIVIDER_OFFSET_PX
-    return false
-  }
-  const target = saved ? el.querySelector<HTMLElement>(`[data-message-id="${saved.messageId}"]`) : null
-  if (!saved || !target) return true
-  el.scrollTop += target.getBoundingClientRect().top - box.top - saved.offset
-  return el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX
-}
 
 function HistorySkeleton() {
   const widths = [240, 180, 300, 200, 260]
@@ -146,16 +121,6 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spec
   const handledJumpRef = useRef(0)
   const bottomOnNextRef = useRef(false)
   const latestIdRef = useRef<number | undefined>(conv.lastMessage?.id)
-  // Reading position remembered for this conversation before a reload; used once, at first placement.
-  const savedAnchorRef = useRef<ScrollAnchor | null | undefined>(undefined)
-  if (savedAnchorRef.current === undefined) savedAnchorRef.current = readScrollAnchor(me.id, conv.id)
-  const saveTimerRef = useRef<number | null>(null)
-  useEffect(
-    () => () => {
-      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
-    },
-    [],
-  )
   // Distance from the bottom before prepending older messages, so the view does not jump.
   const anchorRef = useRef<{ firstId: number | undefined; distance: number } | null>(null)
   // Newest confirmed message id once the list has settled (motion: anything newer is a live arrival).
@@ -186,7 +151,9 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spec
       if (!bucket) return
       positionedRef.current = true
       setReady(true)
-      stickRef.current = placeInitial(el, savedAnchorRef.current ?? null)
+      // Always open at the newest message; older messages load as the viewer scrolls up (unread divider stays as a marker).
+      el.scrollTop = el.scrollHeight
+      stickRef.current = true
       return
     }
     const ownNewest = lastUserId !== undefined && lastUserId === me.id
@@ -257,16 +224,6 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spec
     setFarFromBottom(distance > JUMP_BUTTON_PX)
     if (stickRef.current) setNewCount(0)
     if (el.scrollTop < NEAR_TOP_PX && hasMore && !loadingRef.current) void fetchOlder(el)
-    // Remember where the viewer is reading (nothing when at the bottom), once scrolling settles.
-    if (!positionedRef.current) return
-    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null
-      const node = scrollRef.current
-      if (!node) return
-      const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_BOTTOM_PX
-      if (!spectate) writeScrollAnchor(me.id, conv.id, atBottom ? null : topVisibleAnchor(node))
-    }, SCROLL_SAVE_MS)
   }
 
   const jumpToBottom = () => {
