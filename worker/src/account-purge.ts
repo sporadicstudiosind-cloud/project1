@@ -257,8 +257,8 @@ export async function purgeStatus(env: Env) {
 
 /** One alarm tick: a purge chunk, else a sweep chunk. Returns ms until the next tick is wanted (null = idle). */
 export async function accountPurgeTick(env: Env): Promise<number | null> {
+  // D1 free tier: 5M rows read/day. The retroactive sweep's orphan scan reads whole tables, so it no longer runs
+  // from the alarm (it burned the daily read quota looping every 2 s). Purge chunks run every 30 s while there is work.
   const p = await purgeStep(env);
-  if (p.more) return 1000;
-  const w = await sweepStep(env);
-  return w.more ? 2000 : null;
+  return p.more ? 30_000 : null;
 }
