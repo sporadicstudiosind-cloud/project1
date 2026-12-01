@@ -177,7 +177,7 @@ r.patch('/:id', async (c) => {
   if (editsText) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
     if (conv.is_global && !siteAdmin) throw new HttpError(403, `Only staff can edit ${globalLabel(conv)}`);
-    if (!groupMod) throw new HttpError(403, 'Owner or admin only');
+    // Any member may rename a group or change its topic/photo (iMessage-style); slow mode stays owner/admin.
   }
   if (slowModeSeconds !== undefined && !siteAdmin && !groupMod) throw new HttpError(403, 'Owner or admin only');
   let themeText: string | null = null;

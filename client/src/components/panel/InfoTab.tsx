@@ -322,13 +322,13 @@ function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
     <div className="info-tab">
       <section className="sp-hero">
         <Avatar name={avatar.name} color={avatar.color} url={avatar.url} size={72} />
-        {canManage && <GroupPhotoControls conv={conv} />}
+        {!conv.isGlobal && <GroupPhotoControls conv={conv} />}
         <div className="sp-hero-name" data-testid="panel-group-name">{conv.name ?? 'Group'}</div>
         {!conv.isGlobal && <div className="muted-text">{conv.members.length} members</div>}
         {conv.topic && <p className="sp-bio">{conv.topic}</p>}
       </section>
 
-      <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={canManage} />
+      <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={!conv.isGlobal} />
 
       {!conv.isGlobal && <MembersList conv={conv} meId={meId} canManage={canManage} />}
 

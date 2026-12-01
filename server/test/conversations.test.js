@@ -114,7 +114,7 @@ describe('listing and reading conversations', () => {
 });
 
 describe('group management', () => {
-  it('owner can rename; a plain member cannot (403)', async () => {
+  it('owner and plain members can rename a group', async () => {
     const a = await mk('ren');
     const b = await mk('renb');
     const g = (await a.agent.post('/api/conversations').send({ type: 'group', name: 'Old', memberIds: [b.user.id] })).body.conversation;
@@ -123,11 +123,11 @@ describe('group management', () => {
     expect(byOwner.status).toBe(200);
     expect(byOwner.body.conversation.name).toBe('Renamed');
 
-    const byMember = await b.agent.patch(convUrl(g.id)).send({ name: 'Hijacked' });
-    expect(byMember.status).toBe(403);
+    const byMember = await b.agent.patch(convUrl(g.id)).send({ name: 'By member' });
+    expect(byMember.status).toBe(200);
 
     const check = await a.agent.get(convUrl(g.id));
-    expect(check.body.conversation.name).toBe('Renamed');
+    expect(check.body.conversation.name).toBe('By member');
   });
 
   it('owner can add members to a group', async () => {

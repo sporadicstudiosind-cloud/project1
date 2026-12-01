@@ -175,7 +175,7 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   if (name !== undefined || topic !== undefined || avatarUrl !== undefined) {
     if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can be edited');
     if (conv.is_global && !isSiteAdmin(req.user)) throw new HttpError(403, `Only staff can edit ${globalLabel(conv)}`);
-    if (!isGroupMod) throw new HttpError(403, 'Owner or admin only');
+    // Any member may rename a group or change its topic/photo (iMessage-style); slow mode stays owner/admin.
   }
 
   if (theme !== undefined && !member) throw new HttpError(403, 'Not a member of this conversation');
