@@ -29,8 +29,20 @@ export const THEMES: { id: string; name: string; req: Req | null; achievement?: 
 ];
 export const THEME_IDS = THEMES.map((t) => t.id);
 
-/** All stats in one D1 query. */
+// D1 free tier: these counts scan a user's messages, and profiles/themes ask for them often. Cached per isolate.
+const STATS_TTL_MS = 5 * 60_000;
+const statsCache = new Map<number, { at: number; v: Awaited<ReturnType<typeof themeStatsUncached>> }>();
 export async function themeStats(env: Env, userId: number) {
+  const hit = statsCache.get(userId);
+  if (hit && Date.now() - hit.at < STATS_TTL_MS) return hit.v;
+  const v = await themeStatsUncached(env, userId);
+  if (statsCache.size > 5000) statsCache.clear();
+  statsCache.set(userId, { at: Date.now(), v });
+  return v;
+}
+
+/** All stats in one D1 query. */
+async function themeStatsUncached(env: Env, userId: number) {
   const r = await first<any>(env.DB, `SELECT
     (SELECT created_at FROM users WHERE id = ?1) AS created_at,
     (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user') AS messages,

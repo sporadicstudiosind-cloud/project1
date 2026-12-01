@@ -1,6 +1,6 @@
 import type { Env } from './env';
 import { first, batch, stmt } from './db';
-import { getAllSettings, type Settings } from './settings';
+import { getAllSettings, invalidateSettings, type Settings } from './settings';
 
 // Port of server/src/ai-providers.js. Three providers, tried in order (primary setting first, then the rest):
 //   - workers_ai : Cloudflare Workers AI binding (env.AI). Free daily neuron allocation, resets 00:00 UTC.
@@ -242,6 +242,7 @@ export async function loadAi(env: Env): Promise<AiCtx> {
 
 /** Persists cooldowns/capabilities/attempts and daily usage in one batch. Never throws (state is best-effort). */
 export async function saveAi(env: Env, ai: AiCtx): Promise<void> {
+  invalidateSettings();
   try {
     await batch(env.DB, [
       stmt(env.DB, UPSERT, 'ai_state', JSON.stringify(ai.st)),

@@ -36,6 +36,10 @@ const app = new Hono<AppEnv>();
 app.onError((err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.message, ...(err.extra ?? {}) }, err.status as any);
   console.error(err);
+  const msg = String((err as Error)?.message ?? '') + String((err as any)?.cause?.message ?? '');
+  if (/daily row (read|write) limit|exceeded D1/i.test(msg)) {
+    return c.json({ error: "SillyChat hit its free daily database limit and is paused until 7:03 PM Eastern. Sorry! Try again then." }, 503);
+  }
   return c.json({ error: 'Internal server error' }, 500);
 });
 

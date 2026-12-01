@@ -88,8 +88,15 @@ const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'ce
 const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'closed'];
 
 /** Load all settings in one query. Env secrets fill in API keys that weren't set in the admin UI. */
+// D1 free tier (5M rows read/day): settings were read on almost every request. Cached per isolate for a few seconds;
+// writes from this isolate clear it at once, other isolates see a change within SETTINGS_TTL_MS.
+const SETTINGS_TTL_MS = 10_000;
+let settingsCache: { at: number; rows: { key: string; value: string }[] } | null = null;
+export function invalidateSettings() { settingsCache = null; }
 export async function getAllSettings(env: Env): Promise<Settings> {
-  const rows = await all<{ key: string; value: string }>(env.DB, 'SELECT key, value FROM settings');
+  const fresh = settingsCache && Date.now() - settingsCache.at < SETTINGS_TTL_MS ? settingsCache.rows : null;
+  const rows = fresh ?? await all<{ key: string; value: string }>(env.DB, 'SELECT key, value FROM settings');
+  if (!fresh) settingsCache = { at: Date.now(), rows };
   const s: any = { ...SETTING_DEFAULTS, ai_usage: {} };
   const stored = new Set<string>();
   for (const r of rows) {
@@ -115,6 +122,7 @@ export async function getSetting<K extends SettingKey>(env: Env, key: K): Promis
   return (await getAllSettings(env))[key];
 }
 export async function setSetting(env: Env, key: SettingKey, value: unknown) {
+  invalidateSettings();
   if (!(key in SETTING_DEFAULTS)) throw new Error(`Unknown setting ${key}`);
   await run(env.DB, 'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
 }

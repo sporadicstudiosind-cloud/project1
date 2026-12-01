@@ -12,8 +12,7 @@ import {
 import { toPublicUser, toMe, serializeMessages, serializeMessageRow, perMemberConversations } from '../serialize';
 import {
   getSetting, getAllSettings, getPublicSettings, audit, announcementWindowOpen, permissionsFor, rolePermissionsOf,
-  type BlocklistEntry, type Settings,
-} from '../settings';
+  type BlocklistEntry, type Settings, invalidateSettings } from '../settings';
 import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
@@ -1502,6 +1501,7 @@ r.patch('/settings', async (c) => {
   if (b.registration_mode !== undefined) toWrite.set('registration_open', b.registration_mode === 'open');
   else if (b.registration_open !== undefined) toWrite.set('registration_mode', b.registration_open ? 'open' : 'closed');
 
+  invalidateSettings();
   const writes: D1PreparedStatement[] = [];
   if (toWrite.size) {
     // One multi-row upsert (same effect as setSetting per key).
@@ -1565,6 +1565,7 @@ r.get('/moderation/status', requirePerm('view_dashboard'), async (c) => c.json(a
 r.post('/broadcast', requirePerm('broadcast'), async (c) => {
   const env = c.env;
   const b = await body(c, broadcastSchema);
+  invalidateSettings();
   await batch(env.DB, [
     stmt(env.DB, "INSERT INTO settings(key, value) VALUES ('announcement', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(b.text)),
     auditStmt(env, c.get('user').id, 'broadcast', 'settings', null, { text: b.text }),
