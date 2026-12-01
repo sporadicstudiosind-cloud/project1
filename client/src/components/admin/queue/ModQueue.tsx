@@ -46,6 +46,7 @@ const CATEGORY_OPTIONS: { key: string; label: string }[] = [
   { key: 'self_harm', label: 'Self-harm' },
   { key: 'spam_scam', label: 'Spam / scam' },
   { key: 'academic_dishonesty', label: 'Cheating' },
+  { key: 'unwanted_advances', label: 'Creepy / unwanted advances' },
   { key: 'doxxing_privacy', label: 'Privacy' },
   { key: 'illegal_goods', label: 'Illegal goods' },
   { key: 'reported', label: 'Reported' },
