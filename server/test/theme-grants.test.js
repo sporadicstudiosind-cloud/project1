@@ -96,7 +96,8 @@ describe('achievement themes (peach, glacier, lavender, midnight, golden, deepse
 
   it('are listed after the existing themes with requirements and achievements', async () => {
     const t = await themesOf(user);
-    expect(t.slice(-6).map((x) => x.id)).toEqual(Object.keys(NEW));
+    expect(t.slice(-7, -1).map((x) => x.id)).toEqual(Object.keys(NEW));
+    expect(t.at(-1).id).toBe('ultra');
     for (const [id, [stat, count]] of Object.entries(NEW)) {
       const x = t.find((y) => y.id === id);
       expect(x.requirement).toMatchObject({ stat, count });

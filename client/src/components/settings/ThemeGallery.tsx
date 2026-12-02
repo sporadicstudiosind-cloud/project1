@@ -69,7 +69,7 @@ export function ThemeGallery({ me }: { me: Me }) {
               <span className="tg-bar" role="progressbar" aria-valuemin={0} aria-valuemax={t.requirement.count} aria-valuenow={t.progress ?? 0}>
                 <span style={{ width: `${pct}%` }} />
               </span>
-              <span className="tg-count">{t.progress ?? 0} / {t.requirement.count}</span>
+              <span className="tg-count">{t.progress ?? 0} / {t.requirement.count}{t.requirement.stat === 'all' ? ' achievements' : ''}</span>
             </span>
           )}
         </button>
