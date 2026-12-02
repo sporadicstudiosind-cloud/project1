@@ -10,6 +10,7 @@ import { toMe, serializeConversation } from '../serialize.js';
 import { getRegistrationMode } from '../settings.js';
 import { emitToUser } from '../socket.js';
 import { requireAuth, validate, HttpError } from '../middleware.js';
+import { latestAnnouncementId } from './announcements.js'; // ---- announcements ----
 import { audit } from '../settings.js';
 import { assertNameAllowed } from '../name-holds.js';
 import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices.js';
@@ -151,7 +152,7 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
   }
   linkDevice(deviceId, id);
   setSession(res, id);
-  res.status(201).json({ user: toMe(user) });
+  res.status(201).json({ user: toMe(user), latestAnnouncementId: latestAnnouncementId() }); // ---- announcements ----
 });
 
 // POST /api/auth/login
@@ -173,7 +174,7 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
   linkDevice(loginDevice, user.id);
   if (user.banned_at) return res.status(403).json({ error: 'This account has been banned', reason: user.ban_reason ?? '' });
   setSession(res, user.id);
-  res.json({ user: toMe(user) });
+  res.json({ user: toMe(user), latestAnnouncementId: latestAnnouncementId() }); // ---- announcements ----
 });
 
 // POST /api/auth/logout
@@ -185,7 +186,7 @@ router.post('/logout', (_req, res) => {
 // GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
   linkDevice(ensureDevice(req, res), req.user.id); // session refresh (throttled to one write per device+user per day)
-  res.json({ user: toMe(req.user) });
+  res.json({ user: toMe(req.user), latestAnnouncementId: latestAnnouncementId() }); // ---- announcements ----
 });
 
 // POST /api/auth/change-password

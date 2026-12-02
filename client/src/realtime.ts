@@ -4,6 +4,7 @@ import { handleMention, type MentionPayload } from './featureActions'
 import { notifyIncomingMessage, startNotifications } from './notify'
 // ---- end v3:NOTIF ----
 import { bindModerationRealtime } from './modstate'
+import { bindAnnouncementRealtime } from './announce' // ---- announcements ----
 // ---- v4:CLIENT-ADMIN ----
 import { bindStaffActions } from './components/admin/staffActions'
 // ---- end v4:CLIENT-ADMIN ----
@@ -142,6 +143,7 @@ export function startRealtime(): () => void {
   socket.on('user:updated', onUserUpdated)
   socket.on('mention', onMention)
   const unbindModeration = bindModerationRealtime()
+  const unbindAnnouncements = bindAnnouncementRealtime() // ---- announcements ----
   // ---- v4:CLIENT-ADMIN ----
   const unbindStaff = bindStaffActions()
   // ---- end v4:CLIENT-ADMIN ----
@@ -149,6 +151,7 @@ export function startRealtime(): () => void {
   socket.connect()
 
   return () => {
+    unbindAnnouncements()
     unbindSpectate()
     unbindModeration()
     // ---- v4:CLIENT-ADMIN ----

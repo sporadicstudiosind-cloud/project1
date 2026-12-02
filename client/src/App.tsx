@@ -39,6 +39,7 @@ import { formatDocumentTitle, refreshServerMeta, totalUnread, useServerMeta } fr
 import { useGlobalShortcuts } from './components/shell/useGlobalShortcuts'
 import { useRouting } from './components/shell/useRouting'
 import './components/shell/shell.css'
+import { AnnouncementsDialog } from './components/announce/AnnouncementsDialog' // ---- announcements ----
 // ---- end v3:SHELL ----
 
 // Live settings (branding, maintenance) are re-read this often while signed in and visible.
@@ -288,6 +289,7 @@ function SignedIn({
       {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={onClose} />}
       {dialog?.kind === 'search' && <SearchModal me={me} onClose={onClose} />}
       {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={onClose} />}
+      {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={onClose} />}
       {dialog?.kind === 'group' && (
         <GroupSettings conversationId={dialog.conversationId} me={me} onClose={onClose} />
       )}

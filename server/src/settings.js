@@ -42,6 +42,7 @@ export const SETTING_DEFAULTS = {
   welcome_message: '',               // shown to new users (<= 500 chars)
   announcement_starts_at: null,      // ms epoch or null: announcement is only public inside [starts, ends)
   announcement_ends_at: null,        // ms epoch or null
+  public_notice: { text: '', on: false }, // ---- announcements ---- login-page notice {text, on} (kept in memory too, see getPublicNotice)
   klipy_api_key: '',                 // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                // effective only when a KLIPY key is set
   // ---- image scan ---- AI check of sent photos (image-scan.js; manage_ai). On Node the classifier is a hook (none by default).
@@ -148,6 +149,21 @@ export function activeAnnouncement(t = Date.now()) {
   if (ends != null && t >= ends) return '';
   return text;
 }
+// ---- announcements ---- The login-page notice. Node has no Durable Object, so it is kept in memory and in a settings row.
+let publicNotice = null;
+export function getPublicNotice() {
+  if (!publicNotice) {
+    const v = getSetting('public_notice');
+    publicNotice = { text: String(v?.text ?? ''), on: !!v?.on };
+  }
+  return publicNotice;
+}
+export function setPublicNotice(v) {
+  publicNotice = { text: String(v.text ?? '').slice(0, 300), on: !!v.on };
+  setSetting('public_notice', publicNotice);
+  return publicNotice;
+}
+
 export function audit(adminId, action, targetType = null, targetId = null, details = {}) {
   db.prepare('INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)')
     .run(adminId, action, targetType, targetId, JSON.stringify(details), Date.now());

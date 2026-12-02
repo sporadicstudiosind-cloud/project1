@@ -1,0 +1,36 @@
+/* Announcements: feed panel, cards, reply boxes, the sidebar unread dot and the login-page notice. */
+.announce-card {
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  backdrop-filter: blur(6px);
+}
+.announce-title { margin: 0 0 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.announce-meta { font-size: 0.8rem; }
+.announce-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; margin: 6px 0; }
+.announce-text a { text-decoration: underline; }
+.announce-reply { margin-top: 10px; display: grid; gap: 6px; }
+.announce-reply-label { display: grid; gap: 4px; font-size: 0.9rem; }
+.announce-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.announce-staff { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.announce-replies { display: grid; gap: 8px; width: 100%; }
+.announce-reply-row { border-left: 2px solid color-mix(in srgb, currentColor 20%, transparent); padding-left: 10px; font-size: 0.92rem; }
+.announce-reply-row .announce-text { margin: 2px 0 0; }
+.announce-btn { position: relative; }
+.announce-dot {
+  position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent, #e0457b); box-shadow: 0 0 0 2px var(--surface, #fff);
+}
+.announce-glyph { font-size: 1.05rem; line-height: 1; }
+.announce-admin .field-row { display: flex; gap: 10px; align-items: center; }
+.announce-login-notice {
+  margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; font-size: 0.92rem; line-height: 1.4;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  overflow-wrap: anywhere;
+}
+.announce-login-notice.prominent { border-width: 2px; font-weight: 600; }
+.announce-login-notice .announce-text { margin: 0; }

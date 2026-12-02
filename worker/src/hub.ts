@@ -22,6 +22,9 @@ const SPECTATE_EVENTS = new Set(['message:new', 'message:updated', 'message:repl
 
 // Pending delivered receipts: key `${conversationId}:${userId}` → latest message id seen by that user.
 const PENDING_KEY = 'pendingDelivered';
+// ---- public notice ---- { text, on } shown on the login page (see setPublicNotice).
+const PUBLIC_NOTICE_KEY = 'publicNotice';
+export type PublicNotice = { text: string; on: boolean };
 const FLUSH_MS = 3000;
 type PendingMap = Record<string, { c: number; u: number; m: number }>;
 
@@ -162,6 +165,16 @@ export class ChatHub extends DurableObject<Env> {
   async broadcast(event: string, data: unknown) {
     const frame = JSON.stringify({ event, data });
     for (const ws of this.ctx.getWebSockets()) this.sendRaw(ws, frame);
+  }
+  // ---- public notice ---- the login-page notice lives in this object's own storage, not D1, so it still works while
+  // the D1 quota is spent. Read by GET /api/public/notice (index.ts), written by the admin route.
+  async setPublicNotice(notice: { text: string; on: boolean }): Promise<PublicNotice> {
+    const v: PublicNotice = { text: String(notice.text ?? '').slice(0, 300), on: !!notice.on };
+    await this.ctx.storage.put(PUBLIC_NOTICE_KEY, v);
+    return v;
+  }
+  async getPublicNotice(): Promise<PublicNotice> {
+    return (await this.ctx.storage.get<PublicNotice>(PUBLIC_NOTICE_KEY)) ?? { text: '', on: false };
   }
   /** Ids of users with at least one open socket. */
   async online(): Promise<number[]> {

@@ -404,6 +404,30 @@ db.exec(`UPDATE settings SET value = json_insert(value, '$.admin[#]', 'spectate_
   WHERE key = 'role_permissions' AND json_type(value, '$.admin') = 'array'
     AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.admin')) WHERE json_each.value = 'spectate_conversations');`);
 
+// ---- announcements ---- same as worker/migrations/0036_announcements.sql (idempotent): the feed, one reply per user, and
+// the mod grant of broadcast for saved role_permissions that predate it.
+db.exec(`CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY,
+  author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  ask_reply INTEGER NOT NULL DEFAULT 0,
+  reply_prompt TEXT,
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_announcements_live ON announcements(id) WHERE deleted_at IS NULL;
+CREATE TABLE IF NOT EXISTS announcement_replies (
+  announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (announcement_id, user_id)
+);`);
+db.exec(`UPDATE settings SET value = json_insert(value, '$.mod[#]', 'broadcast')
+  WHERE key = 'role_permissions' AND json_type(value, '$.mod') = 'array'
+    AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(settings.value, '$.mod')) WHERE json_each.value = 'broadcast');`);
+
 // ---- algo ---- same as worker/migrations/0023_suggestion_votes.sql (idempotent): one 👍/👎 per user per Suggestion box
 // message (value 1 or -1). Ranked by the Wilson score lower bound (algo/wilson.js).
 db.exec(`CREATE TABLE IF NOT EXISTS suggestion_votes (

@@ -1,4 +1,5 @@
 import { NotificationCenter } from './NotificationCenter'
+import { useAnnounceUnread } from '../announce' // ---- announcements ----
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { convTitle, nameIn, sortConversations, tabMatches, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
@@ -17,6 +18,7 @@ import { Icon, IconButton } from './Icon'
 import { FIcon } from './featureIcons'
 import './features.css'
 import './sidebar/sidebar.css'
+import './announce/announce.css' // ---- announcements ----
 import '../features2.css'
 // ---- v4:CLIENT-ADMIN imports ----
 import { can } from './admin/access'
@@ -36,6 +38,7 @@ const EMPTY_TAB_TEXT: Record<SidebarTab, string> = {
 
 export function Sidebar({ me, onDialog }: SidebarProps) {
   const state = useAppState()
+  const announceUnread = useAnnounceUnread(me.id) // ---- announcements ----
   const [filter, setFilter] = useState('')
   const [tab, setTab] = useState<SidebarTab>(readStoredTab)
   const [showArchived, setShowArchived] = useState(false)
@@ -183,6 +186,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
             <Icon name="users" />
           </IconButton>
           <NotificationCenter />
+          <AnnouncementsButton unread={announceUnread} onClick={() => onDialog({ kind: 'announcements' })} />
           <IconButton label="Settings" testid="settings-button" onClick={() => onDialog({ kind: 'settings' })}>
             <Icon name="sliders" />
           </IconButton>
@@ -284,5 +288,20 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
 
       <MeCard me={me} onOpenSettings={() => onDialog({ kind: 'settings' })} />
     </aside>
+  )
+}
+
+/** Megaphone: opens the Announcements panel. The dot shows while there is one the viewer has not opened the feed for. */
+function AnnouncementsButton({ unread, onClick }: { unread: boolean; onClick: () => void }) {
+  return (
+    <IconButton
+      label={unread ? 'Announcements (new)' : 'Announcements'}
+      testid="announcements-button"
+      className="announce-btn"
+      onClick={onClick}
+    >
+      <span className="announce-glyph" aria-hidden="true">📣</span>
+      {unread && <span className="announce-dot" data-testid="announcements-unread" aria-hidden="true" />}
+    </IconButton>
   )
 }

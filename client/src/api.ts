@@ -125,15 +125,16 @@ export interface ProfilePatch {
 export const api = {
   // ---- v3:SHELL ---- inviteCode is required by the server when registration is invite-only.
   register: (body: { username: string; password: string; displayName?: string; inviteCode?: string }) =>
-    req<{ user: Me }>('POST', '/auth/register', body),
+    req<{ user: Me; latestAnnouncementId?: number }>('POST', '/auth/register', body),
   login: (body: { username: string; password: string }) =>
-    req<{ user: Me }>('POST', '/auth/login', body),
+    req<{ user: Me; latestAnnouncementId?: number }>('POST', '/auth/login', body),
   logout: async () => {
     // Stop this browser receiving the account's pushes (needs the session, so it runs before sign-out).
     await import('./push').then((m) => m.disablePush()).catch(() => {})
     return req<void>('POST', '/auth/logout')
   },
-  me: () => req<{ user: Me }>('GET', '/auth/me'),
+  // latestAnnouncementId: the newest announcement id, for the unread dot (announce.ts).
+  me: () => req<{ user: Me; latestAnnouncementId?: number }>('GET', '/auth/me'),
   changePassword: (currentPassword: string, newPassword: string) =>
     req<void>('POST', '/auth/change-password', { currentPassword, newPassword }),
   deleteAccount: (password: string) => req<void>('DELETE', '/auth/account', { password }),

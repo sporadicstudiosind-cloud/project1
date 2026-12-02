@@ -28,6 +28,7 @@ import { EMBEDDED } from './embedded-assets';
 import { THEME_IDS } from './themes';
 import themeRoutes from './routes/themes';
 import suggestionRoutes from './routes/suggestions'; // ---- algo ----
+import announcementRoutes, { announcementAdminRoutes } from './routes/announcements'; // ---- announcements ----
 
 export { ChatHub } from './hub';
 
@@ -49,6 +50,19 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('X-Frame-Options', 'SAMEORIGIN');
+});
+
+// ---- public notice ----------------------------------------------------------------------------------------------
+// The login-page notice comes from the ChatHub's own storage, never D1, so it still shows while the D1 quota is spent.
+// Mounted before the maintenance gate below, which reads D1. No auth, no D1: the whole route is one DO read.
+app.get('/api/public/notice', async (c) => {
+  c.header('Cache-Control', 'public, max-age=30');
+  try {
+    return c.json(await hub(c.env).getPublicNotice());
+  } catch (err) {
+    console.warn('[public-notice] read failed', (err as Error)?.message);
+    return c.json({ text: '', on: false });
+  }
 });
 
 // ---- maintenance -------------------------------------------------------------------------------------------------
@@ -109,6 +123,7 @@ app.get('/api/meta', async (c) => {
 
 app.route('/api/auth', authRoutes);
 app.route('/api/themes', themeRoutes);
+app.route('/api/announcements', announcementRoutes); // ---- announcements ----
 app.route('/api/users', userRoutes);
 app.route('/', suggestionRoutes); // ---- algo ---- full paths: /api/conversations/:id/top, .../messages/:mid/vote (before messages)
 app.route('/api/conversations/:id/messages', messageRoutes);
@@ -119,6 +134,7 @@ app.route('/', emojiRoutes); // ---- emoji ---- GET /api/emoji, POST/DELETE /api
 app.route('/api/admin/conversations', adminConversationRoutes); // list filters + detail view; unmatched paths fall through
 app.route('/api/admin/messages', deletedMessageRoutes); // ---- deleted retention ---- GET /:id/deleted; the rest falls through
 app.route('/api/admin/graph', graphRoutes); // ---- graph ---- social graph (view_user_graph)
+app.route('/api/admin/announcements', announcementAdminRoutes); // ---- announcements ---- broadcast only; before the admin router
 app.route('/api/admin', adminRoutes);
 app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)

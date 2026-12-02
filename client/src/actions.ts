@@ -12,6 +12,7 @@ import { clearDraftsFor } from './drafts'
 import { fetchSpectatePage } from './spectateApi' // ---- spectate ----
 // ---- v3:COMPOSER ----
 import { describeSendError, isPolicyRejection } from './composerErrors'
+import { setLatestAnnouncementId } from './announce' // ---- announcements ----
 // ---- end v3:COMPOSER ----
 
 const PAGE_SIZE = 50
@@ -316,7 +317,9 @@ export const actions = {
   async bootstrap(): Promise<void> {
     let user: Me | null = null
     try {
-      user = (await api.me()).user
+      const res = await api.me()
+      user = res.user
+      setLatestAnnouncementId(res.latestAnnouncementId) // ---- announcements ----
     } catch {
       user = null
     }
@@ -329,21 +332,23 @@ export const actions = {
 
   async login(username: string, password: string): Promise<void> {
     void requestNotificationPermission()
-    const { user } = await api.login({ username, password })
+    const { user, latestAnnouncementId } = await api.login({ username, password })
     store.dispatch({ type: 'me', me: user })
+    setLatestAnnouncementId(latestAnnouncementId) // ---- announcements ----
     await afterAuth()
   },
 
   // ---- v3:SHELL ----
   async register(username: string, password: string, displayName?: string, inviteCode?: string): Promise<void> {
     void requestNotificationPermission()
-    const { user } = await api.register({
+    const { user, latestAnnouncementId } = await api.register({
       username,
       password,
       ...(displayName ? { displayName } : {}),
       ...(inviteCode ? { inviteCode } : {}),
     })
     store.dispatch({ type: 'me', me: user })
+    setLatestAnnouncementId(latestAnnouncementId) // ---- announcements ----
     await afterAuth()
   },
 

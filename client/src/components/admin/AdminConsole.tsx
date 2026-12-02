@@ -31,6 +31,7 @@ import { InsightsTab } from './InsightsTab'
 import { InvitesTab } from './InvitesTab'
 // ---- end v3:ADMIN-FEAT tabs ----
 import { Icon, IconButton } from '../Icon'
+import { AnnouncementsAdmin } from '../announce/AnnouncementsAdmin' // ---- announcements ----
 
 /** Core sections. ADMIN-FEAT adds its keys inside the marked block. */
 export type AdminTab =
@@ -151,7 +152,8 @@ const TABS: TabDef[] = [
     visible: (me) => can(me, 'manage_invites'),
     render: (c) => (<>{SETTINGS_PAGE('signups')(c)}{gap}<InvitesTab onTab={c.openTab} /></>),
   },
-  { key: 'announce', label: 'Announcements', group: 'settings', hint: 'Site-wide announcement and maintenance mode', visible: (me) => can(me, 'broadcast') || can(me, 'manage_settings'), render: SETTINGS_PAGE('announce') },
+  // ---- announcements ---- posting, the login notice and recent posts need broadcast; the banner text and schedule need manage_settings.
+  { key: 'announce', label: 'Announcements', group: 'settings', hint: 'Post announcements, the login-page notice and the site banner', visible: (me) => can(me, 'broadcast') || can(me, 'manage_settings'), render: (c) => (<>{can(c.me, 'broadcast') && <AnnouncementsAdmin />}{can(c.me, 'manage_settings') && (<>{can(c.me, 'broadcast') && gap}{SETTINGS_PAGE('announce')(c)}</>)}</>) },
   {
     key: 'look', label: 'Appearance & media', group: 'settings', hint: 'Name, colours, themes, custom emoji, GIF search and voice message clean-up',
     visible: (me) => can(me, 'manage_settings') || can(me, 'manage_ai') || can(me, 'delete_messages'),

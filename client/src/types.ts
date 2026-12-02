@@ -108,6 +108,7 @@ export type Dialog =
   | { kind: 'admin'; /** Opens the Users section with this person's drawer. */ userId?: number }
   | { kind: 'discover' }
   | { kind: 'saved' }
+  | { kind: 'announcements' } // ---- announcements ----
 
 // ---- admin & moderation ----
 // ---- v4:CLIENT-ADMIN ----

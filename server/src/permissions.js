@@ -21,6 +21,7 @@ export const OWNER_ONLY = Object.freeze(['manage_permissions', 'manage_safety', 
 const MOD_DEFAULTS = Object.freeze([
   'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
   'view_deleted_messages', // ---- deleted retention ----
+  'broadcast', // ---- announcements ---- mods post and delete announcements by default
 ]);
 
 // Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.

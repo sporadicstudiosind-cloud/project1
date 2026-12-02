@@ -23,6 +23,7 @@ export const OWNER_ONLY = ['manage_permissions', 'manage_safety', 'transfer_owne
 export const MOD_DEFAULTS: readonly PermKey[] = [
   'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
   'view_deleted_messages', // ---- deleted retention ----
+  'broadcast', // ---- announcements ---- mods post and delete announcements by default
 ];
 
 export interface RolePermissions { admin: string[]; mod: string[] }

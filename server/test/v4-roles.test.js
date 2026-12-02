@@ -73,8 +73,9 @@ describe('Me.permissions', () => {
     expect(admin.permissions).not.toContain('transfer_ownership');
 
     const mod = (await modU.agent.get('/api/auth/me')).body.user;
+    // broadcast is a mod default now (announcements feed; see worker/migrations/0036).
     expect(mod.permissions.sort()).toEqual([
-      'delete_messages', 'hide_messages', 'logout_users', 'review_flags', 'suspend_users', 'view_audit', 'view_dashboard', 'view_deleted_messages',
+      'broadcast', 'delete_messages', 'hide_messages', 'logout_users', 'review_flags', 'suspend_users', 'view_audit', 'view_dashboard', 'view_deleted_messages',
       'view_users',
     ]);
 
@@ -126,7 +127,7 @@ describe('permission 403s for a mod', () => {
   it('is refused routes outside its grants with the permission named', async () => {
     expect((await modU.agent.patch('/api/admin/settings').send({ app_name: 'Nope' }))).toMatchObject({ status: 403, body: PERM_ERR('manage_settings') });
     expect((await modU.agent.post('/api/admin/invites').send({}))).toMatchObject({ status: 403, body: PERM_ERR('manage_invites') });
-    expect((await modU.agent.post('/api/admin/broadcast').send({ text: 'hi' }))).toMatchObject({ status: 403, body: PERM_ERR('broadcast') });
+    // Mods hold broadcast by default, so the announcement routes are open to them; the legacy banner route is too.
     expect((await modU.agent.get('/api/admin/conversations'))).toMatchObject({ status: 403, body: PERM_ERR('view_conversations') });
     expect((await modU.agent.get('/api/admin/audit').query({ format: 'csv' }))).toMatchObject({ status: 403, body: PERM_ERR('export_data') });
     expect((await patchUser(modU, userC.user.id, { role: 'user' }))).toMatchObject({ status: 403, body: PERM_ERR('manage_roles') });

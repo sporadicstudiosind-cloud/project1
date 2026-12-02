@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
 import { HttpError, tokenFromReq } from './middleware.js';
 import { verifyToken, tokenMatchesUser } from './security.js';
-import { getSetting, getRegistrationMode, activeAnnouncement } from './settings.js';
+import { getSetting, getRegistrationMode, activeAnnouncement, getPublicNotice } from './settings.js';
 import { isSiteAdmin } from './permissions.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
@@ -29,6 +29,7 @@ import { defaultTheme } from './themes.js';
 import { anyProviderConfigured, configuredProviderLabels } from './ai-providers.js';
 import themesRouter from './routes/themes.js';
 import suggestionsRouter from './routes/suggestions.js'; // ---- algo ----
+import { announcementsRouter, announcementsAdminRouter } from './routes/announcements.js'; // ---- announcements ----
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(here, '..', 'data', 'uploads');
@@ -81,10 +82,13 @@ export function createApp({ io } = {}) {
       pushEnabled: !!vapidConfig('https://localhost'),
     });
   });
+  // ---- public notice ---- no auth and no D1 work beyond the in-memory copy; mounted before the maintenance gate.
+  app.get('/api/public/notice', (_req, res) => { res.set('Cache-Control', 'public, max-age=30'); res.json(getPublicNotice()); });
   app.use('/api', maintenanceGate);
   app.use(scheduleRouter); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
   app.use('/api/auth', authRouter);
   app.use('/api/themes', themesRouter);
+  app.use('/api/announcements', announcementsRouter); // ---- announcements ----
   app.use('/api/users', usersRouter);
   app.use('/api', suggestionsRouter); // ---- algo ---- /conversations/:id/top, /conversations/:id/messages/:mid/vote
   app.use('/api/conversations/:id/messages', messagesRouter);
@@ -95,6 +99,7 @@ export function createApp({ io } = {}) {
   app.use('/api/admin/conversations', adminConversationsRouter); // list filters + detail view; unmatched paths fall through to adminRouter
   app.use('/api/admin/messages', deletedMessagesRouter); // ---- deleted retention ---- GET /:id/deleted; the rest falls through
   app.use('/api/admin/graph', graphRouter); // ---- graph ---- social graph (view_user_graph)
+  app.use('/api/admin/announcements', announcementsAdminRouter); // ---- announcements ---- broadcast only
   app.use('/api/admin', adminRouter);
   app.use(featuresRouter);
   app.use(gifsRouter);

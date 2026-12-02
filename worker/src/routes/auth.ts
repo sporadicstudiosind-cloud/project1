@@ -15,6 +15,7 @@ import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
 import { wakeAccountPurge } from '../hub'; // ---- account purge ----
+import { latestAnnouncementId } from './announcements'; // ---- announcements ----
 
 const r = new Hono<AppEnv>();
 
@@ -169,7 +170,7 @@ r.post('/register', async (c) => {
   }
   await linkDevice(db, deviceId, user.id);
   await setSession(c, user.id);
-  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) }, 201);
+  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)), latestAnnouncementId: await latestAnnouncementId(c.env) }, 201);
 });
 
 // POST /api/auth/login
@@ -192,7 +193,7 @@ r.post('/login', async (c) => {
   await linkDevice(c.env.DB, loginDevice, user.id);
   if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
   await setSession(c, user.id);
-  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)) });
+  return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)), latestAnnouncementId: await latestAnnouncementId(c.env) });
 });
 
 // POST /api/auth/logout
@@ -206,7 +207,8 @@ r.get('/me', requireAuth, async (c) => {
   const me = c.get('user');
   // Session refresh: throttled to one write per device+user per day (and per isolate memo), after the response.
   later(c, linkDevice(c.env.DB, ensureDevice(c), me.id));
-  return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me)) });
+  // ---- announcements ---- latest id for the unread dot (cached per isolate, see routes/announcements.ts)
+  return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me)), latestAnnouncementId: await latestAnnouncementId(c.env) });
 });
 
 // POST /api/auth/change-password

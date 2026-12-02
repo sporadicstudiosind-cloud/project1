@@ -1,10 +1,14 @@
 import { PrivacyLink } from './PrivacyPolicy'
 import { TermsLink } from './TermsOfService'
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { actions } from '../actions'
-import { errorMessage } from '../api'
+import { ApiError, errorMessage } from '../api'
+import type { PublicNotice } from '../announce'
 import { takeBanNotice } from '../modstate'
 import { useServerMeta } from './shell/meta'
+import { fetchPublicNotice, readCachedNotice } from './shell/publicNotice'
+import { RichText } from './announce/richText'
+import './announce/announce.css'
 import './shell/shell.css'
 
 type Mode = 'login' | 'register'
@@ -34,6 +38,24 @@ export function AuthPage() {
   // Shows "This account has been banned" when a banned session was logged out locally.
   const [error, setError] = useState<string | null>(() => takeBanNotice())
   const [busy, setBusy] = useState(false)
+  // ---- login notice ---- the fetched notice, or the cached one until the fetch answers (or if it fails).
+  const [notice, setNotice] = useState<PublicNotice | null>(() => readCachedNotice())
+  // Set when a sign-in or sign-up request fails with 500/503: the notice then shows prominently.
+  const [outage, setOutage] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchPublicNotice()
+      .then((n) => {
+        if (!cancelled && n) setNotice(n)
+      })
+      .catch(() => {
+        // Keep the cached notice (if any).
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const closed = meta.registrationMode === 'closed'
   // Registration can be closed by the admin; then the form is login only.
@@ -45,6 +67,7 @@ export function AuthPage() {
     if (busy) return
     setBusy(true)
     setError(null)
+    setOutage(false)
     try {
       if (isRegister) {
         await actions.register(
@@ -58,6 +81,7 @@ export function AuthPage() {
       }
     } catch (err) {
       setError(errorMessage(err))
+      setOutage(err instanceof ApiError && (err.status === 500 || err.status === 503))
       setBusy(false)
     }
   }
@@ -86,6 +110,16 @@ export function AuthPage() {
           </div>
           <h1>{meta.appName}</h1>
         </div>
+
+        {notice?.on && notice.text && (
+          <div
+            className={`announce-login-notice${outage ? ' prominent' : ''}`}
+            role={outage ? 'alert' : 'status'}
+            data-testid="auth-public-notice"
+          >
+            <RichText text={notice.text} />
+          </div>
+        )}
 
         {meta.maintenance.on && (
           <div className="auth-notice warn" role="status" data-testid="auth-maintenance">
