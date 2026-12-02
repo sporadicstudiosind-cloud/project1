@@ -203,7 +203,8 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
         cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived, cm.nickname
       FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L}
         AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),
-    all<any>(db, `SELECT m.* FROM messages m JOIN (SELECT conversation_id, MAX(id) AS id FROM messages WHERE conversation_id IN ${L} GROUP BY conversation_id) x ON x.id = m.id`, J),
+    // One index seek per conversation (the GROUP BY form read every message of every conversation).
+    all<any>(db, `SELECT m.* FROM json_each(?) j JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE conversation_id = j.value)`, J),
     all<any>(db, `SELECT m.conversation_id, COUNT(*) AS n FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
       WHERE m.conversation_id IN ${L} AND m.id > cm.last_read_message_id AND m.user_id != ? AND m.deleted_at IS NULL AND m.kind = 'user' GROUP BY m.conversation_id`, viewerId, J, viewerId),
     all<any>(db, `SELECT * FROM messages WHERE conversation_id IN ${L} AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC`, J),
