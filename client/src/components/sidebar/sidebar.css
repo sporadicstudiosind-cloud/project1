@@ -373,3 +373,7 @@ ul.chips {
 .modal-foot-hint {
   margin-right: auto;
 }
+
+/* Toolbar: the logo must never squash when the icon row is crowded; icons scroll instead of overflowing. */
+.brand { flex-shrink: 0; }
+.brand-mark { flex-shrink: 0; min-width: 28px; }
