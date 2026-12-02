@@ -29,6 +29,7 @@ import { EmojiGlyph } from '../customEmoji'
 import { Lightbox } from './chat/Lightbox'
 import {
   confirmDelete,
+  confirmPurge,
   copyText,
   dispatchQuote,
   messageLink,
@@ -47,7 +48,7 @@ import { SuggestionVotes } from './chat/SuggestionVotes' // ---- algo ----
 import { quickReactions, recordEmojiUse } from '../lib/frecency' // ---- algo ----
 import '../chatfx.css'
 // ---- v4:CLIENT-ADMIN imports ----
-import { isStaff } from './admin/access'
+import { can, isStaff } from './admin/access'
 import { RoleBadge } from './RoleBadge'
 // ---- end v4:CLIENT-ADMIN imports ----
 
@@ -117,7 +118,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readO
   // Bumps when the message is deleted or hidden, so the body crossfades (see data-bump in motion.css).
   const goneBump = useBump(!!msg.deleted || hiddenForMe)
   const canChange = mine && !msg.deleted && !pending && !failed && !readOnly
-  const hasActions = !msg.deleted && !pending && !failed && !editing
+  const hasActions = (!msg.deleted || can(me, 'delete_messages')) && !pending && !failed && !editing
   const canPin = canPinIn(conv) && !readOnly
 
   const run = async (fn: () => Promise<void>) => {
@@ -236,6 +237,17 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readO
             return
           }
           await run(() => actions.deleteMessage(conv.id, msg.id))
+        })()
+        break
+      case 'purge':
+        void (async () => {
+          if (!(await confirmPurge())) return
+          try {
+            await adminApi.purgeMessage(msg.id)
+            toast.success('Deleted permanently')
+          } catch (err) {
+            toast.error(errorMessage(err))
+          }
         })()
         break
       case 'report':

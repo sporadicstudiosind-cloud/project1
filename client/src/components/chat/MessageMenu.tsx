@@ -25,6 +25,7 @@ export type MessageAction =
   | 'hide'
   | 'delete'
   | 'select'
+  | 'purge'
   | 'report'
 
 export type MenuItem = UiMenuItem
@@ -41,7 +42,13 @@ export function messageMenuItems(
   run: (action: MessageAction) => void,
   readOnly = false,
 ): MenuItem[] {
-  if (msg.deleted || msg.pending) return []
+  if (msg.pending) return []
+  // Deleted: staff who can delete get one more step, removing the "Message deleted" placeholder for good.
+  if (msg.deleted) {
+    return msg.id > 0 && can(me, 'delete_messages')
+      ? [{ label: 'Delete permanently', icon: 'trash', testid: 'msg-action-purge', danger: true, onSelect: () => run('purge') }]
+      : []
+  }
   const mine = msg.userId === me.id
   const canPin = conv.type === 'dm' || conv.myRole === 'owner' || conv.myRole === 'admin'
   const hasBody = msg.body.trim().length > 0
@@ -196,6 +203,16 @@ export async function confirmDelete(): Promise<boolean> {
     title: 'Delete this message?',
     body: 'It will be removed for everyone in this conversation. This cannot be undone.',
     confirmLabel: 'Delete',
+    danger: true,
+  })
+}
+
+/** Permanent delete confirm. */
+export async function confirmPurge(): Promise<boolean> {
+  return confirmDialog({
+    title: 'Delete permanently?',
+    body: 'Removes the "Message deleted" placeholder and the copy kept for staff. This cannot be undone.',
+    confirmLabel: 'Delete permanently',
     danger: true,
   })
 }

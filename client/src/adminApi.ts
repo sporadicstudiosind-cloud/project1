@@ -183,6 +183,7 @@ export const adminApi = {
       `/admin/conversations/${id}/messages${qs({ before: opts.before, limit: opts.limit, reason: opts.reason })}`,
     ),
   deleteMessage: (id: number) => req<void>('DELETE', `/admin/messages/${id}`),
+  purgeMessage: (id: number) => req<void>('DELETE', `/admin/messages/${id}/permanent`),
   setMessageHidden: (id: number, hidden: boolean) =>
     req<unknown>('POST', `/admin/messages/${id}/hide`, { hidden }),
 

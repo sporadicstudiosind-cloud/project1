@@ -1350,6 +1350,23 @@ router.delete('/messages/:id', requirePerm('delete_messages'), (req, res) => {
   res.status(204).end();
 });
 
+// DELETE /messages/:id/permanent: removes an already-deleted message row for good, plus the kept staff copy.
+router.delete('/messages/:id/permanent', requirePerm('delete_messages'), (req, res) => {
+  const mid = parseId(req.params.id);
+  const row = msgRow(mid);
+  if (!row) throw new HttpError(404, 'Message not found');
+  if (row.deleted_at == null) throw new HttpError(409, 'Delete the message first');
+  assertMessageReach(req.user, row.user_id, 'delete_messages');
+  tx(() => {
+    db.prepare('DELETE FROM deleted_messages WHERE message_id = ?').run(mid);
+    db.prepare('DELETE FROM messages WHERE id = ?').run(mid);
+    audit(req.user.id, 'message.purge', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id });
+  });
+  const io = ioOf(req);
+  if (io) emitToConversation(io, row.conversation_id, 'message:removed', { conversationId: row.conversation_id, messageId: mid });
+  res.status(204).end();
+});
+
 // POST /messages/:id/hide {hidden}
 router.post('/messages/:id/hide', requirePerm('hide_messages'), validate(hideSchema), (req, res) => {
   const mid = parseId(req.params.id);

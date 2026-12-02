@@ -1304,6 +1304,26 @@ r.delete('/messages/:id', requirePerm('delete_messages'), async (c) => {
   return c.body(null, 204);
 });
 
+// DELETE /messages/:id/permanent (delete_messages): removes an already-deleted message's placeholder row for good, plus
+// the kept staff copy. Replies keep working (reply_to_id SET NULL), reactions/bookmarks cascade. Two queries + one batch.
+r.delete('/messages/:id/permanent', requirePerm('delete_messages'), async (c) => {
+  const env = c.env;
+  const db = env.DB;
+  const mid = idParam(c, 'id');
+  const row = await msgRow(db, mid);
+  if (!row) throw new HttpError(404, 'Message not found');
+  if (row.deleted_at == null) throw new HttpError(409, 'Delete the message first');
+  const actor = c.get('user');
+  await assertMessageReach(c, [row.user_id], 'delete_messages');
+  await batch(db, [
+    stmt(db, 'DELETE FROM deleted_messages WHERE message_id = ?', mid),
+    stmt(db, 'DELETE FROM messages WHERE id = ?', mid),
+    auditStmt(env, actor.id, 'message.purge', 'message', mid, { conversationId: row.conversation_id, authorId: row.user_id }),
+  ]);
+  await emitToConversation(env, row.conversation_id, 'message:removed', { conversationId: row.conversation_id, messageId: mid });
+  return c.body(null, 204);
+});
+
 // POST /messages/:id/hide {hidden} (hide_messages)
 r.post('/messages/:id/hide', requirePerm('hide_messages'), async (c) => {
   const env = c.env;

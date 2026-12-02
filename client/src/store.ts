@@ -81,6 +81,7 @@ export type Action =
   | { type: 'messagesLoaded'; conversationId: number; messages: Message[]; hasMore: boolean; prepend: boolean }
   | { type: 'messageArrived'; message: Message; myId: number; countUnread: boolean }
   | { type: 'messageUpdated'; message: Message }
+  | { type: 'messageRemoved'; conversationId: number; messageId: number }
   | { type: 'memberRead'; conversationId: number; userId: number; messageId: number }
   | { type: 'memberDelivered'; conversationId: number; userId: number; messageId: number }
   | { type: 'typing'; conversationId: number; userId: number; displayName: string; isTyping: boolean; at: number }
@@ -191,6 +192,8 @@ function dropPendingEcho(state: State, message: Message): State {
 
 function composerReducer(state: State, action: Action): State | null {
   switch (action.type) {
+    case 'messageRemoved':
+      return withItems(state, action.conversationId, (items) => items.filter((x) => x.id !== action.messageId))
     case 'pendingAdd':
       return withItems(state, action.message.conversationId, (items) => [...items, action.message])
     case 'pendingRemove':

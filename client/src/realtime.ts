@@ -71,6 +71,8 @@ export function startRealtime(): () => void {
   }
 
   const onMessageUpdated = (m: Message) => store.dispatch({ type: 'messageUpdated', message: m })
+  const onMessageRemoved = (p: { conversationId: number; messageId: number }) =>
+    store.dispatch({ type: 'messageRemoved', conversationId: p.conversationId, messageId: p.messageId })
 
   // A reply was sent or deleted: patch the parent's "N Replies" count in the loaded transcript (no-op when not loaded).
   const onMessageReplies = (p: { conversationId: number; messageId: number; replyCount: number }) => {
@@ -154,6 +156,7 @@ export function startRealtime(): () => void {
   socket.on('connect', onConnect)
   socket.on('message:new', onMessageNew)
   socket.on('message:updated', onMessageUpdated)
+  socket.on('message:removed', onMessageRemoved)
   socket.on('message:replies', onMessageReplies)
   socket.on('conversation:new', onConversationNew)
   socket.on('conversation:updated', onConversationUpdated)
@@ -182,6 +185,7 @@ export function startRealtime(): () => void {
     socket.off('connect', onConnect)
     socket.off('message:new', onMessageNew)
     socket.off('message:updated', onMessageUpdated)
+    socket.off('message:removed', onMessageRemoved)
     socket.off('message:replies', onMessageReplies)
     socket.off('conversation:new', onConversationNew)
     socket.off('conversation:updated', onConversationUpdated)
