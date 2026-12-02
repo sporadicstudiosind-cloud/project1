@@ -51,7 +51,7 @@ const mod = () => import('../moderation.js');
 // Throttle for the view_conversation audit: one entry per admin per conversation per hour.
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map();
-const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key']);
+const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key', 'cf_analytics_token']);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // Upper bound on CSV exports (users, audit) so one request cannot read the whole database into memory.
@@ -438,6 +438,7 @@ const settingsSchema = z.strictObject({
   moderation_fallback: z.boolean().optional(),
   gemini_api_key: z.string().trim().max(200).optional(), // write-only
   klipy_api_key: z.string().trim().max(200).optional(), // write-only
+  cf_analytics_token: z.string().trim().max(200).optional(), // write-only
   gifs_enabled: z.boolean().optional(),
   gemini_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
   // ---- image scan ---- (manage_ai)

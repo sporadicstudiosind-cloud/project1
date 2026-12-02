@@ -23,7 +23,7 @@
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // Optional file storage via R2 binding (if your account can enable R2 without a card):
   // "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "sillychat-uploads" }],
-  "vars": { "STORAGE_DRIVER": "d1", "PUBLIC_URL": "" } // d1 = files stored in the database (≤1.5 MB each). Switch to "s3" (Backblaze B2) or "r2" later.
+  "vars": { "STORAGE_DRIVER": "d1", "PUBLIC_URL": "", "CF_ACCOUNT_ID": "666faa1805da875189dd09c7a9735172", "D1_DATABASE_ID": "6f5622ba-6de9-467d-865f-87baf6154b75" } // d1 = files stored in the database (≤1.5 MB each). Switch to "s3" (Backblaze B2) or "r2" later.
   // Secrets (npx wrangler secret put NAME): JWT_SECRET, S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
   // and optionally OPENROUTER_API_KEY, GEMINI_API_KEY (these can also be set in Admin → Settings).
 }

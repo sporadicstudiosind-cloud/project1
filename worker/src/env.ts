@@ -11,6 +11,8 @@ export interface Env {
   JWT_SECRET?: string;
   PUBLIC_URL?: string;
   STORAGE_DRIVER?: 'r2' | 's3' | 'd1';
+  CF_ACCOUNT_ID?: string;        // for the D1 usage card (Cloudflare GraphQL analytics)
+  D1_DATABASE_ID?: string;
   S3_ENDPOINT?: string;          // e.g. https://s3.us-west-004.backblazeb2.com
   S3_BUCKET?: string;
   S3_REGION?: string;

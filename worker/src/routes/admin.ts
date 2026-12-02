@@ -59,7 +59,7 @@ const HOUR = 3600e3;
 // Throttle for the view_conversation audit: one entry per admin, conversation and reason per hour (per isolate).
 const VIEW_AUDIT_MS = 60 * 60 * 1000;
 const viewLog = new Map<string, number>();
-const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key']);
+const SECRET_SETTINGS = new Set(['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key', 'cf_analytics_token']);
 const PROVIDERS = ['workers_ai', 'openrouter', 'gemini', 'groq', 'cerebras', 'mistral'] as const;
 /** Audit actions that count toward safety_destructive_per_hour and trigger staff:action to the owner. */
 const DESTRUCTIVE = ['user.ban', 'user.suspend', 'user.delete', 'message.delete'] as const;
@@ -354,6 +354,7 @@ const settingsSchema = z.strictObject({
   moderation_fallback: z.boolean().optional(),
   gemini_api_key: z.string().trim().max(200).optional(), // write-only
   klipy_api_key: z.string().trim().max(200).optional(), // write-only
+  cf_analytics_token: z.string().trim().max(200).optional(), // write-only
   gifs_enabled: z.boolean().optional(),
   gemini_model: z.string().trim().min(1).max(120).regex(/^[\w.\-/:]+$/, 'invalid model id').optional(),
   workers_ai_model: z.string().trim().min(1).max(120).regex(/^[@\w.\-/:]+$/, 'invalid model id').optional(),

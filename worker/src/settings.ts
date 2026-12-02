@@ -72,6 +72,7 @@ export const SETTING_DEFAULTS = {
   default_theme: 'bubblegum',           // theme for accounts set to Auto
   voice_retention_hours: 0,             // ---- media ---- 0 = keep voice messages forever; else auto-delete after N hours (max 8760)
   themes_unlock_all: false,             // everyone gets every theme without unlocking          // users may change their own @handle (PATCH /api/users/me {username})
+  cf_analytics_token: '',               // Cloudflare API token (Account Analytics: Read) for the D1 usage card. Write-only.
   klipy_api_key: '',                    // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                   // effective only when a KLIPY key is set
   // ---- image scan ---- AI check of sent photos (image-scan.ts; manage_ai). Needs moderation_enabled and the AI binding.
@@ -84,7 +85,7 @@ export const SETTING_DEFAULTS = {
 };
 export type Settings = typeof SETTING_DEFAULTS;
 export type SettingKey = keyof Settings;
-const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key'] as const;
+const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key', 'cf_analytics_token'] as const;
 const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'closed'];
 
 /** Load all settings in one query. Env secrets fill in API keys that weren't set in the admin UI. */
@@ -139,6 +140,7 @@ export async function getPublicSettings(env: Env, preloaded?: Settings) {
     mistral_key_set: !!s.mistral_api_key, mistral_key_hint: hint(s.mistral_api_key),
     // KLIPY: last 4 characters only in the hint.
     klipy_key_set: !!s.klipy_api_key, klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : '',
+    cf_analytics_key_set: !!s.cf_analytics_token, cf_analytics_key_hint: s.cf_analytics_token ? `…${s.cf_analytics_token.slice(-4)}` : '',
     workers_ai_available: !!env.AI,
     image_ai_scanned_today: s.image_ai_usage?.day === new Date().toISOString().slice(0, 10) ? Number(s.image_ai_usage.count) || 0 : 0, // ---- image scan ----
   });

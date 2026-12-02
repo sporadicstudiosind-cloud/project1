@@ -1,4 +1,4 @@
-import { permissionsFor, basePermissionsFor } from '../settings';
+import { permissionsFor, basePermissionsFor, getAllSettings } from '../settings';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
@@ -83,6 +83,41 @@ r.get('/storage', async (c) => {
 r.get('/account-purge', async (c) => {
   if (c.get('user').role !== 'owner') throw new HttpError(403, 'Only the owner can see this');
   return c.json(await purgeStatus(c.env));
+});
+
+// D1 usage today (free tier: 5M rows read, 100k rows written per day, reset at 00:00 UTC), from Cloudflare's GraphQL
+// analytics. Costs no D1 reads; one external call, cached 5 minutes per isolate.
+const D1_READ_LIMIT = 5_000_000;
+const D1_WRITE_LIMIT = 100_000;
+let d1UsageCache: { at: number; body: unknown } | null = null;
+r.get('/d1-usage', async (c) => {
+  const s = await getAllSettings(c.env);
+  const token = s.cf_analytics_token;
+  const base = { readLimit: D1_READ_LIMIT, writeLimit: D1_WRITE_LIMIT, resetsAt: Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1) };
+  if (!token || !c.env.CF_ACCOUNT_ID) return c.json({ ...base, configured: false });
+  if (d1UsageCache && Date.now() - d1UsageCache.at < 5 * 60_000) return c.json(d1UsageCache.body);
+  const today = new Date().toISOString().slice(0, 10);
+  const query = `query($a: String!, $d: Date!) { viewer { accounts(filter: { accountTag: $a }) {
+    d1AnalyticsAdaptiveGroups(limit: 10000, filter: { date: $d }) { sum { rowsRead rowsWritten readQueries writeQueries } } } } }`;
+  let body: any;
+  try {
+    const res = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query, variables: { a: c.env.CF_ACCOUNT_ID, d: today } }),
+    });
+    const json: any = await res.json();
+    if (!res.ok || json.errors?.length) {
+      return c.json({ ...base, configured: true, error: json.errors?.[0]?.message ?? `Cloudflare returned ${res.status}` });
+    }
+    const groups: any[] = json.data?.viewer?.accounts?.[0]?.d1AnalyticsAdaptiveGroups ?? [];
+    const sum = (k: string) => groups.reduce((n, g) => n + Number(g.sum?.[k] ?? 0), 0);
+    body = { ...base, configured: true, rowsRead: sum('rowsRead'), rowsWritten: sum('rowsWritten'), readQueries: sum('readQueries'), writeQueries: sum('writeQueries'), fetchedAt: Date.now() };
+  } catch (err) {
+    return c.json({ ...base, configured: true, error: (err as Error)?.message ?? 'Could not reach Cloudflare' });
+  }
+  d1UsageCache = { at: Date.now(), body };
+  return c.json(body);
 });
 
 r.get('/status', async (c) => {

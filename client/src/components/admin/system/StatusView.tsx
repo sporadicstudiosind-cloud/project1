@@ -6,6 +6,7 @@ import { fmtDateTime, relativeTime, useLoader } from '../shared'
 import { fmtBytes, nf, Tile } from '../analytics/charts'
 import { Section } from '../analytics/parts'
 import { systemApi, type SystemStatus, type WakeJob } from './types'
+import { D1UsageCard } from './D1Usage'
 
 const REFRESH_MS = 30_000
 const at = (t: number | null) => (t ? `${fmtDateTime(t)} (${relativeTime(t)})` : '—')
@@ -50,6 +51,8 @@ export function StatusView() {
     <div className="an-view" data-testid="system-status">
       <p className="an-note">Refreshes every 30 seconds while this tab is open. Booleans only: no keys or secrets are ever shown here.</p>
       {error && <div className="form-error" role="alert">{error}</div>}
+
+      <D1UsageCard />
 
       <Section title="Deploy">
         {s.runtime === 'workers' ? (

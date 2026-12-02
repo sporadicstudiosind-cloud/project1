@@ -43,6 +43,7 @@ export const SETTING_DEFAULTS = {
   announcement_starts_at: null,      // ms epoch or null: announcement is only public inside [starts, ends)
   announcement_ends_at: null,        // ms epoch or null
   public_notice: { text: '', on: false }, // ---- announcements ---- login-page notice {text, on} (kept in memory too, see getPublicNotice)
+  cf_analytics_token: '',            // Cloudflare analytics token (worker only; unused on Node). Write-only.
   klipy_api_key: '',                 // KLIPY GIF key (write-only; env fallback KLIPY_API_KEY). Never returned.
   gifs_enabled: true,                // effective only when a KLIPY key is set
   // ---- image scan ---- AI check of sent photos (image-scan.js; manage_ai). On Node the classifier is a hook (none by default).
@@ -129,12 +130,13 @@ export function getPublicSettings() {
     extra[`${n}_key_hint`] = hint(s[`${n}_api_key`] || '');
   }
   return {
-    ...s, openrouter_api_key: undefined, gemini_api_key: undefined, klipy_api_key: undefined, ai_usage: undefined,
+    ...s, openrouter_api_key: undefined, gemini_api_key: undefined, klipy_api_key: undefined, cf_analytics_token: undefined, ai_usage: undefined,
     image_ai_usage: undefined, // ---- image scan ----
     image_ai_scanned_today: s.image_ai_usage?.day === new Date().toISOString().slice(0, 10) ? Number(s.image_ai_usage.count) || 0 : 0,
     ...extra,
     openrouter_key_set: !!k, openrouter_key_hint: hint(k), gemini_key_set: !!g, gemini_key_hint: hint(g),
     // KLIPY: the hint shows only the last 4 characters (the key may come from the env fallback).
+    cf_analytics_key_set: !!s.cf_analytics_token, cf_analytics_key_hint: s.cf_analytics_token ? `…${s.cf_analytics_token.slice(-4)}` : '',
     klipy_key_set: !!(s.klipy_api_key || process.env.KLIPY_API_KEY),
     klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : (process.env.KLIPY_API_KEY ? `…${process.env.KLIPY_API_KEY.slice(-4)}` : ''),
   };

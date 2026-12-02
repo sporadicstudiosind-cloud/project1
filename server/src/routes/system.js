@@ -80,6 +80,9 @@ router.get('/account-purge', (req, res) => {
   res.json(purgeStatus());
 });
 
+// The D1 usage card is for the Cloudflare worker; the Node server has no daily read quota.
+router.get('/d1-usage', (_req, res) => res.json({ configured: false, nodeServer: true, readLimit: 5_000_000, writeLimit: 100_000 }));
+
 router.get('/status', (req, res) => {
   const io = req.app.get('io');
   const j = db.prepare(`SELECT
