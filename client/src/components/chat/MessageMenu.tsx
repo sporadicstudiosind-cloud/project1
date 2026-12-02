@@ -24,6 +24,7 @@ export type MessageAction =
   | 'edit'
   | 'hide'
   | 'delete'
+  | 'select'
   | 'report'
 
 export type MenuItem = UiMenuItem
@@ -63,6 +64,7 @@ export function messageMenuItems(
       sep,
       item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !can(me, 'hide_messages') }),
       item('Delete (staff)', 'delete', 'trash', { danger: true, hidden: !can(me, 'delete_messages') }),
+      item('Select…', 'select', 'check', { hidden: !can(me, 'delete_messages') }),
     ]
   }
 
@@ -83,7 +85,8 @@ export function messageMenuItems(
     sep,
     item('Edit', 'edit', 'edit', { hidden: !mine }),
     item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !staffHide }),
-    item('Delete', 'delete', 'trash', { danger: true, hidden: !mine }),
+    item('Select…', 'select', 'check'),
+    item(mine ? 'Delete' : 'Delete (staff)', 'delete', 'trash', { danger: true, hidden: !mine && !can(me, 'delete_messages') }),
     item('Report', 'report', 'flag', { danger: true, hidden: mine }),
   ]
 }

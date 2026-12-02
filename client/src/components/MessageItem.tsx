@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { actions } from '../actions'
 import { errorMessage } from '../api'
 import { adminApi } from '../adminApi'
+import { selection, useSelection } from '../selection'
 import { formatTime } from '../format'
 import { nameIn } from '../conv'
 import { renderMarkdown } from '../markdown'
@@ -74,6 +75,9 @@ type ReactMode = 'quick' | 'full' | null
 
 export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readOnly = false }: MessageItemProps) {
   const mine = msg.userId === me.id
+  const sel = useSelection()
+  const selecting = sel.convId === conv.id && msg.id > 0
+  const selected = selecting && sel.ids.has(msg.id)
   const pending = !!msg.pending
   const failed = !!msg.failed
   // Snapshot at mount: only live arrivals enter with motion; history pages do not.
@@ -215,11 +219,14 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readO
           }
         })()
         break
+      case 'select':
+        selection.start(conv.id, msg.id)
+        break
       case 'delete':
         void (async () => {
           if (!(await confirmDelete())) return
           // ---- spectate ---- a spectator deletes as staff (the admin endpoint); everyone else deletes their own
-          if (readOnly) {
+          if (readOnly || !mine) {
             try {
               await adminApi.deleteMessage(msg.id)
               toast.success('Message deleted')
@@ -442,7 +449,9 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readO
     <div
       ref={rootRef}
       id={`message-${msg.id}`}
-      className={classes}
+      className={`${classes}${selecting ? ' is-selecting' : ''}${selected ? ' is-selected' : ''}`}
+      onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); selection.toggle(msg.id) } : undefined}
+      aria-selected={selecting ? selected : undefined}
       data-testid="message-item"
       data-message-id={msg.id}
       data-new={isNew ? '' : undefined}

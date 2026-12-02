@@ -22,6 +22,8 @@ import { openPanel } from './panel/panelState'
 import { openProfile, UserLink } from './UserLink'
 import './chat/scroll.css'
 import './chat/spectate.css' // ---- spectate ----
+import { SelectionBar } from './chat/SelectionBar'
+import { useSelection } from '../selection'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from './chat/TopSuggestions' // ---- algo ----
 
 const GROUP_GAP_MS = 5 * 60 * 1000
@@ -87,6 +89,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spec
   const state = useAppState()
   const bucket = state.messages[conv.id]
   const items = useMemo(() => bucket?.items ?? [], [bucket])
+  const selectingHere = useSelection().convId === conv.id
   const hasMore = bucket?.hasMore ?? false
   const hasNewer = bucket?.hasNewer ?? false
   const readAnchor = state.unreadAnchor[conv.id]
@@ -421,7 +424,9 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spec
       </div>
 
       {blockedOther && !spectate && <BlockedNotice userId={blockedOther.id} name={blockedOther.displayName} />}
-      {spectate ? (
+      {selectingHere ? (
+        <SelectionBar convId={conv.id} items={items} me={me} staffOnly={spectate} />
+      ) : spectate ? (
         <div className="spectate-composer" data-testid="spectate-readonly">
           Read-only. You are watching this chat; you cannot send messages here.
         </div>
