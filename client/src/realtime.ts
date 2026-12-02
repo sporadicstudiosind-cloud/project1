@@ -116,15 +116,37 @@ export function startRealtime(): () => void {
   }
   const onBlur = () => store.dispatch({ type: 'focus', focused: false })
 
+  // "Focused" means someone is actually looking: the window has focus, the tab is visible, and there was input in the
+  // last IDLE_MS. Otherwise a message arriving in the open chat (screen locked, walked away, other window on top)
+  // was marked read silently and never showed an unread dot.
+  const IDLE_MS = 60_000
+  let lastInput = Date.now()
+  const attentive = () => document.visibilityState === 'visible' && document.hasFocus()
+  const onInput = () => {
+    lastInput = Date.now()
+    if (!store.getState().focused && attentive()) onFocus()
+  }
+  const onVisibility = () => {
+    if (document.visibilityState !== 'visible') onBlur()
+    else if (document.hasFocus()) { lastInput = Date.now(); onFocus() }
+  }
+  const idleTimer = window.setInterval(() => {
+    if (store.getState().focused && (Date.now() - lastInput > IDLE_MS || !attentive())) onBlur()
+  }, 10_000)
+  const onWindowFocus = () => { lastInput = Date.now(); onFocus() }
+  const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const
+
   // Expire typing indicators (TTL is TYPING_TTL_MS); the reducer returns the same state when nothing changed.
   const expireTimer = window.setInterval(
     () => store.dispatch({ type: 'expireTyping', now: Date.now() }),
     Math.min(1000, TYPING_TTL_MS),
   )
 
-  store.dispatch({ type: 'focus', focused: document.hasFocus() })
-  window.addEventListener('focus', onFocus)
+  store.dispatch({ type: 'focus', focused: attentive() })
+  window.addEventListener('focus', onWindowFocus)
   window.addEventListener('blur', onBlur)
+  document.addEventListener('visibilitychange', onVisibility)
+  for (const ev of INPUT_EVENTS) window.addEventListener(ev, onInput, { passive: true, capture: true })
   // ---- v3:NOTIF ----
   const stopNotifications = startNotifications(store)
   // ---- end v3:NOTIF ----
@@ -172,8 +194,11 @@ export function startRealtime(): () => void {
     socket.off('mention', onMention)
     socket.disconnect()
     window.clearInterval(expireTimer)
-    window.removeEventListener('focus', onFocus)
+    window.removeEventListener('focus', onWindowFocus)
     window.removeEventListener('blur', onBlur)
+    document.removeEventListener('visibilitychange', onVisibility)
+    for (const ev of INPUT_EVENTS) window.removeEventListener(ev, onInput, { capture: true })
+    window.clearInterval(idleTimer)
     // ---- v3:NOTIF ----
     stopNotifications()
     // ---- end v3:NOTIF ----

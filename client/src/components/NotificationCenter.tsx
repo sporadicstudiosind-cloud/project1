@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { actions } from '../actions'
 import { clearNotifs, markAllRead, markRead, useNotifs, useUnreadNotifs, type Notif } from '../notifcenter'
 import '../notifcenter.css'
@@ -21,10 +22,28 @@ export function NotificationCenter() {
   const items = useNotifs()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  // The panel is portalled to <body> and placed under the bell: inside the sidebar it was clipped (the sidebar's
+  // overflow and glass backdrop-filter both trap it).
+  const [pos, setPos] = useState<CSSProperties | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (!r) return
+      const vw = window.innerWidth
+      const width = Math.min(360, vw - 16)
+      const left = Math.max(8, Math.min(r.left - 8, vw - width - 8))
+      setPos({ position: 'fixed', top: r.bottom + 8, left, right: 'auto', width })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
-    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const down = (e: PointerEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false) }
     const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     document.addEventListener('pointerdown', down)
     document.addEventListener('keydown', key)
@@ -55,8 +74,8 @@ export function NotificationCenter() {
         </svg>
         {unread > 0 && <span className="nc-badge" data-testid="notification-center-badge">{unread > 99 ? '99+' : unread}</span>}
       </button>
-      {open && (
-        <div className="nc-panel" role="dialog" aria-label="Notifications" data-testid="notification-center">
+      {open && pos && createPortal(
+        <div className="nc-panel" ref={panelRef} style={pos} role="dialog" aria-label="Notifications" data-testid="notification-center">
           <div className="nc-head">
             <span className="nc-title">Notifications</span>
             <span className="nc-actions">
@@ -85,7 +104,8 @@ export function NotificationCenter() {
               ))}
             </ul>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )
