@@ -24,8 +24,29 @@ export const THEMES = [
   { id: 'midnight', name: 'Midnight Ink', req: { stat: 'messages', count: 250, label: 'Send 250 messages' }, achievement: { title: 'Ink Slinger', emoji: '🖋️' } },
   { id: 'golden', name: 'Golden Hour', req: { stat: 'days', count: 60, label: 'Be a member for 60 days' }, achievement: { title: 'Long Shadows', emoji: '🌅' } },
   { id: 'deepsea', name: 'Deep Sea', req: { stat: 'messages', count: 2500, label: 'Send 2500 messages' }, achievement: { title: 'Abyssal Orator', emoji: '🐙' } },
+  // count = number of other achievements (themes with a stat req). Keep in sync; server/test/ultra-theme.test.js checks it.
+  { id: 'ultra', name: 'ULTRA', req: { stat: 'all', count: 17, label: 'Unlock every other achievement' }, achievement: { title: 'Ascended', emoji: '💎' } },
 ];
 export const THEME_IDS = THEMES.map((t) => t.id);
+
+/** The achievements Ultra ('all') needs: every other theme with a stat requirement. Free themes and Ultra itself are excluded. */
+const otherAchievements = (id) => THEMES.filter((t) => t.req && t.req.stat !== 'all' && t.id !== id);
+
+/** Has the user earned this theme? A staff grant counts; stats are checked against the count. */
+export function achieved(t, stats, granted) {
+  if (!t.req) return true;
+  if (granted.includes(t.id)) return true;
+  if (t.req.stat === 'all') return otherAchievements(t.id).every((o) => achieved(o, stats, granted));
+  return stats[t.req.stat] >= t.req.count;
+}
+
+/** Progress toward the requirement (null for free themes). Ultra counts the other achievements met. */
+export function progressOf(t, stats, granted) {
+  if (!t.req) return null;
+  if (granted.includes(t.id)) return t.req.count;
+  if (t.req.stat === 'all') return otherAchievements(t.id).filter((o) => achieved(o, stats, granted)).length;
+  return Math.min(stats[t.req.stat], t.req.count);
+}
 
 export function parseGranted(raw) {
   if (!raw) return [];
@@ -57,8 +78,8 @@ export function themeState(userId) {
     const isGranted = !!t.req && granted.includes(t.id);
     return {
       id: t.id, name: t.name, requirement: t.req, achievement: t.achievement ?? null,
-      progress: t.req ? (isGranted ? t.req.count : Math.min(stats[t.req.stat], t.req.count)) : null,
-      unlocked: unlockAll || !t.req || isGranted || stats[t.req.stat] >= t.req.count,
+      progress: progressOf(t, stats, granted),
+      unlocked: unlockAll || achieved(t, stats, granted),
       granted: isGranted,
     };
   });
@@ -85,9 +106,7 @@ export function themesUnlockedForAll(userIds) {
   for (const r of rows) {
     const stats = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, replies: r.replies, gifs: r.gifs, days: Math.floor((Date.now() - r.created_at) / 86400000) };
     const granted = parseGranted(r.granted_themes);
-    for (const t of THEMES) {
-      if (t.req && !granted.includes(t.id) && stats[t.req.stat] < t.req.count) ok.delete(t.id);
-    }
+    for (const t of THEMES) if (!achieved(t, stats, granted)) ok.delete(t.id);
   }
   for (const f of free) ok.add(f);
   return ok;
@@ -109,6 +128,6 @@ export function canUseTheme(userId, id) {
 export function earnedBadges(userId) {
   const stats = themeStats(userId);
   const granted = grantedThemes(userId);
-  return THEMES.filter((t) => t.req && t.achievement && (granted.includes(t.id) || stats[t.req.stat] >= t.req.count))
+  return THEMES.filter((t) => t.req && t.achievement && achieved(t, stats, granted))
     .map((t) => t.achievement.emoji).slice(0, 12);
 }
