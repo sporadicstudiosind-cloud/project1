@@ -1,0 +1,167 @@
+/* ULTRA: the top reward, unlocked after every other achievement. Dark only, on purpose.
+   Deep near-black base with a faint violet / cyan / gold aurora, iridescent accents, and a little glow on focus and
+   on the user's own bubbles. Loaded after themes-extra.css.
+
+   Performance: the aurora is a static gradient painted once. The only motion is transform/opacity (a sweep on a new
+   own bubble) and background-position on a few small accents (the picker and gallery borders, progress bars).
+   No large animated blurs. backdrop-filter stays on the chat header only (see polish.css).
+
+   Contrast (WCAG AA, body text 4.5:1 or better): text-1 on every surface is above 17:1; text-3 and text-4 are at least
+   5:1 on the surfaces they sit on; white on the own bubble gradient is at least 5.3:1 at every stop; white on
+   accent-solid is 6.3:1. The checks were run per pair, not guessed. */
+
+/* Tokens. The :root[...] form outranks polish.css's :root / [data-palette] declarations, which load later. */
+:root[data-palette='ultra'], [data-palette='ultra'] {
+  color-scheme: dark;
+  --bg: #07060f; --surface: #110e20; --surface-hover: #1b1636; --surface-inset: #0c0a18; --field-bg: #0a0816;
+  --border: #2b2456; --border-strong: #7564b8;
+  --text-1: #f5f2ff; --text-2: #c9c1e8; --text-3: #aaa1d0; --text-4: #8c84b4;
+  --accent-solid: #6d3ae0; --accent-hover: #5d2bcc; --accent-text: #c4a8ff; --accent-tint: #2a1c60;
+  --focus-ring: #7ef3ff; --bubble-other: #1a1534;
+  --lemon: #ffd98a; --lemon-ink: #2b1d00; --grape: #e2b4ff;
+  --on-solid: #ffffff;
+  --shadow-color-1: rgba(2, 1, 8, 0.45); --shadow-color-2: rgba(2, 1, 8, 0.55); --shadow-color-3: rgba(2, 1, 8, 0.7);
+}
+
+/* Aurora behind the app, and a lighter blur for the one glass header that uses it. */
+:root[data-palette='ultra'] {
+  --p-wash:
+    radial-gradient(60% 46% at 12% -8%, rgba(124, 58, 237, 0.28), transparent 70%),
+    radial-gradient(48% 40% at 100% 0%, rgba(34, 211, 238, 0.15), transparent 70%),
+    radial-gradient(56% 44% at 86% 112%, rgba(251, 191, 36, 0.1), transparent 70%);
+  --glass-blur: saturate(140%) blur(12px);
+}
+
+/* Glass: the header and sidebar lean on the aurora, so they sit a little more transparent. */
+:root[data-palette='ultra'] .sidebar { border-right-color: rgba(167, 139, 250, 0.16); }
+/* Hairline iridescent rule under the header (a static border-image, so it costs nothing to paint). */
+:root[data-palette='ultra'] .chat-header {
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, rgba(167, 139, 250, 0.1), rgba(167, 139, 250, 0.55), rgba(34, 211, 238, 0.45), rgba(251, 191, 36, 0.35), rgba(167, 139, 250, 0.1)) 1;
+}
+:root[data-palette='ultra'] .composer-wrap { border-top-color: rgba(167, 139, 250, 0.16); }
+
+/* Focus: a cyan ring with a soft glow on inputs and the composer. */
+:root[data-palette='ultra'] .composer:focus-within,
+:root[data-palette='ultra'] input:focus-visible,
+:root[data-palette='ultra'] textarea:focus-visible {
+  box-shadow: 0 0 0 1px var(--focus-ring), 0 0 20px -6px rgba(126, 243, 255, 0.45);
+  outline: none;
+}
+:root[data-palette='ultra'] button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 16px -4px rgba(126, 243, 255, 0.5);
+}
+
+/* Own bubbles: a violet to indigo to teal gradient, a soft violet glow and a fine top highlight.
+   White text stays at 5.3:1 or better at every stop. */
+:root[data-palette='ultra'] .message.mine .bubble {
+  background: linear-gradient(135deg, #5b21b6 0%, #1d4ed8 55%, #0e7490 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 22px -12px rgba(109, 58, 224, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+/* A single light sweep when a new own message lands. transform only, and it runs once. */
+:root[data-palette='ultra'] .message.mine[data-new] .bubble::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
+  transform: translateX(-100%);
+  pointer-events: none;
+  animation: ultra-sweep 1100ms cubic-bezier(.2, .7, .2, 1) 1 both;
+}
+/* Send button: a small iridescent glow. */
+:root[data-palette='ultra'] .send-btn:not(:disabled) {
+  background: linear-gradient(135deg, #7c3aed, #0ea5e9 60%, #f59e0b);
+  background-size: 200% 200%;
+  box-shadow: 0 6px 18px -8px rgba(124, 58, 237, 0.8);
+}
+:root[data-palette='ultra'] .send-btn:not(:disabled):hover {
+  background-position: 100% 100%;
+}
+
+/* Brand mark: an iridescent ring. */
+:root[data-palette='ultra'] .brand-mark {
+  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.5), 0 0 18px -4px rgba(124, 58, 237, 0.7);
+}
+
+/* Theme gallery card: an iridescent border that is visible even while locked. */
+.tg-card:has([data-testid='badge-ultra']) {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(120deg, #a78bfa, #22d3ee, #fde68a, #a78bfa) border-box;
+  background-size: auto, 300% 300%;
+  background-position: 0 0, 0% 50%;
+  animation: ultra-border 7s linear infinite;
+}
+.tg-card:has([data-testid='badge-ultra']).is-active {
+  box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.22), 0 0 26px -8px rgba(34, 211, 238, 0.45);
+}
+/* Locked, but still special: the preview keeps its colour and the badge keeps full contrast. */
+.tg-card.is-locked:has([data-testid='badge-ultra']) .tg-preview { filter: saturate(0.85); opacity: 0.9; }
+.tg-card:has([data-testid='badge-ultra']) .tg-badge,
+.tg-card:has([data-testid='badge-ultra']) .tg-badge.is-locked {
+  filter: none;
+  opacity: 1;
+  background: linear-gradient(90deg, #ddd6fe, #a5f3fc, #fef3c7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.tg-card:has([data-testid='badge-ultra']) .tg-bar > span {
+  background: linear-gradient(90deg, #a78bfa, #22d3ee, #fde68a);
+  background-size: 200% 100%;
+}
+
+/* Gallery preview: the sample own bubble wears the same gradient as a real one. */
+[data-palette='ultra'] .tg-mine {
+  background: linear-gradient(135deg, #5b21b6 0%, #1d4ed8 55%, #0e7490 100%);
+  box-shadow: 0 4px 12px -6px rgba(109, 58, 224, 0.7);
+}
+
+/* Chat theme picker tile (the info panel): same iridescent border, and the swatch stays vivid while locked. */
+.ctp-tile[data-testid='chat-theme-ultra'] {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(120deg, #a78bfa, #22d3ee, #fde68a, #a78bfa) border-box;
+  background-size: auto, 300% 300%;
+  background-position: 0 0, 0% 50%;
+  animation: ultra-border 7s linear infinite;
+}
+.ctp-tile[data-testid='chat-theme-ultra'].is-locked { opacity: 1; }
+.ctp-tile[data-testid='chat-theme-ultra'] .ctp-sw {
+  background: linear-gradient(135deg, #07060f 0 40%, #6d3ae0 40% 62%, #22d3ee 62% 82%, #fde68a 82%) !important;
+  border-color: rgba(167, 139, 250, 0.4);
+}
+.ctp-tile[data-testid='chat-theme-ultra'].is-locked .ctp-sw { opacity: 0.6; }
+
+/* Admin: the default-theme chip and its swatch. */
+[data-testid='admin-default-theme-ultra'] .theme-admin-sw {
+  background: linear-gradient(135deg, #07060f 0 40%, #6d3ae0 40% 62%, #22d3ee 62% 82%, #fde68a 82%) !important;
+  border-color: rgba(167, 139, 250, 0.45);
+}
+
+@keyframes ultra-border {
+  from { background-position: 0 0, 0% 50%; }
+  to   { background-position: 0 0, 200% 50%; }
+}
+@keyframes ultra-sweep {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(100%); }
+}
+
+/* Reduced motion, from the OS or the in-app setting: no sweep, no moving borders. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-palette='ultra'] .message.mine[data-new] .bubble::after { animation: none; display: none; }
+  .tg-card:has([data-testid='badge-ultra']),
+  .ctp-tile[data-testid='chat-theme-ultra'] { animation: none; }
+}
+html[data-reduce-motion='true'] .tg-card:has([data-testid='badge-ultra']),
+html[data-reduce-motion='true'] .ctp-tile[data-testid='chat-theme-ultra'] { animation: none; }
+html[data-reduce-motion='true'][data-palette='ultra'] .message.mine[data-new] .bubble::after { animation: none; display: none; }
