@@ -30,6 +30,8 @@ import { tellServiceWorker } from './notifications/settings'
 tellServiceWorker()
 import { initPalette } from './palette'
 initPalette()
+import { initUltraLens } from './ultra-lens'
+initUltraLens()
 
 initTheme()
 registerPwa()

@@ -1,16 +1,22 @@
-/* ULTRA: the top reward, unlocked after every other achievement. Dark only, on purpose.
-   Deep near-black base with a faint violet / cyan / gold aurora, iridescent accents, and a little glow on focus and
-   on the user's own bubbles. Loaded after themes-extra.css.
+/* ULTRA: Liquid Glass. The top reward, unlocked after every other achievement. Dark only.
+   Layered translucent glass floats over a vivid, slowly drifting colour field. Glass needs something colourful behind
+   it to refract, so the aurora is the core of the look: it is drawn once and only moves through transform.
 
-   Performance: the aurora is a static gradient painted once. The only motion is transform/opacity (a sweep on a new
-   own bubble) and background-position on a few small accents (the picker and gallery borders, progress bars).
-   No large animated blurs. backdrop-filter stays on the chat header only (see polish.css).
+   Layers, back to front:
+     body::before / body::after   four large colour blobs (violet, cyan, magenta, gold), drifting over 52-60 s
+     glass chrome and panels       translucent fill, a white sheen, a specular rim and blur (saturate 185%)
+     small glass (header, composer, chips, send)  the same, plus an SVG lens (feDisplacementMap) for edge refraction
+     own bubbles                    tinted glass, violet to cyan. Other people's bubbles are clear glass.
 
-   Contrast (WCAG AA, body text 4.5:1 or better): text-1 on every surface is above 17:1; text-3 and text-4 are at least
-   5:1 on the surfaces they sit on; white on the own bubble gradient is at least 5.3:1 at every stop; white on
-   accent-solid is 6.3:1. The checks were run per pair, not guessed. */
+   Performance: the aurora is a fixed layer that only moves via transform. Blur is kept on chrome, panels and bubbles,
+   not on the message scroller itself. The lens is limited to small elements. Lite effects (Settings > Effects) and
+   prefers-reduced-transparency drop every blur and make the fills opaque. Reduced motion (OS or in-app) stops the drift
+   and the press "jelly".
 
-/* Tokens. The :root[...] form outranks polish.css's :root / [data-palette] declarations, which load later. */
+   Contrast (WCAG AA, body text 4.5:1 or better): every text colour was measured over the brightest part of the
+   aurora behind each surface. The fills are dark enough to keep it. See the checks in the commit notes. */
+
+/* ---------- Tokens ---------- */
 :root[data-palette='ultra'], [data-palette='ultra'] {
   color-scheme: dark;
   --bg: #07060f; --surface: #110e20; --surface-hover: #1b1636; --surface-inset: #0c0a18; --field-bg: #0a0816;
@@ -21,50 +27,254 @@
   --lemon: #ffd98a; --lemon-ink: #2b1d00; --grape: #e2b4ff;
   --on-solid: #ffffff;
   --shadow-color-1: rgba(2, 1, 8, 0.45); --shadow-color-2: rgba(2, 1, 8, 0.55); --shadow-color-3: rgba(2, 1, 8, 0.7);
+  --scrim: rgba(6, 5, 16, 0.34);
 }
 
-/* Aurora behind the app, and a lighter blur for the one glass header that uses it. */
 :root[data-palette='ultra'] {
-  --p-wash:
-    radial-gradient(60% 46% at 12% -8%, rgba(124, 58, 237, 0.28), transparent 70%),
-    radial-gradient(48% 40% at 100% 0%, rgba(34, 211, 238, 0.15), transparent 70%),
-    radial-gradient(56% 44% at 86% 112%, rgba(251, 191, 36, 0.1), transparent 70%);
-  --glass-blur: saturate(140%) blur(12px);
+  /* Glass recipe. A white sheen over a dark tint: colour behind shows through, and the text stays readable. */
+  --ug-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 42%, rgba(255, 255, 255, 0.09) 100%);
+  --ug-fill: rgba(14, 11, 32, 0.42);
+  --ug-fill-strong: rgba(14, 11, 32, 0.56);
+  --ug-fill-sheet: rgba(14, 11, 32, 0.6);
+  --ug-fill-pill: rgba(20, 16, 44, 0.36);
+  --ug-bubble-other: rgba(14, 11, 32, 0.5);
+  --ug-bubble-mine: linear-gradient(135deg, rgba(76, 29, 149, 0.92) 0%, rgba(30, 64, 175, 0.88) 55%, rgba(12, 74, 110, 0.9) 100%);
+  --ug-sheen-soft: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
+  --ug-rim: linear-gradient(135deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.14) 36%, rgba(255, 255, 255, 0.03) 62%, rgba(255, 255, 255, 0.38) 100%);
+  --ug-rim-soft: linear-gradient(135deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.08) 40%, rgba(255, 255, 255, 0.02) 65%, rgba(255, 255, 255, 0.24) 100%);
+  --ug-inner: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --ug-shadow: 0 22px 44px -20px rgba(3, 2, 12, 0.75), 0 2px 8px -2px rgba(3, 2, 12, 0.35);
+  --ug-blur: blur(24px) saturate(185%);
+  --ug-blur-s: blur(18px) saturate(180%);
+  --ug-lens: url(#ultra-lens) blur(18px) saturate(180%);
+
+  /* Polish tokens, re-pointed at the glass recipe so every existing glass surface picks it up. */
+  --glass-bg: var(--ug-sheen), var(--ug-fill);
+  --glass-bg-strong: var(--ug-sheen), var(--ug-fill-strong);
+  --glass-bg-sheet: var(--ug-sheen), var(--ug-fill-sheet);
+  --glass-blur: var(--ug-blur);
+  --glass-border: transparent;
+  --glass-highlight: var(--ug-inner);
+  --glass-shadow: var(--ug-shadow);
 }
 
-/* Glass: the header and sidebar lean on the aurora, so they sit a little more transparent. */
-:root[data-palette='ultra'] .sidebar { border-right-color: rgba(167, 139, 250, 0.16); }
-/* Hairline iridescent rule under the header (a static border-image, so it costs nothing to paint). */
+/* Opaque fallback: prefers-reduced-transparency, and the Lite effects setting. Same look, no see-through. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-palette='ultra'] {
+    --ug-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 60%);
+    --ug-fill: #15112b; --ug-fill-strong: #18142f; --ug-fill-sheet: #1b1737; --ug-fill-pill: #1c1838;
+    --ug-bubble-other: #1a1534;
+    --ug-blur: none; --ug-blur-s: none; --ug-lens: none;
+  }
+}
+/* Effects Lite, chosen by the user: opaque, no blur at all. */
+html[data-effects='lite'][data-effects-pref='lite'][data-palette='ultra'] {
+  --ug-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 60%);
+  --ug-fill: #15112b; --ug-fill-strong: #18142f; --ug-fill-sheet: #1b1737; --ug-fill-pill: #1c1838;
+  --ug-bubble-other: #1a1534;
+  --ug-blur: none; --ug-blur-s: none; --ug-lens: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-palette='ultra'] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+}
+html[data-effects='lite'][data-effects-pref='lite'][data-palette='ultra'] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* Effects Auto resolving to Lite (a device with 4 or fewer cores, or slow frames). Many Chromebooks land here.
+   The glass stays: translucent fills and the chrome blur are cheap. The lens and the per-bubble blur are dropped,
+   so the bubbles get a denser tint to keep their text readable without that blur. */
+html[data-effects='lite'][data-palette='ultra']:not([data-effects-pref='lite']) {
+  --ug-lens: none; --ug-blur-s: none;
+  --ug-bubble-other: rgba(14, 11, 32, 0.8);
+  --ug-bubble-mine: linear-gradient(135deg, rgba(76, 29, 149, 0.95) 0%, rgba(30, 64, 175, 0.92) 55%, rgba(12, 74, 110, 0.94) 100%);
+}
+
+/* ---------- 1. The aurora field ----------
+   Two fixed layers behind everything. body is isolated so the layers sit above its background and below the app.
+   Each layer is a set of soft radial blobs (no filter, so no blur cost), moved only by transform. */
+html[data-palette='ultra'] { background: var(--bg); }
+html[data-palette='ultra'] body { isolation: isolate; background: var(--bg); }
+html[data-palette='ultra'] body::before,
+html[data-palette='ultra'] body::after {
+  content: '';
+  position: fixed;
+  inset: -22vmax;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+html[data-palette='ultra'] body::before {
+  background:
+    radial-gradient(34% 30% at 20% 28%, rgba(124, 58, 237, 1) 0%, rgba(124, 58, 237, 0) 70%),
+    radial-gradient(30% 28% at 80% 66%, rgba(34, 211, 238, 0.8) 0%, rgba(34, 211, 238, 0) 70%),
+    radial-gradient(22% 20% at 48% 52%, rgba(59, 130, 246, 0.35) 0%, rgba(59, 130, 246, 0) 70%);
+  animation: ultra-drift-a 52s ease-in-out infinite;
+}
+html[data-palette='ultra'] body::after {
+  background:
+    radial-gradient(28% 26% at 70% 16%, rgba(232, 121, 249, 0.85) 0%, rgba(232, 121, 249, 0) 70%),
+    radial-gradient(26% 24% at 16% 84%, rgba(251, 191, 36, 0.72) 0%, rgba(251, 191, 36, 0) 70%),
+    radial-gradient(18% 16% at 92% 92%, rgba(244, 114, 182, 0.4) 0%, rgba(244, 114, 182, 0) 70%);
+  animation: ultra-drift-b 60s ease-in-out infinite;
+}
+
+@keyframes ultra-drift-a {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(7vw, -5vh, 0) scale(1.08); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes ultra-drift-b {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(-8vw, 6vh, 0) scale(0.94); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* The app and the message area are see-through so the aurora shows. Pattern wallpapers keep their image. */
+:root[data-palette='ultra'] .app-root,
+:root[data-palette='ultra'] .main,
+:root[data-palette='ultra'] .admin-overlay { background: none; background-color: transparent; }
+:root[data-palette='ultra'] .admin-overlay { background-color: rgba(8, 6, 18, 0.5); }
+:root[data-palette='ultra'] .chat,
+:root[data-palette='ultra'] .chat[data-palette],
+:root[data-palette='ultra'] .messages-stage,
+:root[data-palette='ultra'] .chat[data-palette] .messages-stage { background-color: transparent; }
+:root[data-palette='ultra'] .chat[data-palette] { background-color: transparent; }
+
+/* ---------- 2. Glass surfaces ----------
+   The rim is a 1px gradient drawn in the border box: the element's border is transparent, and the rim layer shows
+   through it. The fill and sheen are clipped to the padding box, so the rim stays crisp and follows the radius. */
+:root[data-palette='ultra'] :is(.sidebar, .side-panel, .chat-header, .composer-wrap, .admin-head, .admin-sidenav,
+  .ui-menu, .conv-menu-pop, .chat-menu-pop, .reaction-picker, .emoji-picker, .gif-picker, .mention-popup,
+  .shortcode-popup, .profile-card, .ui-toast, .composer-extras.open, .modal) {
+  background:
+    var(--ug-sheen) padding-box,
+    var(--ug-fill) padding-box,
+    var(--ug-rim) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--ug-inner), var(--ug-shadow);
+  -webkit-backdrop-filter: var(--ug-blur);
+  backdrop-filter: var(--ug-blur);
+  corner-shape: superellipse(1.4);
+}
+:root[data-palette='ultra'] .sidebar { border-radius: 0 28px 28px 0; }
+:root[data-palette='ultra'] .modal { border-radius: 28px; }
+:root[data-palette='ultra'] :is(.ui-menu, .conv-menu-pop, .chat-menu-pop, .mention-popup, .shortcode-popup, .profile-card, .ui-toast) {
+  border-radius: 22px;
+  background:
+    var(--ug-sheen) padding-box,
+    var(--ug-fill-strong) padding-box,
+    var(--ug-rim) border-box;
+}
+:root[data-palette='ultra'] :is(.reaction-picker, .emoji-picker, .gif-picker) { border-radius: 24px; }
+
+/* Lighter sheet and modal tint on the big panels, so the colour still reads through them. */
+:root[data-palette='ultra'] :is(.side-panel, .modal) {
+  background:
+    var(--ug-sheen) padding-box,
+    var(--ug-fill-sheet) padding-box,
+    var(--ug-rim) border-box;
+}
+:root[data-palette='ultra'] .modal-backdrop { background: var(--scrim); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+
+/* Chat header and composer: small enough for the SVG lens. */
 :root[data-palette='ultra'] .chat-header {
-  border-bottom: 1px solid transparent;
-  border-image: linear-gradient(90deg, rgba(167, 139, 250, 0.1), rgba(167, 139, 250, 0.55), rgba(34, 211, 238, 0.45), rgba(251, 191, 36, 0.35), rgba(167, 139, 250, 0.1)) 1;
+  border-radius: 0 0 26px 26px;
+  -webkit-backdrop-filter: var(--ug-lens);
+  backdrop-filter: var(--ug-lens);
 }
-:root[data-palette='ultra'] .composer-wrap { border-top-color: rgba(167, 139, 250, 0.16); }
+:root[data-palette='ultra'] .composer-wrap { border-radius: 26px 26px 0 0; }
+:root[data-palette='ultra'] .composer {
+  border-radius: 22px;
+  background:
+    var(--ug-sheen) padding-box,
+    rgba(10, 8, 22, 0.46) padding-box,
+    var(--ug-rim-soft) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--ug-inner);
+  -webkit-backdrop-filter: var(--ug-lens);
+  backdrop-filter: var(--ug-lens);
+}
 
-/* Focus: a cyan ring with a soft glow on inputs and the composer. */
-:root[data-palette='ultra'] .composer:focus-within,
-:root[data-palette='ultra'] input:focus-visible,
-:root[data-palette='ultra'] textarea:focus-visible {
-  box-shadow: 0 0 0 1px var(--focus-ring), 0 0 20px -6px rgba(126, 243, 255, 0.45);
-  outline: none;
-}
-:root[data-palette='ultra'] button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  box-shadow: 0 0 16px -4px rgba(126, 243, 255, 0.5);
+/* Admin console: the top bar and side nav are glass with blur. Content cards are translucent but not blurred,
+   because they scroll and a blur under each one would be expensive. */
+:root[data-palette='ultra'] .admin-card {
+  background:
+    var(--ug-sheen) padding-box,
+    var(--ug-fill) padding-box,
+    var(--ug-rim-soft) border-box;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  box-shadow: var(--ug-inner);
 }
 
-/* Own bubbles: a violet to indigo to teal gradient, a soft violet glow and a fine top highlight.
-   White text stays at 5.3:1 or better at every stop. */
+/* Pills and chips: glass with the lens and a specular sheen that follows the pointer. */
+:root[data-palette='ultra'] :is(.chip, .folder-tab, .segment, .icon-btn, .send-btn) {
+  -webkit-backdrop-filter: var(--ug-blur-s);
+  backdrop-filter: var(--ug-blur-s);
+}
+:root[data-palette='ultra'] :is(.chip, .folder-tab, .segment) {
+  border-radius: 999px;
+  background:
+    var(--ug-sheen) padding-box,
+    var(--ug-fill-pill) padding-box,
+    var(--ug-rim-soft) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--ug-inner);
+}
+:root[data-palette='ultra'] :is(.chip, .folder-tab, .segment, .icon-btn):hover:not(:disabled) {
+  background:
+    radial-gradient(circle at var(--ux, 50%) var(--uy, 0%), rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0) 60%) padding-box,
+    var(--ug-sheen) padding-box,
+    var(--ug-fill-pill) padding-box,
+    var(--ug-rim-soft) border-box;
+  border: 1px solid transparent;
+}
+:root[data-palette='ultra'] .icon-btn { border-radius: 999px; }
+:root[data-palette='ultra'] .send-btn {
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at var(--ux, 50%) var(--uy, 0%), rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 55%) padding-box,
+    linear-gradient(135deg, rgba(124, 58, 237, 0.92), rgba(14, 165, 233, 0.78) 60%, rgba(245, 158, 11, 0.7)) padding-box,
+    var(--ug-rim) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--ug-inner), 0 8px 20px -10px rgba(124, 58, 237, 0.8);
+}
+
+/* Press "jelly": a quick squash and a springy release. Transform only, and off for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion='true']) :root[data-palette='ultra'] :is(.chip, .folder-tab, .segment, .icon-btn, .send-btn) {
+    transition: transform 260ms var(--spring, cubic-bezier(.3, 1.4, .5, 1)), background-color 160ms, box-shadow 200ms;
+  }
+  html:not([data-reduce-motion='true']) :root[data-palette='ultra'] :is(.chip, .folder-tab, .segment, .icon-btn, .send-btn):active:not(:disabled) {
+    transform: scale(0.9);
+    transition-duration: 90ms;
+  }
+}
+
+/* ---------- 3. Own bubbles tinted, other bubbles clear ---------- */
+:root[data-palette='ultra'] .bubble {
+  border: 1px solid transparent;
+  background:
+    var(--ug-sheen) padding-box,
+    var(--ug-bubble-other) padding-box,
+    var(--ug-rim-soft) border-box;
+  box-shadow: var(--ug-inner), 0 10px 24px -16px rgba(3, 2, 12, 0.7);
+  -webkit-backdrop-filter: var(--ug-blur-s);
+  backdrop-filter: var(--ug-blur-s);
+  corner-shape: superellipse(1.3);
+  color: var(--text-1);
+}
 :root[data-palette='ultra'] .message.mine .bubble {
-  background: linear-gradient(135deg, #5b21b6 0%, #1d4ed8 55%, #0e7490 100%);
+  background:
+    var(--ug-sheen-soft) padding-box,
+    var(--ug-bubble-mine) padding-box,
+    var(--ug-rim-soft) border-box;
   color: #ffffff;
-  box-shadow: 0 8px 22px -12px rgba(109, 58, 224, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: var(--ug-inner), 0 12px 26px -14px rgba(109, 58, 224, 0.75);
   position: relative;
   overflow: hidden;
   isolation: isolate;
 }
-/* A single light sweep when a new own message lands. transform only, and it runs once. */
+/* A single light sweep when a new own message lands. transform only, runs once. */
 :root[data-palette='ultra'] .message.mine[data-new] .bubble::after {
   content: '';
   position: absolute;
@@ -74,22 +284,16 @@
   pointer-events: none;
   animation: ultra-sweep 1100ms cubic-bezier(.2, .7, .2, 1) 1 both;
 }
-/* Send button: a small iridescent glow. */
-:root[data-palette='ultra'] .send-btn:not(:disabled) {
-  background: linear-gradient(135deg, #7c3aed, #0ea5e9 60%, #f59e0b);
-  background-size: 200% 200%;
-  box-shadow: 0 6px 18px -8px rgba(124, 58, 237, 0.8);
-}
-:root[data-palette='ultra'] .send-btn:not(:disabled):hover {
-  background-position: 100% 100%;
+@keyframes ultra-sweep {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(100%); }
 }
 
-/* Brand mark: an iridescent ring. */
-:root[data-palette='ultra'] .brand-mark {
-  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.5), 0 0 18px -4px rgba(124, 58, 237, 0.7);
+/* ---------- Picker and gallery: iridescent borders, visible even while locked ---------- */
+@keyframes ultra-border {
+  from { background-position: 0 0, 0% 50%; }
+  to   { background-position: 0 0, 200% 50%; }
 }
-
-/* Theme gallery card: an iridescent border that is visible even while locked. */
 .tg-card:has([data-testid='badge-ultra']) {
   border: 2px solid transparent;
   background:
@@ -102,7 +306,6 @@
 .tg-card:has([data-testid='badge-ultra']).is-active {
   box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.22), 0 0 26px -8px rgba(34, 211, 238, 0.45);
 }
-/* Locked, but still special: the preview keeps its colour and the badge keeps full contrast. */
 .tg-card.is-locked:has([data-testid='badge-ultra']) .tg-preview { filter: saturate(0.85); opacity: 0.9; }
 .tg-card:has([data-testid='badge-ultra']) .tg-badge,
 .tg-card:has([data-testid='badge-ultra']) .tg-badge.is-locked {
@@ -117,14 +320,10 @@
   background: linear-gradient(90deg, #a78bfa, #22d3ee, #fde68a);
   background-size: 200% 100%;
 }
-
-/* Gallery preview: the sample own bubble wears the same gradient as a real one. */
 [data-palette='ultra'] .tg-mine {
   background: linear-gradient(135deg, #5b21b6 0%, #1d4ed8 55%, #0e7490 100%);
   box-shadow: 0 4px 12px -6px rgba(109, 58, 224, 0.7);
 }
-
-/* Chat theme picker tile (the info panel): same iridescent border, and the swatch stays vivid while locked. */
 .ctp-tile[data-testid='chat-theme-ultra'] {
   border: 2px solid transparent;
   background:
@@ -140,28 +339,23 @@
   border-color: rgba(167, 139, 250, 0.4);
 }
 .ctp-tile[data-testid='chat-theme-ultra'].is-locked .ctp-sw { opacity: 0.6; }
-
-/* Admin: the default-theme chip and its swatch. */
 [data-testid='admin-default-theme-ultra'] .theme-admin-sw {
   background: linear-gradient(135deg, #07060f 0 40%, #6d3ae0 40% 62%, #22d3ee 62% 82%, #fde68a 82%) !important;
   border-color: rgba(167, 139, 250, 0.45);
 }
 
-@keyframes ultra-border {
-  from { background-position: 0 0, 0% 50%; }
-  to   { background-position: 0 0, 200% 50%; }
-}
-@keyframes ultra-sweep {
-  from { transform: translateX(-100%); }
-  to   { transform: translateX(100%); }
-}
-
-/* Reduced motion, from the OS or the in-app setting: no sweep, no moving borders. */
+/* ---------- Reduced motion: stop the drift, the jelly and the sheen movement (the static aurora stays) ---------- */
 @media (prefers-reduced-motion: reduce) {
+  html[data-palette='ultra'] body::before,
+  html[data-palette='ultra'] body::after { animation: none; }
   :root[data-palette='ultra'] .message.mine[data-new] .bubble::after { animation: none; display: none; }
   .tg-card:has([data-testid='badge-ultra']),
   .ctp-tile[data-testid='chat-theme-ultra'] { animation: none; }
 }
+html[data-reduce-motion='true'][data-palette='ultra'] body::before,
+html[data-reduce-motion='true'][data-palette='ultra'] body::after { animation: none; }
+html[data-reduce-motion='true'][data-palette='ultra'] .message.mine[data-new] .bubble::after { animation: none; display: none; }
 html[data-reduce-motion='true'] .tg-card:has([data-testid='badge-ultra']),
 html[data-reduce-motion='true'] .ctp-tile[data-testid='chat-theme-ultra'] { animation: none; }
-html[data-reduce-motion='true'][data-palette='ultra'] .message.mine[data-new] .bubble::after { animation: none; display: none; }
+html[data-effects='lite'][data-palette='ultra'] body::before,
+html[data-effects='lite'][data-palette='ultra'] body::after { animation: none; }
