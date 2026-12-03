@@ -1,7 +1,75 @@
 # SillyChat 1.5 ("SillyChat Next"): plan
 
-Status: **plan only, nothing built.** Written 2026-12-03.
+Status: **building** on branch `sillychat-next` (repo: sporadicstudiosind-cloud/project1; 1.4 backed up on branch `sillychat`). Written 2026-12-03.
 Builders: Sonnet subagents at low effort, coordinated by one lead session.
+
+
+## Owner decisions (2026-12-03): these override anything below
+
+**Feature parity is non-negotiable.** Every 1.4 feature, setting, admin power and test ID must exist in 1.5: the same concepts with better execution and wrapping. The Phase 7 "pick 4–6" step is replaced by "all of 1.4, plus extras". Phase 0 produces `docs/1.4-INVENTORY.md`, and the QA phase checks it item by item.
+
+**Look and brand**
+- **Direction:** playful, bubbly and silly, but clean, modern, friendly and easy to use. Apple-style glassiness and polish: "stunning".
+- **Logo:** refresh the current logo with cleaner shapes and a glass/gradient finish. No mascot.
+- **Brand colour:** follows each user's theme. 1.4's accent stays the default.
+- **Voice:** silly but clear in empty, loading and error states; Apple-plain where it matters (buttons, settings, destructive actions).
+- **Sounds:** soft UI sounds (send, receive, ping), on by default, with a toggle.
+
+**Layout (desktop-first; Chromebooks and laptops come first, phones must still be great)**
+- **Panes:** an icon rail, a collapsible list sidebar and the main chat, Discord-like in structure.
+- **Global top bar:** floating. It blends with the chat header, which shows avatar, name, members online, search-in-chat and pinned messages. Clicking the name opens a better chat info panel.
+- **Dock:** a floating dock, normal or glass, that expands smartly on hover and replaces the cluttered toolbar. Some tools can live in the sidebar instead. **No keyboard shortcuts and no Ctrl+K palette.**
+- **Floating user bar:** avatar with status picker, notifications bell and settings gear.
+- **Sidebar:** every 1.4 feature, plus unread and mention pills, drag to reorder and live previews (last message, typing…), all smooth.
+- **Messages:** bubbles, iMessage-style and grouped.
+- **Glass:** adaptive. Full blur on strong devices; reduced on weak ones and in battery saver.
+
+**Motion tiers:** a Settings choice of **Lite / Full / MAX**, which is not a theme.
+- **Lite:** minimal motion and solid surfaces.
+- **Full:** normal motion with adaptive glass.
+- **MAX:** animations across the board and the cleanest, glassiest UI. Unlocked like 1.4 unlocks (achievements) or by an owner grant.
+
+**Themes**
+- About 25 regular themes, each with light and dark variants, more polished than 1.4's 22.
+- **ULTRA** themes are proper, immersive themes: live scenes (particles, aurora, liquid glass, parallax) that react to typing and sending. They need all achievements or an owner grant.
+- **At the 1.5 launch:**
+  - Everyone's theme resets to the default (the "OG" one).
+  - All theme and MAX grants are removed, with no backup.
+  - Unlocks earned through achievements are kept.
+  - New accounts start on the default theme.
+
+**Screens**
+- **Login:** an animated glass card over bubbly gradient blobs, with chat-style onboarding for sign-up.
+- **Boot:** a refreshed logo that morphs and assembles, then theme-tinted liquid glass parts to reveal the app.
+- **Shutdown (D1 cap hit):** a countdown to reset in the viewer's local time, plus an owner-set message. **No mini game.**
+
+**Admin 2.0:** all 1.4 powers, plus the following.
+- **Moderation:**
+  - timed mutes and bans
+  - warnings with strikes and auto-escalation
+  - limit modes (per-user slow mode, read-only, media-blocked)
+  - bulk actions (purge the last N messages, mass role change)
+  - read-only impersonate view
+- **Site:**
+  - lockdown/maintenance mode
+  - live feature kill switches
+  - scheduled announcements and banners
+  - DB budget controls (cap, auto-disable heavy features, manual shutdown)
+- **Insights:**
+  - user timeline
+  - alt-account detection (shared device and IP hints; staff-only, audited)
+  - live activity view
+  - a better audit log with filters and undo
+- **Pages:** People (users, roles, verify, trial), Reports & queue, DB usage & health, Site settings & themes/grants.
+- **Defaults:** the owner has every power, admins most, mods the basics. All of it stays editable in Roles & powers.
+
+**Rollout**
+- Opt-in, per user: the owner flips a "Next access" switch in the admin user drawer.
+- When the owner says so, 1.5 goes to everyone and 1.4 is removed.
+
+**Priorities:** (1) cluttered toolbar, (2) slow/janky, (3) messy admin.
+
+**Pace:** full speed, with parallel Sonnet agents at low effort, all gated by the design system and e2e tests.
 
 ## Ground rules
 
