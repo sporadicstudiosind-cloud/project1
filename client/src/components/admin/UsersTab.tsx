@@ -939,8 +939,8 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
 
       {/* ---- v4:CLIENT-ADMIN ---- inline name and @handle edit */}
       {canEdit && !editReasonBlock && (
-      <details className="drawer-section drawer-fold" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
-        <summary><h4 id="ux2-edit-h">Name and @handle</h4></summary>
+      <section className="drawer-section" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
+        <h4 id="ux2-edit-h">Name and @handle</h4>
         
         {editReasonBlock && <p className="muted-text">{editReasonBlock}</p>}
         <div className="edit-grid">
@@ -1002,7 +1002,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
             {busy ? 'Saving...' : 'Save name and handle'}
           </button>
         </Guard>
-      </details>
+      </section>
       )}
       {/* ---- end v4:CLIENT-ADMIN ---- */}
 
