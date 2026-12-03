@@ -28,6 +28,16 @@ const BADGES: Record<StaffRole, { label: string; tip: string; icon: ReactNode }>
       </>
     ),
   },
+  trial: {
+    label: 'Trial mod',
+    tip: 'Trial moderator: on probation. The owner and admins decide whether they become a mod.',
+    icon: (
+      <>
+        <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" strokeDasharray="3 2.5" />
+        <path d="M12 8v4l2.5 1.5" />
+      </>
+    ),
+  },
 }
 
 /** Compact role marker for names: Owner (crown), Admin (shield), Mod (badge). Renders nothing for regular users. */

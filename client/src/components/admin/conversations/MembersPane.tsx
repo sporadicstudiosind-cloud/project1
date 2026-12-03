@@ -94,7 +94,7 @@ export function MembersPane({
                         <span className="user-name">{m.displayName}</span>
                         <span className="muted-text cv-sub">
                           @{m.username}
-                          {m.siteRole !== 'user' && <> · <strong>{m.siteRole === 'mod' ? 'Mod' : m.siteRole === 'admin' ? 'Admin' : 'Owner'}</strong></>}
+                          {m.siteRole !== 'user' && <> · <strong>{m.siteRole === 'mod' ? 'Mod' : m.siteRole === 'trial' ? 'Trial mod' : m.siteRole === 'admin' ? 'Admin' : 'Owner'}</strong></>}
                         </span>
                         {(m.banned || m.suspended) && (
                           <span className="cv-flags">

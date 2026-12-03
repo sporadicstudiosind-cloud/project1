@@ -112,7 +112,7 @@ export type Dialog =
 
 // ---- admin & moderation ----
 // ---- v4:CLIENT-ADMIN ----
-export type UserRole = 'owner' | 'admin' | 'mod' | 'user'
+export type UserRole = 'owner' | 'admin' | 'mod' | 'trial' | 'user'
 // ---- end v4:CLIENT-ADMIN ----
 export type Severity = 'none' | 'low' | 'medium' | 'high'
 export type FlagSource = 'ai' | 'report' | 'admin'

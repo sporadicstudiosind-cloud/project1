@@ -192,7 +192,7 @@ export async function rolePermissionsOf(env: Env): Promise<RolePermissions> {
 }
 /** Base-role permissions. Only admin and mod depend on the stored lists, so the owner and plain users cost no query. */
 export async function basePermissionsFor(env: Env, role: string | null | undefined): Promise<string[]> {
-  if (role === 'admin' || role === 'mod') return basePermissions(role, await rolePermissionsOf(env));
+  if (role === 'admin' || role === 'mod' || role === 'trial') return basePermissions(role, await rolePermissionsOf(env));
   return basePermissions(role);
 }
 /**
@@ -202,7 +202,7 @@ export async function basePermissionsFor(env: Env, role: string | null | undefin
 export async function permissionsFor(env: Env, user: { id: number; role: string }): Promise<string[]> {
   if (user.role === 'owner') return effectivePermissions('owner');
   const [rp] = await Promise.all([
-    user.role === 'admin' || user.role === 'mod' ? rolePermissionsOf(env) : Promise.resolve(DEFAULT_ROLE_PERMISSIONS),
+    user.role === 'admin' || user.role === 'mod' || user.role === 'trial' ? rolePermissionsOf(env) : Promise.resolve(DEFAULT_ROLE_PERMISSIONS),
     loadCustomRoles(env.DB, user),
   ]);
   return effectivePermissions(user.role, rp, user);

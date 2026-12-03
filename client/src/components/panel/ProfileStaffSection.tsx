@@ -174,7 +174,7 @@ export function ProfileStaffSection({ user, me, onChanged, onClose }: Props) {
       title: `Make ${handle} ${ROLE_LABEL[role].toLowerCase()}?`,
       body: role === 'user' ? 'They lose staff access at once.' : 'They act within the permissions the owner has set for that role.',
       confirmLabel: `Make ${ROLE_LABEL[role].toLowerCase()}`,
-      danger: (['owner', 'admin', 'mod', 'user'] as UserRole[]).indexOf(role) > (['owner', 'admin', 'mod', 'user'] as UserRole[]).indexOf(target.role),
+      danger: (['owner', 'admin', 'mod', 'trial', 'user'] as UserRole[]).indexOf(role) > (['owner', 'admin', 'mod', 'trial', 'user'] as UserRole[]).indexOf(target.role),
     })
     if (ok) await run(() => adminApi.updateUser(user.id, { role }), `Role changed to ${ROLE_LABEL[role]}`)
   }

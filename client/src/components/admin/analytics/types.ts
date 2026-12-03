@@ -19,7 +19,7 @@ export interface PersonRef { id: number; username: string; displayName: string; 
 
 export interface UserAnalytics {
   user: {
-    id: number; username: string; displayName: string; createdAt: number; lastSeen: number | null; role: 'owner' | 'admin' | 'mod' | 'user'
+    id: number; username: string; displayName: string; createdAt: number; lastSeen: number | null; role: 'owner' | 'admin' | 'mod' | 'trial' | 'user'
     strikes: number; status: 'active' | 'suspended' | 'banned'; bannedAt: number | null; banReason: string | null; suspendedUntil: number | null
   }
   messages: { total: number; last7: number; last30: number; firstAt: number | null; lastAt: number | null; deleted: number; edits: number; commands: number; avgLength: number }

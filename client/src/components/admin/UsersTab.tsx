@@ -47,7 +47,7 @@ const BULK_SUSPEND_HOURS = [
 ]
 const MAX_REASON = 300
 const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
-const ROLE_ORDER: UserRole[] = ['owner', 'admin', 'mod', 'user']
+const ROLE_ORDER: UserRole[] = ['owner', 'admin', 'mod', 'trial', 'user']
 type BulkAction = BulkUserAction | 'role'
 interface BulkExtra {
   reason?: string
@@ -59,6 +59,7 @@ const ROLE_COPY: Record<UserRole, string> = {
   owner: 'The owner role moves only through Transfer ownership.',
   admin: 'Admins open the admin console and act within the permissions the owner has set.',
   mod: 'Mods moderate within the permissions the owner has set. They cannot change roles.',
+  trial: 'Trial mods are on probation with limited powers (report review, hiding messages). Promote to mod or back to user when the owner and admins decide.',
   user: 'They lose access to the admin console at once.',
 }
 // ---- end v4:CLIENT-ADMIN ----

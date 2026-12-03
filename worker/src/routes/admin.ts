@@ -271,7 +271,7 @@ const auditQuery = z.object({
 });
 
 const patchUserSchema = z.strictObject({
-  role: z.enum(['user', 'admin', 'mod']).optional(),
+  role: z.enum(['user', 'admin', 'mod', 'trial']).optional(),
   banned: z.boolean().optional(),
   banReason: z.string().trim().max(500).nullable().optional(),
   reason: z.string().trim().max(500).optional(), // the reason for a ban or suspension (banReason also works for bans)
@@ -327,8 +327,9 @@ const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb color'
 const rolePermissionsInput = z.strictObject({
   admin: z.array(z.string().max(64)).max(60).optional(),
   mod: z.array(z.string().max(64)).max(60).optional(),
+  trial: z.array(z.string().max(64)).max(60).optional(),
 }).superRefine((v, ctx) => {
-  for (const role of ['admin', 'mod'] as const) {
+  for (const role of ['admin', 'mod', 'trial'] as const) {
     for (const k of v[role] ?? []) {
       if (!isKnownPermission(k)) ctx.addIssue({ code: 'custom', path: [role], message: `Unknown permission: ${k}` });
     }
@@ -507,7 +508,7 @@ r.get('/roles', requirePerm('view_users'), async (c) => {
   const byRole = new Map(counts.map((x) => [x.role, Number(x.n)]));
   return c.json({
     roles: ROLES.map((role) => ({ role, rank: rankOf(role), count: byRole.get(role) ?? 0 })),
-    permissions: { admin: s.role_permissions.admin, mod: s.role_permissions.mod },
+    permissions: { admin: s.role_permissions.admin, mod: s.role_permissions.mod, trial: s.role_permissions.trial },
     allKeys: [...ALL_KEYS],
     ownerOnly: [...OWNER_ONLY],
   });
@@ -557,7 +558,7 @@ r.get('/users', requirePerm('view_users'), async (c) => {
   if (filter === 'suspended') { where.push('u.suspended_until > ?'); params.push(now()); }
   if (filter === 'flagged') where.push("EXISTS (SELECT 1 FROM moderation_flags f WHERE f.user_id = u.id AND f.status != 'dismissed')");
   if (filter === 'admins') where.push("u.role IN ('owner', 'admin')");
-  if (filter === 'staff') where.push("u.role IN ('owner', 'admin', 'mod')");
+  if (filter === 'staff') where.push("u.role IN ('owner', 'admin', 'mod', 'trial')");
   if (filter === 'name_held') where.push('u.name_held_at IS NOT NULL');
   if (filter === 'name_locked') where.push('u.name_locked = 1');
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -1546,6 +1547,7 @@ r.patch('/settings', async (c) => {
     toWrite.set('role_permissions', normalizeRolePermissions({
       admin: b.role_permissions.admin ?? prior.role_permissions.admin,
       mod: b.role_permissions.mod ?? prior.role_permissions.mod,
+      trial: b.role_permissions.trial ?? prior.role_permissions.trial,
     }));
   }
   if (b.registration_mode !== undefined) toWrite.set('registration_open', b.registration_mode === 'open');
@@ -1581,7 +1583,7 @@ r.patch('/settings', async (c) => {
     const on = await online(c);
     if (!on.size) return;
     const rows = await all<UserRow>(db, `SELECT u.id, u.role, ${crCol('u')} FROM users u
-      WHERE u.role IN ('admin', 'mod') AND u.id IN (SELECT value FROM json_each(?))`, JSON.stringify([...on]));
+      WHERE u.role IN ('admin', 'mod', 'trial') AND u.id IN (SELECT value FROM json_each(?))`, JSON.stringify([...on]));
     if (!rows.length) return;
     const staff: Record<number, boolean> = {};
     for (const u of rows) staff[u.id] = effectivePermissions(u.role, s.role_permissions, u).includes('review_flags');

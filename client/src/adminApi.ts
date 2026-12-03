@@ -306,6 +306,7 @@ export const adminUx2Api = {
 export interface RolePermissions {
   admin: string[]
   mod: string[]
+  trial?: string[]
 }
 
 export interface RoleSummary {

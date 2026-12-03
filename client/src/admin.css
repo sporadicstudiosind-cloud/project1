@@ -1502,7 +1502,8 @@
 }
 .role-badge.role-owner,
 .role-badge.role-admin,
-.role-badge.role-mod {
+.role-badge.role-mod,
+.role-badge.role-trial {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1514,6 +1515,11 @@
 }
 .role-badge.role-mod {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-text);
+}
+.role-badge.role-trial {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--accent-text);
 }
 .me-role-badge {
@@ -1568,7 +1574,7 @@
 }
 .perm-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 64px;
+  grid-template-columns: minmax(0, 1fr) 64px 64px 64px;
   align-items: center;
   gap: 8px;
   padding: 8px 0;
@@ -1630,7 +1636,7 @@
 }
 @media (max-width: 560px) {
   .perm-row {
-    grid-template-columns: minmax(0, 1fr) 52px 52px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
   }
 }
 /* ---- end v4:CLIENT-ADMIN ---- */

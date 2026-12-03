@@ -109,7 +109,7 @@ export interface ConvMember {
   id: number
   username: string
   displayName: string
-  siteRole: 'owner' | 'admin' | 'mod' | 'user'
+  siteRole: 'owner' | 'admin' | 'mod' | 'trial' | 'user'
   banned: boolean
   suspended: boolean
   groupRole: 'owner' | 'admin' | 'member'

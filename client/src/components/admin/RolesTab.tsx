@@ -64,15 +64,16 @@ const ROLE_DESCRIPTION: Record<UserRole, string> = {
   owner: 'Full control. Exactly one owner exists. Holds every permission, including the owner-only ones.',
   admin: 'Runs the admin console with the permissions chosen in the matrix. Cannot act on the owner.',
   mod: 'Moderation role. Holds only the permissions chosen in the matrix.',
+  trial: 'Trial mod: probation tier below mod. Promote to mod (or back to user) once the owner and admins decide.',
   user: 'Everyone else. No admin console access.',
 }
 
-type Draft = Record<'admin' | 'mod', Set<string>>
+type Draft = Record<'admin' | 'mod' | 'trial', Set<string>>
 
 const sameSet = (a: Set<string>, b: string[]) => a.size === b.length && b.every((k) => a.has(k))
 
 function fromServer(p: RolePermissions): Draft {
-  return { admin: new Set(p.admin), mod: new Set(p.mod) }
+  return { admin: new Set(p.admin), mod: new Set(p.mod), trial: new Set(p.trial ?? []) }
 }
 
 /** Owner-only keys can never be granted; they are shown locked. */
@@ -89,7 +90,7 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
   }, [data.data])
 
   const server = data.data?.permissions ?? null
-  const dirty = !!draft && !!server && (!sameSet(draft.admin, server.admin) || !sameSet(draft.mod, server.mod))
+  const dirty = !!draft && !!server && (!sameSet(draft.admin, server.admin) || !sameSet(draft.mod, server.mod) || !sameSet(draft.trial, server.trial ?? []))
   useEffect(() => {
     onDirtyChange(dirty)
   }, [dirty, onDirtyChange])
@@ -106,7 +107,7 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
     return areas
   }, [data.data, ownerOnly])
 
-  const toggle = (role: 'admin' | 'mod', key: string) =>
+  const toggle = (role: 'admin' | 'mod' | 'trial', key: string) =>
     setDraft((d) => {
       if (!d) return d
       const next = new Set(d[role])
@@ -120,6 +121,7 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
     const payload: RolePermissions = {
       admin: data.data.allKeys.filter((k) => draft.admin.has(k) && !ownerOnly.includes(k)),
       mod: data.data.allKeys.filter((k) => draft.mod.has(k) && !ownerOnly.includes(k)),
+      trial: data.data.allKeys.filter((k) => draft.trial.has(k) && !ownerOnly.includes(k)),
     }
     setSaving(true)
     setNotice(null)
@@ -143,7 +145,7 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
   if (!data.data || !draft) return <div className="muted-text">Loading roles...</div>
 
   const countOf = (role: UserRole) => data.data?.roles.find((r) => r.role === role)?.count ?? 0
-  const roleOrder: UserRole[] = ['owner', 'admin', 'mod', 'user']
+  const roleOrder: UserRole[] = ['owner', 'admin', 'mod', 'trial', 'user']
   const lockReason = isOwner ? null : 'Only the owner can change role permissions.'
 
   return (
@@ -186,6 +188,9 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
             <span role="columnheader" className="perm-col">
               Mod
             </span>
+            <span role="columnheader" className="perm-col">
+              Trial
+            </span>
           </div>
 
           {groups.map((area) => (
@@ -202,14 +207,14 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
                       <span className="label">{label}</span>
                       <span className="help-text">{DESCRIPTIONS[key] ?? ''}</span>
                     </span>
-                    {(['admin', 'mod'] as const).map((role) => (
+                    {(['admin', 'mod', 'trial'] as const).map((role) => (
                       <span key={role} role="cell" className="perm-col">
                         <Guard allowed={isOwner} reason={lockReason}>
                           <input
                             type="checkbox"
                             className="perm-check"
                             data-testid={`admin-perm-${role}-${key}`}
-                            aria-label={`${label}, for ${role === 'admin' ? 'admins' : 'mods'}`}
+                            aria-label={`${label}, for ${role === 'admin' ? 'admins' : role === 'mod' ? 'mods' : 'trial mods'}`}
                             checked={draft[role].has(key)}
                             disabled={!isOwner || saving}
                             onChange={() => toggle(role, key)}
@@ -234,6 +239,9 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
                   <span role="cell" className="perm-text">
                     <span className="label">{PERMISSION_LABEL[key] ?? key}</span>
                     <span className="help-text">{DESCRIPTIONS[key] ?? ''}</span>
+                  </span>
+                  <span role="cell" className="perm-col">
+                    <span className="perm-locked">Owner</span>
                   </span>
                   <span role="cell" className="perm-col">
                     <span className="perm-locked">Owner</span>

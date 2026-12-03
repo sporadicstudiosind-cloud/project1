@@ -2,10 +2,11 @@
 import { customKeysOf, rolesOf, topPosition } from './custom-roles';
 // Same keys, ranks and defaults as server/ (docs/SPEC-v4.md "Roles & hierarchy" and "Permissions").
 
-export const ROLES = ['owner', 'admin', 'mod', 'user'] as const;
+export const ROLES = ['owner', 'admin', 'mod', 'trial', 'user'] as const;
 export type Role = (typeof ROLES)[number];
 
-const RANK: Record<Role, number> = { owner: 3, admin: 2, mod: 1, user: 0 };
+// trial = trial mod: a probation tier below mod that the owner/admins promote (or drop) after a test period.
+const RANK: Record<Role, number> = { owner: 4, admin: 3, mod: 2, trial: 1, user: 0 };
 
 /** Grantable permission keys (the owner's role_permissions setting can grant these to admin and mod). */
 export const ALL_KEYS = [
@@ -26,11 +27,14 @@ export const MOD_DEFAULTS: readonly PermKey[] = [
   'broadcast', // ---- announcements ---- mods post and delete announcements by default
 ];
 
-export interface RolePermissions { admin: string[]; mod: string[] }
+/** Trial mods: see reports and hide messages (reversible), nothing permanent. The owner can widen this in Roles. */
+export const TRIAL_DEFAULTS: readonly PermKey[] = ['view_dashboard', 'view_users', 'review_flags', 'hide_messages', 'view_audit'];
+
+export interface RolePermissions { admin: string[]; mod: string[]; trial: string[] }
 
 // Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
 const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles', 'view_user_graph', 'lock_names']);
-export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS] };
+export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS], trial: [...TRIAL_DEFAULTS] };
 
 const GRANTABLE = new Set<string>(ALL_KEYS);
 const KNOWN = new Set<string>([...ALL_KEYS, ...OWNER_ONLY]);
@@ -40,9 +44,9 @@ export const isKnownPermission = (k: string) => KNOWN.has(k);
 
 export const rankOf = (role: string | null | undefined): number => RANK[role as Role] ?? 0;
 /** Staff = any moderation role (owner, admin, mod). */
-export const isStaff = (role: string | null | undefined) => rankOf(role) >= 1;
+export const isStaff = (role: string | null | undefined) => rankOf(role) >= RANK.trial;
 /** Admin-tier = owner or admin. Used for maintenance bypass and conversation-level admin overrides. */
-export const isSiteAdmin = (role: string | null | undefined) => rankOf(role) >= 2;
+export const isSiteAdmin = (role: string | null | undefined) => rankOf(role) >= RANK.admin;
 
 function grantable(list: readonly string[]): string[] {
   return [...new Set(list.filter((k) => GRANTABLE.has(k)))];
@@ -53,7 +57,7 @@ export function normalizeRolePermissions(v: unknown): RolePermissions {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
   const pick = (list: unknown, fallback: readonly string[]) =>
     Array.isArray(list) ? grantable(list.filter((k): k is string => typeof k === 'string')) : [...fallback];
-  return { admin: pick(o.admin, DEFAULT_ROLE_PERMISSIONS.admin), mod: pick(o.mod, DEFAULT_ROLE_PERMISSIONS.mod) };
+  return { admin: pick(o.admin, DEFAULT_ROLE_PERMISSIONS.admin), mod: pick(o.mod, DEFAULT_ROLE_PERMISSIONS.mod), trial: pick(o.trial, DEFAULT_ROLE_PERMISSIONS.trial) };
 }
 
 /**
@@ -64,6 +68,7 @@ export function basePermissions(role: string | null | undefined, rp: RolePermiss
   if (role === 'owner') return [...ALL_KEYS, ...OWNER_ONLY];
   if (role === 'admin') return grantable(rp.admin);
   if (role === 'mod') return grantable(rp.mod);
+  if (role === 'trial') return grantable(rp.trial ?? TRIAL_DEFAULTS);
   return [];
 }
 
@@ -135,8 +140,8 @@ export function canViewStaffInfo(actor: Person & object, target: Person) {
 
 /** Roles an actor may assign: owner assigns admin/mod/user; admin assigns mod/user; mod and user assign nothing. */
 export function assignableRoles(role: string | null | undefined): Role[] {
-  if (role === 'owner') return ['admin', 'mod', 'user'];
-  if (role === 'admin') return ['mod', 'user'];
+  if (role === 'owner') return ['admin', 'mod', 'trial', 'user'];
+  if (role === 'admin') return ['mod', 'trial', 'user'];
   return [];
 }
 

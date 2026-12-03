@@ -4,9 +4,9 @@ import type { Me, UserRole } from '../../types'
 
 // ---- v4:CLIENT-ADMIN ----
 /** Rank mirrors the server: an actor may act on a target only when the actor outranks it. */
-export const ROLE_RANK: Record<UserRole, number> = { owner: 3, admin: 2, mod: 1, user: 0 }
+export const ROLE_RANK: Record<UserRole, number> = { owner: 4, admin: 3, mod: 2, trial: 1, user: 0 }
 
-export const ROLE_LABEL: Record<UserRole, string> = { owner: 'Owner', admin: 'Admin', mod: 'Mod', user: 'User' }
+export const ROLE_LABEL: Record<UserRole, string> = { owner: 'Owner', admin: 'Admin', mod: 'Mod', trial: 'Trial mod', user: 'User' }
 
 /** Plain-language names for permission keys, used in disabled-control explanations. */
 export const PERMISSION_LABEL: Record<string, string> = {
@@ -71,7 +71,7 @@ export function outranks(actor: UserRole, target: UserRole): boolean {
 
 /** Roles the actor may assign: strictly below the actor's own rank (owner: admin, mod, user; admin: mod, user). */
 export function assignableRoles(actor: UserRole): UserRole[] {
-  return (['admin', 'mod', 'user'] as UserRole[]).filter((r) => ROLE_RANK[r] < (ROLE_RANK[actor] ?? 0))
+  return (['admin', 'mod', 'trial', 'user'] as UserRole[]).filter((r) => ROLE_RANK[r] < (ROLE_RANK[actor] ?? 0))
 }
 
 /**
