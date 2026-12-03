@@ -38,7 +38,12 @@ registerPwa()
 consumePushDeepLink()
 initPushBridge()
 
-createRoot(document.getElementById('root')!).render(
+if (new URLSearchParams(location.search).get('ds') === '1') {
+  // Design-system preview (dev aid): lazy, never loaded in normal use.
+  void import('./DsPreview.tsx').then(({ default: DsPreview }) => {
+    createRoot(document.getElementById('root')!).render(<StrictMode><DsPreview /></StrictMode>)
+  })
+} else createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
