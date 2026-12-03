@@ -44,6 +44,22 @@ export async function startSpectate(conversationId: number, reason?: string): Pr
   socket.emit('spectate:join', { conversationId })
 }
 
+/** ---- view as ---- Spectate even when the conversation is in the (impersonated) sidebar. False when we are a member (409). */
+export async function spectateForced(conversationId: number, reason?: string): Promise<boolean> {
+  let page
+  try {
+    page = await fetchSpectatePage(conversationId, { reason })
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) return false
+    throw err
+  }
+  if (!page.conversation) throw new Error('Conversation not found')
+  store.dispatch({ type: 'spectateStart', conversation: page.conversation, reason })
+  store.dispatch({ type: 'messagesWindow', conversationId, messages: page.messages, hasMore: page.hasMore, hasNewer: false })
+  socket.emit('spectate:join', { conversationId })
+  return true
+}
+
 export function stopSpectate(): void {
   store.dispatch({ type: 'spectateEnd' })
 }

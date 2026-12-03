@@ -936,20 +936,20 @@
   margin-inline: auto;
   padding-bottom: 16px;
 }
-.settings-layout {
+.admin-settings .settings-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
-.settings-nav {
+.admin-settings .settings-nav {
   display: flex;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: thin;
   padding-bottom: 2px;
 }
-.settings-nav-link {
+.admin-settings .settings-nav-link {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-2);
@@ -960,11 +960,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.settings-nav-link:hover {
+.admin-settings .settings-nav-link:hover {
   color: var(--text);
   background: var(--surface-hover);
 }
-.settings-nav-link[aria-current='true'] {
+.admin-settings .settings-nav-link[aria-current='true'] {
   color: var(--text);
   border-color: var(--accent-solid);
   background: var(--surface-active);
@@ -1243,24 +1243,24 @@
 
 /* ---------- Responsive ---------- */
 @media (min-width: 1100px) {
-  .settings-layout {
+  .admin-settings .settings-layout {
     grid-template-columns: 200px minmax(0, 1fr);
     gap: 24px;
   }
-  .settings-nav {
+  .admin-settings .settings-nav {
     flex-direction: column;
     overflow: visible;
     position: sticky;
     top: 0;
     padding-top: 4px;
   }
-  .settings-nav-link {
+  .admin-settings .settings-nav-link {
     text-align: left;
     border-radius: var(--radius-md);
     border-color: transparent;
     background: transparent;
   }
-  .settings-nav-link[aria-current='true'] {
+  .admin-settings .settings-nav-link[aria-current='true'] {
     background: var(--surface-active);
   }
 }

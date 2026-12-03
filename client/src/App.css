@@ -1695,3 +1695,12 @@ input[type='time'].input, input[type='date'].input, input[type='datetime-local']
 .discover-bio { margin: 2px 0 0; }
 .discover-name { display: flex; align-items: center; gap: 6px; }
 .discover-grid { overflow-y: auto; }
+
+/* ---- view as ---- */
+.viewas-banner {
+  display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 12px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, #000), var(--accent), color-mix(in srgb, var(--accent) 70%, #000));
+  color: #fff; font-size: var(--fs-sm, 14px); position: relative; z-index: 40;
+}
+.viewas-banner .viewas-handle { opacity: .8; }
+.viewas-banner .btn { background: rgb(255 255 255 / .18); color: #fff; border-color: transparent; }

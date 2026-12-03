@@ -1,3 +1,5 @@
+import { startViewAs, VIEW_AS_EVENT } from './viewAs'
+import { ViewAsBanner } from './components/ViewAsBanner'
 import { setSidebarCollapsed, useSidebarCollapsed } from './sidebarCollapse'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import './App.css'
@@ -109,6 +111,18 @@ export default function App() {
     }
     window.addEventListener(OPEN_ADMIN_EVENT, onOpenAdmin)
     return () => window.removeEventListener(OPEN_ADMIN_EVENT, onOpenAdmin)
+  }, [])
+
+  // ---- view as ---- close the console, then swap the UI to the chosen user (read-only)
+  useEffect(() => {
+    const onViewAs = (e: Event) => {
+      const id = (e as CustomEvent<number>).detail
+      if (!id) return
+      setDialog(null)
+      startViewAs(id).catch((err) => toast.error(errorMessage(err)))
+    }
+    window.addEventListener(VIEW_AS_EVENT, onViewAs)
+    return () => window.removeEventListener(VIEW_AS_EVENT, onViewAs)
   }, [])
 
   // ---- spectate ---- the admin console's "Spectate live": close the console and open the chat read-only.
@@ -251,6 +265,7 @@ function SignedIn({
     <>
       <div className="app-root">
         <AnnouncementBanner />
+        <ViewAsBanner />
         <div className={`app${active || spectating ? ' has-active' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
           <Sidebar me={me} onDialog={openDialog} />
           {sidebarCollapsed && (

@@ -5,8 +5,8 @@ import { all, batch, first, now, stmt, globalLabel } from '../db';
 import { HttpError, idParam, later, need, online, parse, requireAuth, requirePerm, requireStaff, type Ctx } from '../http';
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
-import { audit, getAllSettings } from '../settings';
-import { serializeMessages, perMemberConversations, serializeConversation } from '../serialize';
+import { audit, getAllSettings, permissionsFor } from '../settings';
+import { serializeMessages, perMemberConversations, serializeConversation, serializeConversations, toMe } from '../serialize';
 import { spectateBlock, auditSpectate } from '../spectate'; // ---- spectate ----
 import { emitToUsers } from '../hub';
 import { UPLOAD_KEY_RE } from '../media-cleanup';
@@ -319,6 +319,28 @@ const spectateQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   reason: z.string().max(500).optional(),
 });
+// ---- view as ---- GET /view-as/:userId -> { user, conversations }: the target's own Me and sidebar list, so the
+// owner/admin UI can render "as" them (read-only; messages still load through /:id/spectate). Needs the spectate
+// permission and rank over the target. Audited. D1: settings + 2 user rows + member list + serialization.
+r.get('/view-as/:userId', ...staff, async (c) => {
+  const user = c.get('user');
+  const s = await getAllSettings(c.env);
+  const blocked = spectateBlock(user, c.get('perms') ?? [], s);
+  if (blocked) throw new HttpError(403, blocked, { permission: 'spectate_conversations' });
+  const uid = idParam(c, 'userId');
+  const target = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, uid);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (uid !== user.id && user.role !== 'owner') {
+    const actor = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, user.id);
+    if (!actor || !canActOn(actor, target, 'spectate_conversations', c.get('basePerms'))) throw new HttpError(403, 'You cannot view as this account');
+  }
+  const on = await online(c);
+  const mine = await all<{ conversation_id: number }>(c.env.DB, 'SELECT conversation_id FROM conversation_members WHERE user_id = ?', uid);
+  const conversations = (await serializeConversations(c.env, mine.map((x) => x.conversation_id), uid, on)).sort((a, b) => b.updatedAt - a.updatedAt);
+  await audit(c.env, user.id, 'user.view_as', 'user', uid, {});
+  return c.json({ user: toMe(target, on, await permissionsFor(c.env, target)), conversations });
+});
+
 r.get('/:id/spectate', ...staff, async (c) => {
   const db = c.env.DB;
   const user = c.get('user');

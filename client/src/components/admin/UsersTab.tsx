@@ -1,3 +1,4 @@
+import { requestViewAs } from '../../viewAs'
 import { requestSpectate } from '../../spectate'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { adminApi, adminUx2Api, type AdminUserPatch, type UserFilter } from '../../adminApi'
@@ -1028,7 +1029,13 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
 
       {detail.data && detail.data.conversations.length > 0 && (
         <section className="drawer-section">
-          <h4>Conversations{can(me, 'spectate_conversations') ? ' · view as this user' : ''}</h4>
+          <h4>Conversations</h4>
+          {can(me, 'spectate_conversations') && user.id !== me.id && (
+            <button type="button" className="btn primary small" data-testid="admin-viewas-user" style={{ marginBottom: 8 }}
+              onClick={() => requestViewAs(user.id)}>
+              View as {user.displayName}
+            </button>
+          )}
           <ul className="flag-mini-list">
             {detail.data.conversations.map((c) => (
               <li key={c.id}>

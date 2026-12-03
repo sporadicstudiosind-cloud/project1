@@ -10,6 +10,8 @@ import type { Attachment, Conversation, Me, Message, PublicUser } from './types'
 import { clearLastConversation } from './lastConversation'
 import { clearDraftsFor } from './drafts'
 import { fetchSpectatePage } from './spectateApi' // ---- spectate ----
+import { viewAsActive, viewAsUser } from './viewAs'
+import { spectateForced } from './spectate'
 // ---- v3:COMPOSER ----
 import { describeSendError, isPolicyRejection } from './composerErrors'
 import { setLatestAnnouncementId } from './announce' // ---- announcements ----
@@ -412,6 +414,12 @@ export const actions = {
   },
 
   async openConversation(id: number | null): Promise<void> {
+    // ---- view as ---- impersonating: load through spectate (read-only); shared/global chats open normally.
+    if (id !== null && viewAsActive()) {
+      const who = viewAsUser()
+      store.dispatch({ type: 'spectateEnd' })
+      if (await spectateForced(id, `View as @${who?.username ?? '?'}`)) return
+    }
     // ---- v3:SCROLL ----
     if (id !== null && store.getState().activeId !== id) captureUnreadAnchor(id)
     // ---- end v3:SCROLL ----
