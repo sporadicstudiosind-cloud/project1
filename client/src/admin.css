@@ -1795,3 +1795,13 @@
   .admin-title-sub { display: none; }
   .admin-qs { order: 3; flex: 1 1 100%; max-width: none; margin-left: 0; }
 }
+
+/* ---- streamlined user drawer: folded sections ---- */
+.drawer-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+.drawer-fold > summary::-webkit-details-marker { display: none; }
+.drawer-fold > summary h4 { margin: 0; }
+.drawer-fold > summary::after { content: '▸'; color: var(--text-muted); transition: transform 160ms ease; }
+.drawer-fold[open] > summary { margin-bottom: 10px; }
+.drawer-fold[open] > summary::after { transform: rotate(90deg); }
+.drawer-quickbar { margin: 6px 0 10px; flex-wrap: wrap; }
+.drawer-quickbar:empty { display: none; }

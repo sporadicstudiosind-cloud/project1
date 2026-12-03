@@ -778,6 +778,14 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           <div className="muted-text">@{user.username}</div>
         </div>
       </div>
+      <div className="btn-row drawer-quickbar">
+          {can(me, 'spectate_conversations') && user.id !== me.id && (
+            <button type="button" className="btn primary small drawer-quick" data-testid="admin-viewas-user"
+              onClick={() => requestViewAs(user.id)}>
+              View as {user.displayName}
+            </button>
+          )}
+      </div>
 
       <dl className="facts">
         <div>
@@ -931,8 +939,9 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
 
       {/* ---- v4:CLIENT-ADMIN ---- inline name and @handle edit */}
       {canEdit && !editReasonBlock && (
-      <section className="drawer-section" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
-        <h4 id="ux2-edit-h">Name and @handle</h4>
+      <details className="drawer-section drawer-fold" aria-labelledby="ux2-edit-h" data-testid="admin-user-edit">
+        <summary><h4 id="ux2-edit-h">Name and @handle</h4></summary>
+        
         {editReasonBlock && <p className="muted-text">{editReasonBlock}</p>}
         <div className="edit-grid">
           <label className="field">
@@ -993,7 +1002,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
             {busy ? 'Saving...' : 'Save name and handle'}
           </button>
         </Guard>
-      </section>
+      </details>
       )}
       {/* ---- end v4:CLIENT-ADMIN ---- */}
 
@@ -1012,8 +1021,9 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         warnReason={hier}
       />
 
-      <section className="drawer-section">
-        <h4>Flags ({flags?.length ?? 0})</h4>
+      <details className="drawer-section drawer-fold" open={openFlags > 0}>
+        <summary><h4>Flags ({flags?.length ?? 0})</h4></summary>
+        
         {flags && flags.length === 0 && <p className="muted-text">No flags on this account.</p>}
         <ul className="flag-mini-list">
           {flags?.map((f) => (
@@ -1025,17 +1035,12 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
             </li>
           ))}
         </ul>
-      </section>
+      </details>
 
       {detail.data && detail.data.conversations.length > 0 && (
-        <section className="drawer-section">
-          <h4>Conversations</h4>
-          {can(me, 'spectate_conversations') && user.id !== me.id && (
-            <button type="button" className="btn primary small" data-testid="admin-viewas-user" style={{ marginBottom: 8 }}
-              onClick={() => requestViewAs(user.id)}>
-              View as {user.displayName}
-            </button>
-          )}
+        <details className="drawer-section drawer-fold">
+        <summary><h4>Conversations</h4></summary>
+          
           <ul className="flag-mini-list">
             {detail.data.conversations.map((c) => (
               <li key={c.id}>
@@ -1050,24 +1055,26 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
 
       {canLogout && reach && (
-      <section className="drawer-section">
-        <h4>Sessions</h4>
+      <details className="drawer-section drawer-fold">
+        <summary><h4>Sessions</h4></summary>
+        
         <p className="muted-text">Signs the user out on every device and closes their open connections.</p>
         <Guard allowed={!logoutReasonBlock} reason={logoutReasonBlock}>
           <button type="button" className="btn" data-testid="admin-logout-all" disabled={busy} onClick={() => void logoutAll()}>
             Log out all sessions
           </button>
         </Guard>
-      </section>
+      </details>
       )}
 
       {canResetPassword && reach && (
-      <section className="drawer-section">
-        <h4>Reset password</h4>
+      <details className="drawer-section drawer-fold">
+        <summary><h4>Reset password</h4></summary>
+        
         <div className="inline-form">
           <Guard allowed={!resetReasonBlock} reason={resetReasonBlock}>
             <input
@@ -1087,12 +1094,13 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </Guard>
         </div>
         {newPassword.length > 0 && newPassword.length < 8 && <p className="ux2-field-error">Use at least 8 characters.</p>}
-      </section>
+      </details>
       )}
 
       {canDelete && !deleteReasonBlock && (
-      <section className="drawer-section danger-zone">
-        <h4>Delete account</h4>
+      <details className="drawer-section drawer-fold danger-zone">
+        <summary><h4>Delete account</h4></summary>
+        
         <p className="muted-text">Permanently removes the account and its data.</p>
         {/* ---- v4:CLIENT-ADMIN ---- */}
         {deleteReasonBlock && <p className="muted-text">{deleteReasonBlock}</p>}
@@ -1126,7 +1134,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
           </button>
         </div>
         {/* ---- end v4:CLIENT-ADMIN ---- */}
-      </section>
+      </details>
       )}
     </Drawer>
   )
