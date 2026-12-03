@@ -17,7 +17,7 @@ export const SETTING_DEFAULTS = {
   moderation_enabled: true,
   openrouter_api_key: '',
   moderation_model: 'google/gemma-4-26b-a4b-it:free',
-  moderation_provider: 'workers_ai' as 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral', // primary
+  moderation_provider: 'workers_ai' as 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral' | 'github' | 'custom', // primary
   moderation_fallback: true,
   workers_ai_model: '@cf/google/gemma-4-26b-a4b-it',
   workers_ai_daily_limit: 0,          // 0 = rely on Cloudflare's free daily neuron allocation errors
@@ -32,6 +32,13 @@ export const SETTING_DEFAULTS = {
   mistral_api_key: '',
   mistral_model: 'mistral-small-latest',
   mistral_daily_limit: 0,             // 0 = rely on Mistral's 429s
+  github_api_key: '',                 // GitHub personal access token (models:read)
+  github_model: 'openai/gpt-4.1-mini',
+  github_daily_limit: 0,
+  custom_api_key: '',
+  custom_base_url: '',                // any OpenAI-compatible https base URL (e.g. .../v1)
+  custom_model: '',
+  custom_daily_limit: 0,
   openrouter_daily_limit: 50,
   gemini_daily_limit: 0,
   openrouter_zero_retention: false,
@@ -80,12 +87,12 @@ export const SETTING_DEFAULTS = {
   image_ai_model: '@cf/google/gemma-4-26b-a4b-it', // Workers AI vision model (Gemma 4 accepts image_url parts)
   image_ai_autohide: true,              // hide the message pending review on a confident severe verdict
   image_ai_autohide_confidence: 0.85,   // confidence needed to auto-hide (sexual/nudity, gore, self-harm only)
-  image_ai_daily_limit: 300,            // scans per UTC day (0 = no cap); keeps the free neuron allocation for text
+  image_ai_daily_limit: 40,             // scans per UTC day (0 = no cap); vision calls are neuron-heavy, so this keeps the free allocation for text
   image_ai_usage: { day: '', count: 0 } as { day: string; count: number }, // internal counter (one row, one write per scan)
 };
 export type Settings = typeof SETTING_DEFAULTS;
 export type SettingKey = keyof Settings;
-const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'klipy_api_key', 'cf_analytics_token'] as const;
+const SECRET_KEYS = ['openrouter_api_key', 'gemini_api_key', 'groq_api_key', 'cerebras_api_key', 'mistral_api_key', 'github_api_key', 'custom_api_key', 'klipy_api_key', 'cf_analytics_token'] as const;
 const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'closed'];
 
 /** Load all settings in one query. Env secrets fill in API keys that weren't set in the admin UI. */
@@ -129,7 +136,11 @@ export async function setSetting(env: Env, key: SettingKey, value: unknown) {
 }
 export async function getPublicSettings(env: Env, preloaded?: Settings) {
   const s = preloaded ?? (await getAllSettings(env));
-  const hint = (x: string) => (x ? `${x.slice(0, 6)}…${x.slice(-4)}` : '');
+  const hint = (x: string) => {
+    const ks = String(x || '').split(/[\s,]+/).filter(Boolean);
+    if (!ks.length) return '';
+    return ks.length > 1 ? `${ks.length} keys · ${ks.map((k) => `…${k.slice(-4)}`).join(' ')}` : `${ks[0].slice(0, 6)}…${ks[0].slice(-4)}`;
+  };
   const out: any = { ...s, ai_usage: undefined, image_ai_usage: undefined };
   for (const k of SECRET_KEYS) out[k] = undefined;
   Object.assign(out, {
@@ -138,6 +149,8 @@ export async function getPublicSettings(env: Env, preloaded?: Settings) {
     groq_key_set: !!s.groq_api_key, groq_key_hint: hint(s.groq_api_key),
     cerebras_key_set: !!s.cerebras_api_key, cerebras_key_hint: hint(s.cerebras_api_key),
     mistral_key_set: !!s.mistral_api_key, mistral_key_hint: hint(s.mistral_api_key),
+    github_key_set: !!s.github_api_key, github_key_hint: hint(s.github_api_key),
+    custom_key_set: !!s.custom_api_key, custom_key_hint: hint(s.custom_api_key),
     // KLIPY: last 4 characters only in the hint.
     klipy_key_set: !!s.klipy_api_key, klipy_key_hint: s.klipy_api_key ? `…${s.klipy_api_key.slice(-4)}` : '',
     cf_analytics_key_set: !!s.cf_analytics_token, cf_analytics_key_hint: s.cf_analytics_token ? `…${s.cf_analytics_token.slice(-4)}` : '',

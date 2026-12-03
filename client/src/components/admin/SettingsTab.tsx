@@ -32,16 +32,22 @@ const PROVIDER_NAMES: Record<ModerationProvider, string> = {
   groq: 'Groq (free tier)',
   cerebras: 'Cerebras (free tier)',
   mistral: 'Mistral (free tier)',
+  github: 'GitHub Models (free tier)',
+  custom: 'Custom OpenAI-compatible',
 }
 
 /** The three OpenAI-compatible free providers share one card layout. */
-type CompatProvider = 'groq' | 'cerebras' | 'mistral'
+type CompatProvider = 'groq' | 'cerebras' | 'mistral' | 'github' | 'custom'
 const COMPAT: { id: CompatProvider; title: string; defaultModel: string; placeholder: string; keyUrl: string; keyHost: string; hint: string }[] = [
   { id: 'groq', title: 'Groq', defaultModel: 'llama-3.3-70b-versatile', placeholder: 'gsk_...', keyUrl: 'https://console.groq.com/keys', keyHost: 'console.groq.com', hint: 'Free tier allows roughly 1,000 requests/day on this model; the default budget of 900 stays under it.' },
   { id: 'cerebras', title: 'Cerebras', defaultModel: 'llama3.1-8b', placeholder: 'csk-...', keyUrl: 'https://cloud.cerebras.ai', keyHost: 'cloud.cerebras.ai', hint: '0 = rely on Cerebras\' rate limits (429 responses pause the provider).' },
   { id: 'mistral', title: 'Mistral', defaultModel: 'mistral-small-latest', placeholder: 'Mistral API key', keyUrl: 'https://console.mistral.ai/api-keys', keyHost: 'console.mistral.ai', hint: '0 = rely on Mistral\'s rate limits (429 responses pause the provider).' },
+  { id: 'github', title: 'GitHub Models', defaultModel: 'openai/gpt-4.1-mini', placeholder: 'github_pat_... (needs models:read)', keyUrl: 'https://github.com/settings/personal-access-tokens', keyHost: 'github.com', hint: '0 = rely on GitHub\'s rate limits. Free limits are small; good as an extra fallback.' },
+  { id: 'custom', title: 'Custom (OpenAI-compatible)', defaultModel: '', placeholder: 'API key', keyUrl: 'https://github.com/cheahjs/free-llm-api-resources', keyHost: 'a list of free providers', hint: 'Any https endpoint that speaks /chat/completions: SambaNova, NVIDIA, Hugging Face router, Together, etc.' },
 ]
-const COMPAT_IDS: CompatProvider[] = ['groq', 'cerebras', 'mistral']
+const COMPAT_IDS: CompatProvider[] = ['groq', 'cerebras', 'mistral', 'github', 'custom']
+/** Only the Cloudflare backend has these. */
+const CF_ONLY: CompatProvider[] = ['github', 'custom']
 
 type RegistrationMode = 'open' | 'invite' | 'closed'
 
@@ -90,6 +96,11 @@ interface Draft {
   cerebras_daily_limit: string
   mistral_model: string
   mistral_daily_limit: string
+  github_model: string
+  github_daily_limit: string
+  custom_model: string
+  custom_daily_limit: string
+  custom_base_url: string
   workers_ai_model: string
   workers_ai_daily_limit: string
   moderation_batch_size: string
@@ -183,6 +194,11 @@ function toDraft(s: ServerSettings): Draft {
     cerebras_daily_limit: String(s.cerebras_daily_limit ?? 0),
     mistral_model: s.mistral_model ?? 'mistral-small-latest',
     mistral_daily_limit: String(s.mistral_daily_limit ?? 0),
+    github_model: s.github_model ?? 'openai/gpt-4.1-mini',
+    github_daily_limit: String(s.github_daily_limit ?? 0),
+    custom_model: s.custom_model ?? '',
+    custom_daily_limit: String(s.custom_daily_limit ?? 0),
+    custom_base_url: s.custom_base_url ?? '',
     workers_ai_model: s.workers_ai_model ?? DEFAULT_WORKERS_AI_MODEL,
     workers_ai_daily_limit: String(s.workers_ai_daily_limit ?? 0),
     moderation_batch_size: String(s.moderation_batch_size),
@@ -278,7 +294,9 @@ function buildPatch(d: Draft, changed: Set<keyof Draft>, server: ServerSettings)
   if (on('openrouter_zero_retention')) p.openrouter_zero_retention = d.openrouter_zero_retention
   if (on('gemini_model')) p.gemini_model = d.gemini_model.trim() || DEFAULT_GEMINI_MODEL
   if (on('gemini_daily_limit')) p.gemini_daily_limit = toInt(d.gemini_daily_limit, 'Google AI Studio daily budget', 0)
+  if (on('custom_base_url') && 'custom_base_url' in server) p.custom_base_url = d.custom_base_url.trim()
   for (const c of COMPAT) {
+    if (CF_ONLY.includes(c.id) && !(`${c.id}_model` in server)) continue
     if (on(`${c.id}_model`)) p[`${c.id}_model`] = d[`${c.id}_model`].trim() || c.defaultModel
     if (on(`${c.id}_daily_limit`)) p[`${c.id}_daily_limit`] = toInt(d[`${c.id}_daily_limit`], `${c.title} daily budget`, 0)
   }
@@ -365,7 +383,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
   const [snap, setSnap] = useState<Snapshot | null>(null)
   const [openrouterKey, setOpenrouterKey] = useState('')
   const [geminiKey, setGeminiKey] = useState('')
-  const [compatKeys, setCompatKeys] = useState<Record<CompatProvider, string>>({ groq: '', cerebras: '', mistral: '' })
+  const [compatKeys, setCompatKeys] = useState<Record<CompatProvider, string>>({ groq: '', cerebras: '', mistral: '', github: '', custom: '' })
   const compatTyped = COMPAT_IDS.filter((id) => compatKeys[id].trim() !== '')
   const [saving, setSaving] = useState(false)
   const [tests, setTests] = useState<Partial<Record<TestKey, TestResult>>>({})
@@ -441,7 +459,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
     setSnap((s) => (s ? { ...s, draft: s.base } : s))
     setOpenrouterKey('')
     setGeminiKey('')
-    setCompatKeys({ groq: '', cerebras: '', mistral: '' })
+    setCompatKeys({ groq: '', cerebras: '', mistral: '', github: '', custom: '' })
     setNotice(null)
   }
 
@@ -532,7 +550,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
 
   const hasWorkersAi = !!current.workers_ai_available || draft.moderation_provider === 'workers_ai'
   const primaryName = providerLabel(draft.moderation_provider)
-  const fallbackNames = ((hasWorkersAi ? ['workers_ai', 'gemini', 'groq', 'cerebras', 'mistral', 'openrouter'] : ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter']) as ModerationProvider[])
+  const fallbackNames = ((hasWorkersAi ? ['workers_ai', 'gemini', 'groq', 'cerebras', 'mistral', 'github', 'custom', 'openrouter'] : ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter']) as ModerationProvider[])
     .filter((p) => p !== draft.moderation_provider)
     .map(providerLabel)
     .join(', then ')
@@ -610,6 +628,8 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                   <option value="groq">Groq (free tier)</option>
                   <option value="cerebras">Cerebras (free tier)</option>
                   <option value="mistral">Mistral (free tier)</option>
+                  {'github_model' in current && <option value="github">GitHub Models (free tier)</option>}
+                  {'custom_model' in current && <option value="custom">Custom OpenAI-compatible</option>}
                 </select>
                 <span className="help-text">Used first for every batch. Every provider here has a free tier; providers without a key are skipped.</span>
               </label>
@@ -842,7 +862,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                 </label>
               </ProviderCard>
 
-              {COMPAT.map((c) => {
+              {COMPAT.filter((c) => !CF_ONLY.includes(c.id) || `${c.id}_model` in current).map((c) => {
                 const keySet = current[`${c.id}_key_set`] === true
                 return (
                   <ProviderCard
@@ -869,7 +889,7 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                           data-testid={`admin-${c.id}-key-input`}
                           autoComplete="off"
                           spellCheck={false}
-                          placeholder={keySet ? 'Enter a new key to replace it' : c.placeholder}
+                          placeholder={keySet ? 'New key(s) replace the saved ones' : `${c.placeholder} (several: comma-separated)`}
                           value={compatKeys[c.id]}
                           onChange={(e) => setCompatKeys((cur) => ({ ...cur, [c.id]: e.target.value }))}
                         />
@@ -892,6 +912,19 @@ export function SettingsTab({ me, onDirtyChange, openTab, hasTab, page }: Settin
                         </a>
                       </span>
                     </label>
+                    {c.id === 'custom' && (
+                      <label className="field">
+                        <span className="label">Base URL</span>
+                        <input
+                          className="input"
+                          data-testid="admin-custom-base-input"
+                          placeholder="https://api.example.com/v1"
+                          value={draft.custom_base_url}
+                          onChange={(e) => set('custom_base_url', e.target.value)}
+                        />
+                        <span className="help-text">The part before /chat/completions. Must be https.</span>
+                      </label>
+                    )}
                     <label className="field">
                       <span className="label">Model</span>
                       <input

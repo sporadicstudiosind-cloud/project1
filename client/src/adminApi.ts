@@ -49,6 +49,7 @@ export type AdminSettingsPatch = Partial<
     AdminSettings,
     | 'openrouter_key_set' | 'openrouter_key_hint' | 'gemini_key_set' | 'gemini_key_hint'
     | 'groq_key_set' | 'groq_key_hint' | 'cerebras_key_set' | 'cerebras_key_hint' | 'mistral_key_set' | 'mistral_key_hint'
+    | 'github_key_set' | 'github_key_hint' | 'custom_key_set' | 'custom_key_hint'
   >
 > & {
   openrouter_api_key?: string
@@ -56,6 +57,8 @@ export type AdminSettingsPatch = Partial<
   groq_api_key?: string
   cerebras_api_key?: string
   mistral_api_key?: string
+  github_api_key?: string
+  custom_api_key?: string
 }
 
 // ---- v3:ADMIN-FEAT types ----

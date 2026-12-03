@@ -198,7 +198,7 @@ export interface AuditEntry {
   // ---- end v3:ADMIN-UX2 ----
 }
 
-export type ModerationProvider = 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral' // workers_ai only on the Cloudflare backend
+export type ModerationProvider = 'workers_ai' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral' | 'github' | 'custom' // workers_ai only on the Cloudflare backend
 
 export interface AdminSettings {
   moderation_enabled: boolean
@@ -233,6 +233,16 @@ export interface AdminSettings {
   mistral_key_hint: string // read-only, masked
   mistral_model: string
   mistral_daily_limit: number
+  // Cloudflare backend only (absent on the Node server):
+  github_key_set?: boolean
+  github_key_hint?: string
+  github_model?: string
+  github_daily_limit?: number
+  custom_key_set?: boolean
+  custom_key_hint?: string
+  custom_model?: string
+  custom_base_url?: string
+  custom_daily_limit?: number
   moderation_batch_size: number
   moderation_batch_wait_seconds: number
   // Cloudflare Workers backend only (absent on the Node server):

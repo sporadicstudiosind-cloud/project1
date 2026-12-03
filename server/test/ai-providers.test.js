@@ -376,7 +376,7 @@ describe('fallback and quotas', () => {
     expect(reqs('gemini')).toHaveLength(2);
     expect(first.body.systemInstruction).toBeDefined();
     expect(second.body.systemInstruction).toBeUndefined();
-    expect(second.body.contents[0].parts[0].text).toContain('You are a content safety classifier');
+    expect(second.body.contents[0].parts[0].text).toContain('Content safety classifier');
   });
 
   it('a reply that omits the message id is retried and the message ends as error after three attempts', async () => {
