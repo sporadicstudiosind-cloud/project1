@@ -1811,3 +1811,6 @@
 .drawer-fold[open] > summary::after { transform: rotate(90deg); }
 .drawer-quickbar { margin: 6px 0 10px; flex-wrap: wrap; }
 .drawer-quickbar:empty { display: none; }
+/* Verified tick */
+.verified-tick { display: inline-flex; align-items: center; vertical-align: middle; margin: 0 3px; color: #1d9bf0; flex: none; }
+.verified-tick svg { display: block; }

@@ -1,8 +1,9 @@
 import { requestViewAs } from '../../viewAs'
+import { VerifiedTick } from '../VerifiedTick'
 import { requestSpectate } from '../../spectate'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { adminApi, adminUx2Api, type AdminUserPatch, type UserFilter } from '../../adminApi'
-import { ApiError, errorMessage } from '../../api'
+import { ApiError, errorMessage, req } from '../../api'
 import { Avatar } from '../Avatar'
 import { RoleBadge } from '../RoleBadge'
 import type { AdminUser, BulkUserAction, Flag, Me, UserRole } from '../../types'
@@ -497,7 +498,7 @@ function UserRow({
         </div>
       </td>
       <td className="hide-sm">
-        <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={3} />
+        <VerifiedTick verified={u.verified} /><RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={3} />
       </td>
       <td className="num">{u.strikes}</td>
       <td>
@@ -765,6 +766,18 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
   const reasonRule = policy.requireReason
   const deleteReady = deleteName === user.username && (!reasonRule || deleteReason.trim().length >= 3)
   const assignable = assignableRoles(me.role)
+  const toggleVerified = async () => {
+    const on = !user.verified
+    if (!on && !(await confirmDialog({ title: `Remove ${user.displayName}'s verified tick?`, confirmLabel: 'Remove', danger: true }))) return
+    try {
+      await req('POST', `/admin/users/${user.id}/verify`, { verified: on })
+      toast.success(on ? 'Verified ✓ (renaming removes it)' : 'Verified tick removed')
+      onChanged()
+      detail.reload()
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
   const banLabel = reasonRule ? 'Ban reason (required, shown in the audit log)' : 'Ban reason (optional, shown in the audit log)'
   const deleteLabel = reasonRule ? 'Reason for deleting (required, kept in the audit log)' : 'Reason for deleting (optional, kept in the audit log)'
 
@@ -774,12 +787,18 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
         <Avatar name={user.displayName} color={user.avatarColor} url={user.avatarUrl} size={56} />
         <div>
           <div className="drawer-name">
-            {user.displayName} <RoleBadge role={user.role} /> <CustomRoleBadges roles={user.customRoles} />
+            {user.displayName}<VerifiedTick verified={user.verified} /> <RoleBadge role={user.role} /> <CustomRoleBadges roles={user.customRoles} />
           </div>
           <div className="muted-text">@{user.username}</div>
         </div>
       </div>
       <div className="btn-row drawer-quickbar">
+          {me.role === 'owner' && (
+            <button type="button" className="btn small drawer-quick" data-testid="admin-verify-user"
+              onClick={() => void toggleVerified()}>
+              {user.verified ? 'Remove verified' : 'Verify ✓'}
+            </button>
+          )}
           {can(me, 'spectate_conversations') && user.id !== me.id && (
             <button type="button" className="btn primary small drawer-quick" data-testid="admin-viewas-user"
               onClick={() => requestViewAs(user.id)}>

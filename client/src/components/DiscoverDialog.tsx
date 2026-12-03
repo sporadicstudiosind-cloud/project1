@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { VerifiedTick } from './VerifiedTick'
 import { CustomRoleBadges } from './roles/CustomRoleBadges'
 import { actions } from '../actions'
 import { api, errorMessage } from '../api'
@@ -79,7 +80,7 @@ export function DiscoverDialog({ onClose }: { onClose: () => void }) {
               </div>
               <div className="discover-info">
                 <div className="discover-name">
-                  <UserLink userId={u.id} name={u.displayName} testid="discover-name">{u.displayName}</UserLink> <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={2} />
+                  <UserLink userId={u.id} name={u.displayName} testid="discover-name">{u.displayName}</UserLink><VerifiedTick verified={u.verified} /> <RoleBadge role={u.role} /> <CustomRoleBadges roles={u.customRoles} max={2} />
                 </div>
                 <div className="muted-text">@{u.username}</div>
                 {u.bio && <p className="discover-bio">{u.bio}</p>}

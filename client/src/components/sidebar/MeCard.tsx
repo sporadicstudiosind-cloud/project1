@@ -1,4 +1,5 @@
 import { activeCustomStatus } from '../../conv'
+import { VerifiedTick } from '../VerifiedTick'
 import type { Me } from '../../types'
 import { Avatar, PresenceDot } from '../Avatar'
 import { UserLink } from '../UserLink'
@@ -40,6 +41,7 @@ export function MeCard({ me, onOpenSettings }: MeCardProps) {
           <span className="me-name" data-testid="me-displayname">
             {me.displayName}
             {/* ---- v4:CLIENT-ADMIN ---- */}
+            <VerifiedTick verified={me.verified} />
             <RoleBadge role={me.role} className="me-role-badge" />
             {/* ---- end v4:CLIENT-ADMIN ---- */}
             {cs?.emoji && (

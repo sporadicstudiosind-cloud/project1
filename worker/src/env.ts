@@ -42,7 +42,7 @@ export interface UserRow {
   token_version: number; role: string; banned_at: number | null; ban_reason: string | null;
   suspended_until: number | null; strikes: number; read_receipts: number; discoverable?: number; theme?: string | null; granted_themes?: string | null;
   prefs?: string | null; banner_color?: string | null; leaderboard_hidden?: number; // ---- prefs ----
-  name_held_at?: number | null; name_held_reason?: string | null; name_locked?: number; // name holds / locks (0027)
+  name_held_at?: number | null; name_held_reason?: string | null; name_locked?: number; verified_at?: number | null; // name holds / locks (0027)
   custom_roles_json?: string | null; // custom roles (see custom-roles.ts crCol); present when the query selected it
 }
 

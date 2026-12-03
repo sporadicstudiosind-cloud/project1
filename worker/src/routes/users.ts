@@ -194,6 +194,7 @@ r.patch('/me', async (c) => {
       vals.push(v);
     }
   }
+  if (nameChange && me.verified_at != null) sets.push('verified_at = NULL'); // a new name is not the verified one
   // ---- prefs ----
   if (input.prefs !== undefined) {
     const merged = mergePrefs(me.prefs, input.prefs);

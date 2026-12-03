@@ -4,6 +4,8 @@ export type ConversationType = 'dm' | 'group'
 
 export interface PublicUser {
   id: number
+  /** Owner-set verified tick (cleared when the name changes). */
+  verified?: boolean
   username: string
   displayName: string
   bio: string

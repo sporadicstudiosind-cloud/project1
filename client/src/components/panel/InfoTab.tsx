@@ -1,4 +1,5 @@
 import { compressImageForUpload } from '../../media/compressImage' // ---- media ----
+import { VerifiedTick } from '../VerifiedTick'
 import { CustomRoleBadges, nameColorProps } from '../roles/CustomRoleBadges'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { actions } from '../../actions'
@@ -554,6 +555,7 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
                 </UserLink>
                 {m.id === meId && <span className="muted-text"> (you)</span>}
                 {/* ---- v4:CLIENT-ADMIN ---- */}
+                <VerifiedTick verified={m.verified} />
                 <RoleBadge role={m.userRole} />
                 {/* ---- end v4:CLIENT-ADMIN ---- */}
                 <CustomRoleBadges roles={m.customRoles} max={3} />

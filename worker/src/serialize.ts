@@ -50,6 +50,7 @@ export function toPublicUser(u: any, online: Set<number> = new Set(), { reveal =
     // customRoles (badges, highest first) + nameColor, from the row's custom_roles_json column (crCol): rows selected
     // without it read as holding no custom roles.
     ...publicCustomRoles(u),
+    verified: u.verified_at != null, // owner-set tick; cleared on rename
   };
 }
 /**

@@ -5,6 +5,7 @@ import { all, first } from '../db';
 import { body, HttpError, online, requirePerm, type Ctx } from '../http';
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
+import { audit } from '../settings';
 import { heldUserView, liftNameHold, resetName, setNameLock, scanNames } from '../name-holds';
 
 // Port of server/src/routes/name-holds.js. Mounted inside the /api/admin router (requireAuth + requireStaff already ran).
@@ -53,6 +54,20 @@ r.post('/users/:id/name-lock', requirePerm('lock_names'), async (c) => {
   const u = await target(c, 'lock_names');
   await setNameLock(c.env, u.id, locked, c.get('user').id);
   return c.json({ user: await fresh(c, u.id) });
+});
+
+// Verified tick (owner only, any account incl. their own).
+const verifySchema = z.strictObject({ verified: z.boolean() });
+r.post('/users/:id/verify', async (c) => {
+  const me = c.get('user');
+  if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
+  const { verified } = await body(c, verifySchema);
+  const id = Number(c.req.param('id'));
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(404, 'User not found');
+  const res = await c.env.DB.prepare('UPDATE users SET verified_at = ? WHERE id = ?').bind(verified ? Date.now() : null, id).run();
+  if (!res.meta.changes) throw new HttpError(404, 'User not found');
+  await audit(c.env, me.id, verified ? 'user.verified' : 'user.unverified', 'user', id, {});
+  return c.json({ user: await fresh(c, id) });
 });
 
 const scanSchema = z.strictObject({ cursor: z.number().int().min(0).default(0) });

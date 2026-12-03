@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { VerifiedTick } from '../VerifiedTick'
 import { createPortal } from 'react-dom'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
@@ -161,7 +162,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
 
         {user && (
           <>
-            <div className={`pc-name${nameColorProps(user).className ? ' cr-name' : ''}`} style={nameColorProps(user).style}>{user.displayName}</div>
+            <div className={`pc-name${nameColorProps(user).className ? ' cr-name' : ''}`} style={nameColorProps(user).style}>{user.displayName}<VerifiedTick verified={user.verified} /></div>
             <div className="pc-username">@{user.username}</div>
             <div className="pc-presence">{presenceLabel(user)}</div>
             {custom && (

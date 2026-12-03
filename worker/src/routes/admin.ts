@@ -863,6 +863,8 @@ r.patch('/users/:id', async (c) => {
       ...changedKeys.map((k) => b[k]), uid));
     writes.push(auditStmt(env, actor.id, 'user.edit', 'user', uid, { changes }));
   }
+  // A rename by anyone but the owner drops the verified tick (the verified name is gone).
+  if ((changes.displayName || changes.username) && actor.role !== 'owner' && target.verified_at != null) writes.push(stmt(db, 'UPDATE users SET verified_at = NULL WHERE id = ?', uid));
   if (writes.length) {
     try {
       await batch(db, writes);

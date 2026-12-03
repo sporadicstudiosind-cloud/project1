@@ -1,4 +1,5 @@
 import { gifSrc, retryGif } from '../gifApi'
+import { VerifiedTick } from './VerifiedTick'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react'
 import { actions } from '../actions'
 import { errorMessage } from '../api'
@@ -499,6 +500,7 @@ export function MessageItem({ msg, quoted, first, me, conv, onReply, live, readO
               )
             })()}
             {/* ---- v4:CLIENT-ADMIN ---- */}
+            <VerifiedTick verified={msg.author.verified} />
             <RoleBadge role={msg.author.role} />
             {/* ---- end v4:CLIENT-ADMIN ---- */}
             <CustomRoleBadges roles={msg.author.customRoles} max={2} />
