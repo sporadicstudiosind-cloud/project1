@@ -27,6 +27,7 @@ export function Popover({ trigger, children, placement = 'bottom-start', role = 
       {trigger({ onClick: () => set(!open), 'aria-expanded': open, 'aria-haspopup': role }, open)}
       {open && (
         <div className={cx('ds-popover ds-glass', `ds-popover--${placement}`, className)} role={role}>
+          <span className={cx('ds-tail', placement.startsWith('top') ? 'ds-tail--down' : 'ds-tail--up', placement.endsWith('end') && 'ds-tail--right')} style={{ ['--tail-x' as string]: '26px' }} aria-hidden="true"><i /></span>
           {typeof children === 'function' ? children(close) : children}
         </div>
       )}
@@ -102,6 +103,7 @@ export function Dialog({ open, onClose, title, children, actions, dismissible = 
     <Portal>
       <div className="ds-overlay ds-root" onPointerDown={e => { if (dismissible && e.target === e.currentTarget) onClose() }}>
         <div ref={ref} className="ds-dialog ds-glass" role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1}>
+          <span className="ds-tail ds-tail--down" aria-hidden="true"><i /></span>
           <h2 className="ds-dialog-title" id={tid}>{title}</h2>
           {children && <div className="ds-dialog-body">{children}</div>}
           {actions && <div className="ds-dialog-actions">{actions}</div>}
@@ -185,6 +187,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div className="ds-toasts ds-root" style={{ background: 'transparent' }} role="region" aria-label="Notifications" aria-live="polite">
           {items.map(t => (
             <div key={t.id} className={cx('ds-toast ds-glass', `ds-toast--${t.tone}`)} role={t.tone === 'danger' ? 'alert' : 'status'}>
+              <span className="ds-tail ds-tail--down" aria-hidden="true"><i /></span>
               <span className="ds-toast-dot" aria-hidden="true" />
               <span className="ds-toast-msg">{t.message}</span>
               <Button variant="ghost" size="sm" onClick={() => dismiss(t.id)}>Dismiss</Button>

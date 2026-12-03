@@ -10,7 +10,7 @@ export { Button, IconButton, Input, TextArea, Switch, Tabs } from './controls'
 export type { ButtonProps, ButtonVariant, ButtonSize, IconButtonProps, SwitchProps, TabItem, TabsProps } from './controls'
 export { Popover, Menu, Dialog, Sheet, Tooltip, ToastProvider, useToast } from './overlays'
 export type { PopoverProps, PopoverPlacement, MenuProps, MenuEntry, DialogProps, SheetProps, ToastOptions, ToastTone } from './overlays'
-export { Skeleton, Avatar, Badge, Bubble, Dock } from './display'
+export { Skeleton, Avatar, Badge, Bubble, BubbleGroup, Dock, Sparkles } from './display'
 export type { SkeletonProps, AvatarProps, AvatarStatus, BadgeProps, BadgeKind, BubbleProps, DockProps, DockItem } from './display'
 
 export type MotionTier = 'lite' | 'full' | 'max'

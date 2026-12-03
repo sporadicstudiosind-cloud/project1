@@ -36,8 +36,8 @@
 
 /* ---------- Ambient blobs (decorative backdrop for glass) ---------- */
 .ds-blobs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-.ds-blob { position: absolute; width: 46%; aspect-ratio: 1; border-radius: 50%; filter: blur(60px); opacity: 0.75; will-change: transform; animation: ds-drift 18s ease-in-out infinite alternate; }
-.ds-blob--1 { top: -12%; left: -8%; background: var(--ds-accent); opacity: 0.45; }
+.ds-blob { position: absolute; width: 52%; aspect-ratio: 1; border-radius: 50%; filter: blur(50px); opacity: 0.9; will-change: transform; animation: ds-drift 18s ease-in-out infinite alternate; }
+.ds-blob--1 { top: -12%; left: -8%; background: var(--ds-accent); opacity: 0.6; }
 .ds-blob--2 { top: 20%; right: -12%; background: var(--ds-accent-2); animation-duration: 24s; animation-delay: -6s; }
 .ds-blob--3 { bottom: -15%; left: 25%; background: var(--ds-bg-glow-1); animation-duration: 21s; animation-delay: -11s; }
 @keyframes ds-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(8%, 10%, 0) scale(1.15); } }
@@ -61,7 +61,7 @@
   font: inherit; font-weight: var(--ds-weight-medium); font-size: var(--ds-text-md);
   border: 1px solid transparent; border-radius: var(--ds-radius-pill);
   cursor: pointer; user-select: none; white-space: nowrap;
-  transition: transform var(--ds-dur-fast) var(--ds-ease-spring), opacity var(--ds-dur-fast) var(--ds-ease-standard),
+  transition: transform var(--ds-dur-base) var(--ds-ease-jelly), opacity var(--ds-dur-fast) var(--ds-ease-standard),
     background-color var(--ds-dur-fast) var(--ds-ease-standard), box-shadow var(--ds-dur-fast) var(--ds-ease-standard);
 }
 .ds-btn--sm { --h: var(--ds-control-sm); padding: 0 var(--ds-space-4); font-size: var(--ds-text-sm); }
@@ -75,7 +75,7 @@
 .ds-btn--danger { background: var(--ds-danger); color: #fff; box-shadow: var(--ds-shadow-1); }
 .ds-btn--danger:hover { opacity: 0.92; }
 .ds-btn:hover:not(:disabled) { transform: translateY(var(--ds-lift)); }
-.ds-btn:active:not(:disabled) { transform: scale(0.97); }
+.ds-btn:active:not(:disabled) { transform: scale(var(--ds-jelly-x), var(--ds-jelly-y)); }
 .ds-btn:disabled, .ds-iconbtn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ds-btn[aria-busy="true"] { cursor: progress; }
 .ds-btn .ds-spinner { width: 1em; height: 1em; }
@@ -102,7 +102,7 @@
 .ds-iconbtn--solid { background: var(--ds-accent-grad); box-shadow: 0 1px 0 rgba(255,255,255,0.35) inset, 0 4px 12px rgba(214,31,94,0.3); color: var(--ds-accent-contrast); }
 .ds-iconbtn:hover:not(:disabled) { background: var(--ds-surface-2); transform: translateY(var(--ds-lift)); }
 .ds-iconbtn--solid:hover:not(:disabled) { background: var(--ds-accent-grad-hover); }
-.ds-iconbtn:active:not(:disabled) { transform: scale(0.92); }
+.ds-iconbtn:active:not(:disabled) { transform: scale(var(--ds-jelly-x), var(--ds-jelly-y)); }
 
 /* ---------- Field (Input, TextArea) ---------- */
 .ds-field { display: flex; flex-direction: column; gap: var(--ds-space-1); }
@@ -138,6 +138,7 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 .ds-switch:active:not(:disabled)::after { width: 30px; }
 .ds-switch[aria-checked="true"]:active:not(:disabled)::after { transform: translateX(16px); }
 .ds-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+.ds-switch-wrap { position: relative; display: inline-flex; }
 .ds-switch-row { display: inline-flex; align-items: center; gap: var(--ds-space-3); cursor: pointer; }
 
 /* ---------- Tabs ---------- */
@@ -190,12 +191,12 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
   background: var(--ds-scrim); animation: ds-fade var(--ds-dur-base) var(--ds-ease-standard);
 }
 .ds-dialog {
-  width: min(480px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: var(--ds-space-6);
+  width: min(480px, 100%); padding: var(--ds-space-6);
   border-radius: var(--ds-radius-4); color: var(--ds-text); box-shadow: var(--ds-shadow-3);
   animation: ds-pop var(--ds-dur-slow) var(--ds-ease-spring);
 }
 .ds-dialog-title { margin: 0 0 var(--ds-space-2); font-size: var(--ds-text-xl); font-weight: var(--ds-weight-bold); line-height: var(--ds-leading-tight); }
-.ds-dialog-body { color: var(--ds-text-muted); margin-bottom: var(--ds-space-5); }
+.ds-dialog-body { max-height: calc(100dvh - 240px); overflow: auto; color: var(--ds-text-muted); margin-bottom: var(--ds-space-5); }
 .ds-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ds-space-2); }
 
 .ds-overlay--sheet { place-items: stretch; padding: 0; }
@@ -221,7 +222,7 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 /* ---------- Toast ---------- */
 .ds-toasts {
   position: fixed; z-index: var(--ds-z-toast); left: 50%; bottom: max(var(--ds-space-5), env(safe-area-inset-bottom));
-  transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--ds-space-2); align-items: center;
+  transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--ds-space-4); align-items: center;
   width: min(420px, calc(100vw - 32px)); pointer-events: none;
 }
 .ds-toast {
@@ -263,7 +264,7 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 
 /* ---------- Badge / Pill ---------- */
 .ds-badge {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 22px; height: 22px; padding: 0 7px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 22px; height: 22px; padding: 0 7px;
   border-radius: var(--ds-radius-pill); font-size: var(--ds-text-xs); font-weight: var(--ds-weight-bold); font-variant-numeric: tabular-nums;
   background: var(--ds-surface-2); color: var(--ds-text-muted);
 }
@@ -303,10 +304,10 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
   transition: background-color var(--ds-dur-fast) var(--ds-ease-standard);
 }
 .ds-dock-icon { display: grid; place-items: center; width: 48px; height: 48px; flex: none; transform-origin: 50% 80%;
-  transition: transform var(--ds-dur-base) var(--ds-ease-spring); }
+  transition: transform var(--ds-dur-base) var(--ds-ease-jelly); }
 /* Magnify: hovered item grows, direct neighbours grow a little. Transform only. */
 @media (hover: hover) {
-  .ds-dock-item:hover .ds-dock-icon { transform: scale(1.3) translateY(-3px); }
+  .ds-dock-item:hover .ds-dock-icon { transform: scale(1.2) translateY(-2px); }
   .ds-dock-item:hover + .ds-dock-item .ds-dock-icon,
   .ds-dock-item:has(+ .ds-dock-item:hover) .ds-dock-icon { transform: scale(1.12); }
 }
@@ -316,12 +317,112 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 .ds-dock:hover .ds-dock-label, .ds-dock:focus-within .ds-dock-label { max-width: 120px; opacity: 1; transform: none; padding-right: var(--ds-space-3); }
 .ds-dock-item:hover { background: color-mix(in srgb, var(--ds-text) 7%, transparent); }
 .ds-dock-item[aria-current="true"] { color: var(--ds-accent-text); }
-.ds-dock-item[aria-current="true"]::after {
-  content: ""; position: absolute; left: 24px; bottom: 1px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%;
-  background: var(--ds-accent-grad); background-color: var(--ds-accent);
-}
 .ds-dock-badge { position: absolute; top: 0; left: 26px; pointer-events: none; }
 @media (hover: none) { .ds-dock:hover .ds-dock-label { max-width: 0; opacity: 0; padding: 0; } .ds-dock:focus-within .ds-dock-label { max-width: 120px; opacity: 1; padding-right: var(--ds-space-3); } }
 @media (max-width: 480px) { .ds-dock:hover .ds-dock-label, .ds-dock:focus-within .ds-dock-label { max-width: 0; opacity: 0; padding: 0; } }
 [data-motion="lite"] .ds-dock-item:hover .ds-dock-icon { transform: none; }
 @media (prefers-reduced-motion: reduce) { .ds-dock-item:hover .ds-dock-icon, .ds-dock-item:hover + .ds-dock-item .ds-dock-icon, .ds-dock-item:has(+ .ds-dock-item:hover) .ds-dock-icon { transform: none; } }
+
+/* =====================================================================
+   SIGNATURE LAYER: squircles, rim, jelly, goo, tails, rounded type, sparkles
+   ===================================================================== */
+
+/* ---------- Rounded display type ---------- */
+.ds-heading, .ds-dialog-title { font-family: var(--ds-font-display); font-weight: 800; letter-spacing: -0.02em; }
+.ds-heading--md { font-weight: 700; }
+
+/* ---------- Squircles (superellipse corners where supported; plain radius otherwise) ---------- */
+.ds-avatar { border-radius: 34%; }
+.ds-avatar img { border-radius: inherit; }
+.ds-dock { border-radius: 30px; }
+.ds-dock-item { border-radius: 18px; }
+@supports (corner-shape: squircle) {
+  .ds-glass, .ds-glass::before, .ds-glass::after, .ds-dialog, .ds-popover, .ds-toast, .ds-sheet, .ds-dock, .ds-dock-item,
+  .ds-avatar, .ds-avatar img, .ds-bubble, .ds-input, .ds-menu-item, .ds-skeleton, .ds-btn, .ds-iconbtn, .ds-tablist, .ds-tab { corner-shape: squircle; }
+  .ds-glass { border-radius: calc(var(--ds-r, 24px) * 1.25); }
+}
+.ds-dialog { --ds-r: 28px; } .ds-popover { --ds-r: 20px; } .ds-toast { --ds-r: 20px; } .ds-dock { --ds-r: 24px; }
+.ds-card { --ds-r: 24px; border-radius: var(--ds-r); padding: var(--ds-space-5); }
+.ds-avatar--sm, .ds-avatar--md { border-radius: 32%; }
+
+/* ---------- Iridescent rim ---------- */
+.ds-glass::before, .ds-glass::after { content: none; }
+[data-glass="full"] .ds-glass::before, [data-glass="reduced"] .ds-glass::before,
+[data-glass="full"] .ds-glass::after, [data-glass="reduced"] .ds-glass::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+[data-glass="full"] .ds-glass::before, [data-glass="reduced"] .ds-glass::before {
+  background: conic-gradient(from 210deg at 50% 50%, var(--ds-accent), var(--ds-accent-2), var(--ds-accent-3), var(--ds-accent));
+  opacity: 0.6;
+}
+[data-glass="full"] .ds-glass::after, [data-glass="reduced"] .ds-glass::after {
+  background: conic-gradient(from 30deg at 50% 50%, var(--ds-accent-3), var(--ds-accent), var(--ds-accent-2), var(--ds-accent-3));
+  opacity: 0;
+}
+/* max: the rim's hue slowly travels, a cross-fade between two phases (opacity only). */
+[data-motion="max"][data-glass="full"] .ds-glass::before { animation: ds-rim-a 5s ease-in-out infinite alternate; }
+[data-motion="max"][data-glass="full"] .ds-glass::after { animation: ds-rim-b 5s ease-in-out infinite alternate; }
+@keyframes ds-rim-a { from { opacity: 0.8; } to { opacity: 0.1; } }
+@keyframes ds-rim-b { from { opacity: 0.1; } to { opacity: 0.8; } }
+@media (prefers-reduced-motion: reduce) { .ds-glass::before, .ds-glass::after { animation: none !important; } }
+[data-motion="lite"] .ds-glass::before, [data-motion="lite"] .ds-glass::after { content: none !important; }
+
+/* ---------- Jelly on bubbles ---------- */
+.ds-bubble { transition: transform var(--ds-dur-base) var(--ds-ease-jelly); }
+.ds-bubble--pressed { transform: scale(var(--ds-jelly-x), var(--ds-jelly-y)) !important; }
+.ds-dock-item:active .ds-dock-icon { transform: scale(var(--ds-jelly-x), var(--ds-jelly-y)) !important; }
+
+/* ---------- Gooey bubble group: bg layer is filtered, text layer stays crisp ---------- */
+.ds-bubble-group { position: relative; display: grid; }
+.ds-bubble-layer { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ds-bubble-layer--bg { filter: url(#ds-goo); pointer-events: none; }
+.ds-bubble-layer--bg .ds-bubble { color: transparent; box-shadow: none; }
+.ds-bubble-layer--bg .ds-bubble * { color: transparent !important; }
+.ds-bubble-layer--fg .ds-bubble { background: transparent; box-shadow: none; }
+.ds-bubble-layer--fg { position: relative; }
+.ds-bubble-layer--bg .ds-bubble--me, .ds-bubble-layer--bg .ds-bubble--them { animation: none; }
+[data-motion="lite"] .ds-bubble-layer--bg { filter: none; }
+.ds-goo-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ---------- Dock: oozing active indicator ---------- */
+.ds-dock { position: relative; }
+.ds-dock-goo { position: absolute; left: 0; right: 0; bottom: 1px; height: 14px; pointer-events: none; filter: url(#ds-goo-soft); }
+.ds-dock-dot {
+  position: absolute; left: 0; bottom: 3px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%;
+  background: var(--ds-accent); transition: transform var(--ds-dur-fast) var(--ds-ease-standard);
+}
+.ds-dock-dot--b { transition-duration: var(--ds-dur-slow); transition-timing-function: var(--ds-ease-spring); }
+[data-motion="lite"] .ds-dock-goo { filter: none; }
+
+/* ---------- Speech-bubble tails ---------- */
+.ds-tail { position: absolute; width: 28px; height: 12px; overflow: hidden; pointer-events: none; left: var(--tail-x, 28px); margin-left: -14px; }
+.ds-tail--right { left: auto; right: var(--tail-x, 28px); margin-left: 0; margin-right: -14px; }
+.ds-tail--up { top: -11px; }
+.ds-tail--down { bottom: -11px; }
+.ds-tail i {
+  position: absolute; left: 50%; width: 16px; height: 16px; margin-left: -8px; border-radius: 4px; transform: rotate(45deg);
+  background: color-mix(in srgb, var(--ds-surface) 80%, transparent); border: 1px solid var(--ds-glass-edge-top);
+}
+.ds-tail--up i { top: 4px; } .ds-tail--down i { top: -8px; }
+[data-glass="off"] .ds-tail i, [data-motion="lite"] .ds-tail i { background: var(--ds-surface); border-color: var(--ds-border); }
+.ds-dialog .ds-tail { --tail-x: 44px; }
+.ds-toast .ds-tail { --tail-x: 26px; }
+
+/* ---------- Sparkles (max only) ---------- */
+.ds-sparkles { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 5; }
+[data-motion="max"] .ds-sparkles { display: block; }
+.ds-spark {
+  position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; background: var(--ds-accent-2);
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  transform: translate(-50%, -50%) scale(0); opacity: 0;
+  animation: ds-spark var(--ds-dur-slow) var(--ds-ease-standard) forwards;
+}
+.ds-spark:nth-child(3n) { background: var(--ds-accent); } .ds-spark:nth-child(3n+1) { background: var(--ds-accent-3); }
+@keyframes ds-spark {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.2); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.1); }
+}
+@media (prefers-reduced-motion: reduce) { .ds-sparkles { display: none !important; } }

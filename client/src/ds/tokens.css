@@ -5,6 +5,7 @@
 :root {
   /* ---- Type ---- */
   --ds-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui, sans-serif;
+  --ds-font-display: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ds-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --ds-text-xs: 0.75rem;
   --ds-text-sm: 0.8125rem;
@@ -50,6 +51,9 @@
   --ds-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ds-ease-emphasized: cubic-bezier(0.3, 0, 0, 1.05);
   --ds-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ds-jelly-x: 1.06;       /* press squash-and-stretch */
+  --ds-jelly-y: 0.94;
+  --ds-ease-jelly: var(--ds-ease-spring);
   --ds-pop-scale: 0.96;     /* entrance start scale; tiers change it */
   --ds-lift: -1px;          /* hover lift */
 
@@ -83,6 +87,7 @@
   --ds-accent: #d61f5e;
   --ds-accent-hover: #bb1450;
   --ds-accent-2: #7b5cff;
+  --ds-accent-3: #2cc9e6;
   --ds-accent-grad: linear-gradient(135deg, #f0457f 0%, #d61f5e 55%, #b81fa0 100%);
   --ds-accent-grad-hover: linear-gradient(135deg, #f55a90 0%, #e02a6a 55%, #c42cb0 100%);
   --ds-glass-sheen: linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.08) 45%, rgba(255,255,255,0.22) 100%);
@@ -103,7 +108,7 @@
   --ds-offline: #7d8397;
   --ds-bubble-me: #d61f5e;
   --ds-bubble-me-text: #ffffff;
-  --ds-bubble-them: #ffffff;
+  --ds-bubble-them: #ebe3f7;
   --ds-bubble-them-text: #2a1f45;
   --ds-scrim: rgba(20, 12, 36, 0.45);
   --ds-shadow-color: 40, 20, 80;
@@ -130,6 +135,7 @@
   --ds-accent: #d61f5e;
   --ds-accent-hover: #ea3a77;
   --ds-accent-2: #9d86ff;
+  --ds-accent-3: #4fdcf2;
   --ds-accent-grad: linear-gradient(135deg, #f0457f 0%, #d61f5e 55%, #a82ad0 100%);
   --ds-accent-grad-hover: linear-gradient(135deg, #f55a90 0%, #e63a7a 55%, #b83ee0 100%);
   --ds-glass-sheen: linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 45%, rgba(255,255,255,0.07) 100%);
@@ -166,18 +172,19 @@
 /* lite: almost no animation. */
 [data-motion="lite"] {
   --ds-dur-instant: 0ms; --ds-dur-fast: 0ms; --ds-dur-base: 0ms; --ds-dur-slow: 0ms;
-  --ds-pop-scale: 1; --ds-lift: 0px;
+  --ds-pop-scale: 1; --ds-lift: 0px; --ds-jelly-x: 1; --ds-jelly-y: 1;
 }
 /* max: richer, bouncier motion, still <= 250ms. */
 [data-motion="max"] {
   --ds-dur-fast: 160ms; --ds-dur-base: 230ms; --ds-dur-slow: 250ms;
   --ds-ease-standard: cubic-bezier(0.34, 1.4, 0.64, 1);
-  --ds-pop-scale: 0.88; --ds-lift: -3px;
+  --ds-pop-scale: 0.88; --ds-lift: -3px; --ds-jelly-x: 1.09; --ds-jelly-y: 0.9;
+  --ds-ease-jelly: cubic-bezier(0.25, 2.3, 0.45, 0.9);
 }
 @media (prefers-reduced-motion: reduce) {
   :root, [data-motion] {
     --ds-dur-instant: 0ms; --ds-dur-fast: 0ms; --ds-dur-base: 0ms; --ds-dur-slow: 0ms;
-    --ds-pop-scale: 1; --ds-lift: 0px;
+    --ds-pop-scale: 1; --ds-lift: 0px; --ds-jelly-x: 1; --ds-jelly-y: 1;
   }
 }
 

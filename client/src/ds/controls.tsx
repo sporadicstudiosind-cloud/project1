@@ -1,5 +1,7 @@
 import { useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useState } from 'react'
 import { cx } from './util'
+import { Sparkles } from './display'
 
 /* ---------------- Button ---------------- */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -77,9 +79,13 @@ export interface SwitchProps {
   'aria-label'?: string
 }
 export function Switch({ checked, onChange, label, disabled, ...rest }: SwitchProps) {
+  const [burst, setBurst] = useState(0)
   const btn = (
-    <button type="button" role="switch" aria-checked={checked} disabled={disabled} className="ds-switch"
-      aria-label={label ? undefined : rest['aria-label']} onClick={() => onChange(!checked)} />
+    <span className="ds-switch-wrap">
+      <button type="button" role="switch" aria-checked={checked} disabled={disabled} className="ds-switch"
+        aria-label={label ? undefined : rest['aria-label']} onClick={() => { if (!checked) setBurst(n => n + 1); onChange(!checked) }} />
+      <Sparkles burst={burst} />
+    </span>
   )
   if (!label) return btn
   return (
