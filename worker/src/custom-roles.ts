@@ -1,3 +1,4 @@
+import { cached } from './kv-cache';
 // Custom roles (port of server/src/custom-roles.js). Owner-defined roles with a symbol, name and colour, extra
 // permissions, perks and public profile stats; a person can hold several. They never change the base role.
 //
@@ -109,7 +110,7 @@ export async function profileStats(db: D1Database, u: any, themesUnlocked: () =>
   if (enabled.has('reactions_received')) cols.push('(SELECT COUNT(*) FROM reactions r JOIN messages m ON m.id = r.message_id WHERE m.user_id = u.id AND r.user_id != u.id) AS reactions_received');
   if (enabled.has('days_active')) cols.push("(SELECT COUNT(DISTINCT CAST(created_at / 86400000 AS INTEGER)) FROM messages WHERE user_id = u.id AND kind = 'user') AS days_active");
   const [row, themes] = await Promise.all([
-    cols.length ? db.prepare(`SELECT ${cols.join(', ')} FROM users u WHERE u.id = ?`).bind(u.id).first<Record<string, number>>() : Promise.resolve(null),
+    cols.length ? cached(db, `pstats:${u.id}:${cols.length}:${[...enabled].sort().join(',')}`, 30 * 60_000, () => db.prepare(`SELECT ${cols.join(', ')} FROM users u WHERE u.id = ?`).bind(u.id).first<Record<string, number>>()) : Promise.resolve(null),
     enabled.has('themes_unlocked') ? themesUnlocked() : Promise.resolve(0),
   ]);
   const values: Record<string, number> = { ...(row ?? {}), themes_unlocked: themes };

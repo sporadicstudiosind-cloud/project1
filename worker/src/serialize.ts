@@ -108,13 +108,21 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const replyIds = [...new Set(rows.map((m) => m.reply_to_id).filter(Boolean))];
   const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
-  const [users, reactions, mentions, polls, options, votes, flags, starRows, replyCounts, suggestionVotes, bookmarkRows] = await Promise.all([
+  // Poll options/votes only when the page actually has polls (most pages have none): saves two lookups per page.
+  const pollChain = all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).then(async (p) => {
+    if (!p.length) return [p, [], []] as any[][];
+    const pid = JSON.stringify(p.map((x) => x.message_id));
+    const [o, v] = await Promise.all([
+      all<any>(db, `SELECT * FROM poll_options WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY position`, pid),
+      all<any>(db, `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id IN (SELECT value FROM json_each(?))`, pid),
+    ]);
+    return [p, o, v];
+  });
+  const [users, reactions, mentions, [polls, options, votes], flags, starRows, replyCounts, suggestionVotes, bookmarkRows] = await Promise.all([
     userIds.length ? all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(userIds)) : Promise.resolve([]),
     all<any>(db, `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at`, JSON.stringify(ids)),
     all<any>(db, `SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
-    all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
-    all<any>(db, `SELECT * FROM poll_options WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY position`, JSON.stringify(ids)),
-    all<any>(db, `SELECT o.message_id, v.option_id, v.user_id FROM poll_votes v JOIN poll_options o ON o.id = v.option_id WHERE o.message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)),
+    pollChain,
     isStaffViewer(viewer) ? all<any>(db, `SELECT message_id, MAX(id) AS id FROM moderation_flags WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, JSON.stringify(ids)) : Promise.resolve([]),
     viewer ? all<any>(db, `SELECT message_id FROM stars WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
     // Deleted replies do not count (the replies sheet hides them too).

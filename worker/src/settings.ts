@@ -101,7 +101,7 @@ const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'clos
 /** Load all settings in one query. Env secrets fill in API keys that weren't set in the admin UI. */
 // D1 free tier (5M rows read/day): settings were read on almost every request. Cached per isolate for a few seconds;
 // writes from this isolate clear it at once, other isolates see a change within SETTINGS_TTL_MS.
-const SETTINGS_TTL_MS = 30_000;
+const SETTINGS_TTL_MS = 60_000;
 let settingsCache: { at: number; rows: { key: string; value: string }[] } | null = null;
 export function invalidateSettings() { settingsCache = null; }
 export async function getAllSettings(env: Env): Promise<Settings> {

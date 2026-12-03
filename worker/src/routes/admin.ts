@@ -39,6 +39,7 @@ import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '.
 // `batch`. Bulk operations use one statement over a json_each() list, never one statement per row. Presence comes
 // from the hub snapshot. Realtime fan-out runs after the response (later()).
 
+import { cached, messageCounts } from '../kv-cache';
 const r = new Hono<AppEnv>();
 // Storage + system status (admin and owner only, its own 403 'Admins only' for everyone else): /api/admin/system/*
 r.route('/system', systemRoutes);
@@ -427,13 +428,11 @@ r.post('/kill/logout-all', async (c) => {
 // ---------- stats ----------
 
 // GET /stats. "Today" is UTC midnight (Workers have no local timezone).
-let statsMemo: { at: number; body: unknown } | null = null;
 r.get('/stats', requirePerm('view_dashboard'), async (c) => {
-  if (statsMemo && Date.now() - statsMemo.at < 120_000) return c.json(statsMemo.body as any);
   const db = c.env.DB;
   const startOfToday = utcDayStart(Date.now());
   const [s, on] = await Promise.all([
-    first<Record<string, number>>(db, `SELECT
+    cached(db, 'admin:stats', 3 * 60_000, () => first<Record<string, number>>(db, `SELECT
         (SELECT COUNT(*) FROM users) AS users,
         (SELECT COUNT(*) FROM users WHERE banned_at IS NOT NULL) AS bannedUsers,
         (SELECT COUNT(*) FROM users WHERE suspended_until > ?) AS suspendedUsers,
@@ -442,7 +441,7 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
         (SELECT COUNT(*) FROM messages WHERE created_at >= ?) AS messagesToday,
         (SELECT COUNT(*) FROM moderation_flags WHERE status = 'open') AS openFlags,
         (SELECT COUNT(*) FROM moderation_flags WHERE created_at >= ?) AS flagsToday`,
-      now(), startOfToday, startOfToday),
+      now(), startOfToday, startOfToday)),
     online(c),
   ]);
   const n = (k: string) => Number(s?.[k] ?? 0);
@@ -457,17 +456,14 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
     flagsToday: n('flagsToday'),
     onlineUsers: on.size,
   };
-  statsMemo = { at: Date.now(), body };
   return c.json(body);
 });
 
 // GET /stats/activity?days=14 -> one row per UTC day, oldest first. Three GROUP BY queries, no per-day loop.
-const activityMemo = new Map<string, { at: number; body: unknown }>();
 r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
-  const memoHit = activityMemo.get(c.req.url);
-  if (memoHit && Date.now() - memoHit.at < 10 * 60_000) return c.json(memoHit.body as any);
   const db = c.env.DB;
   const { days } = query(c, z.object({ days: daysField(14, 365) }));
+  return c.json(await cached(db, `admin:activity:${days}:${utcDayStart(Date.now())}`, 15 * 60_000, async () => {
   const start = utcDayStart(Date.now()) - (days - 1) * DAY;
   const dayOf = "strftime('%Y-%m-%d', created_at / 1000, 'unixepoch')";
   const [msgs, signups, flags] = await Promise.all([
@@ -491,9 +487,8 @@ r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
       activeUsers: Number(m?.activeUsers ?? 0),
     });
   }
-  if (activityMemo.size > 20) activityMemo.clear();
-  activityMemo.set(c.req.url, { at: Date.now(), body: { days: out } });
-  return c.json({ days: out });
+  return { days: out };
+  }));
 });
 
 // ---------- roles ----------
@@ -579,10 +574,12 @@ r.get('/users', requirePerm('view_users'), async (c) => {
 
   const [tot, rows, on] = await Promise.all([
     first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM users u ${whereSql}`, ...params),
-    all<any>(db, `SELECT u.*, ${crCol('u')}, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
+    all<any>(db, `SELECT u.*, ${crCol('u')}
       FROM users u ${whereSql} ORDER BY u.id DESC LIMIT ? OFFSET ?`, ...params, PAGE_SIZE, offsetOf(page)),
     online(c),
   ]);
+  const counts = await messageCounts(db); // cached: no per-row COUNT over messages
+  for (const u of rows) u.message_count = counts.get(u.id) ?? 0;
   return c.json({ users: rows.map((u) => adminUser(u, on)), total: Number(tot?.n ?? 0) });
 });
 
@@ -629,11 +626,12 @@ r.get('/users/:id/stats', async (c) => {
   const uid = idParam(c, 'id');
   const now = Date.now();
   const since = now - 14 * 86400000;
-  const [row, daily, badges] = await Promise.all([
+  // Heavy per-user counts: cached 10 min across isolates (the drawer and analytics re-open often).
+  const [row, daily, badges] = await cached(c.env.DB, `ustats:${uid}`, 10 * 60_000, () => Promise.all([
     first<any>(c.env.DB, STATS_SQL, uid, now - 7 * 86400000, now - 30 * 86400000),
     all<{ day: number; n: number }>(c.env.DB, DAILY_SQL, uid, since),
     earnedBadges(c.env, uid),
-  ]);
+  ]));
   if (!row) throw new HttpError(404, 'User not found');
   const counts = new Map(daily.map((d) => [d.day, d.n]));
   const today = Math.floor(now / 86400000);
@@ -958,8 +956,10 @@ r.post('/users/bulk', async (c) => {
       actor.id, auditAction, JSON.stringify(details), t, J),
   ]);
 
-  const rows = await all<any>(db, `SELECT u.*, ${crCol('u')}, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
+  const rows = await all<any>(db, `SELECT u.*, ${crCol('u')}
     FROM users u WHERE u.id IN ${IN}`, J);
+  const counts = await messageCounts(db);
+  for (const u of rows) u.message_count = counts.get(u.id) ?? 0;
   const on = await online(c);
   const byId = new Map(rows.map((u) => [u.id, u]));
   const perUser: Record<number, unknown> = {};

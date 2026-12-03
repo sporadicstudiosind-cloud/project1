@@ -29,10 +29,18 @@ r.use('*', async (c, next) => {
   const k = c.req.url;
   const hit = respCache.get(k);
   if (hit && Date.now() - hit.at < 5 * 60_000) return c.json(hit.body as any);
+  // Shared across isolates via kv_cache (10 min): one row read instead of the full analytics queries.
+  const u = new URL(k);
+  const dkey = `an:${u.pathname}${u.search}`;
+  const row = await c.env.DB.prepare('SELECT value, expires_at FROM kv_cache WHERE key = ?').bind(dkey).first<{ value: string; expires_at: number }>().catch(() => null);
+  if (row && row.expires_at > Date.now()) { const body = JSON.parse(row.value); respCache.set(k, { at: Date.now(), body }); return c.json(body); }
   await next();
   if (c.res.status === 200 && c.res.headers.get('content-type')?.includes('json')) {
     if (respCache.size > 200) respCache.clear();
-    respCache.set(k, { at: Date.now(), body: await c.res.clone().json() });
+    const body = await c.res.clone().json();
+    respCache.set(k, { at: Date.now(), body });
+    const text = JSON.stringify(body);
+    if (text.length < 500_000) await c.env.DB.prepare('INSERT INTO kv_cache(key, value, expires_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at').bind(dkey, text, Date.now() + 10 * 60_000).run().catch(() => null);
   }
 });
 
