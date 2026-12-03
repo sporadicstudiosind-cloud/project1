@@ -25,7 +25,8 @@ const test = base.extend<{ pair: Pair }>({
       await register(bob, { username: bobUser, displayName: bobDisplay });
       await register(alice, { username: usernameFor('alice', s), displayName: aliceDisplay });
 
-      await alice.getByTestId('new-dm-button').click();
+      await alice.getByTestId('new-menu').click();
+  await alice.getByTestId('new-dm-button').click();
       await alice.getByTestId('user-search-input').fill(bobUser);
       await alice.getByTestId('user-search-result').first().click();
       const firstText = `Keep this one ${s}`;
@@ -63,7 +64,8 @@ test.describe('saved messages and replies', () => {
     const other = `Something newer ${p.s}`;
     await sendMessage(p.bob, other);
 
-    await p.bob.getByTestId('saved-button').click();
+    await p.bob.getByTestId('more-menu').click();
+  await p.bob.getByTestId('saved-button').click();
     const row = p.bob.getByTestId('saved-item').filter({ hasText: p.firstText });
     await expect(row).toBeVisible();
     await expect(row.getByTestId('saved-conv')).toHaveText(p.aliceDisplay);
@@ -73,7 +75,8 @@ test.describe('saved messages and replies', () => {
     await expect(messageItem(p.bob, p.firstText)).toBeInViewport();
 
     // Private: Alice's Saved list is empty.
-    await p.alice.getByTestId('saved-button').click();
+    await p.alice.getByTestId('more-menu').click();
+  await p.alice.getByTestId('saved-button').click();
     await expect(p.alice.getByTestId('saved-empty')).toBeVisible();
   });
 

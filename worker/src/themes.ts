@@ -1,5 +1,5 @@
 import type { Env, UserRow } from './env';
-import { all, first } from './db';
+import { all, first, run } from './db';
 import { getAllSettings } from './settings';
 
 // Theme catalog and unlock rules. Mirrors server/src/themes.js; palettes live in client/src/themes.css.
@@ -55,10 +55,21 @@ export function progressOf(t: Theme, stats: Record<string, number>, granted: str
 // D1 free tier: these counts scan a user's messages, and profiles/themes ask for them often. Cached per isolate.
 const STATS_TTL_MS = 5 * 60_000;
 const statsCache = new Map<number, { at: number; v: Awaited<ReturnType<typeof themeStatsUncached>> }>();
+// Also persisted in users.stats_json for STATS_DB_TTL_MS: other isolates read one row instead of re-counting.
+const STATS_DB_TTL_MS = 3 * 3600_000;
 export async function themeStats(env: Env, userId: number) {
   const hit = statsCache.get(userId);
   if (hit && Date.now() - hit.at < STATS_TTL_MS) return hit.v;
-  const v = await themeStatsUncached(env, userId);
+  let v: Awaited<ReturnType<typeof themeStatsUncached>> | null = null;
+  try {
+    const row = await first<{ stats_json: string | null }>(env.DB, 'SELECT stats_json FROM users WHERE id = ?', userId);
+    const c = row?.stats_json ? JSON.parse(row.stats_json) : null;
+    if (c && Date.now() - c.at < STATS_DB_TTL_MS) v = c.v;
+  } catch { /* column missing or bad JSON: recount */ }
+  if (!v) {
+    v = await themeStatsUncached(env, userId);
+    await run(env.DB, 'UPDATE users SET stats_json = ? WHERE id = ?', JSON.stringify({ at: Date.now(), v }), userId).catch(() => {});
+  }
   if (statsCache.size > 5000) statsCache.clear();
   statsCache.set(userId, { at: Date.now(), v });
   return v;
@@ -68,13 +79,14 @@ export async function themeStats(env: Env, userId: number) {
 async function themeStatsUncached(env: Env, userId: number) {
   const r = await first<any>(env.DB, `SELECT
     (SELECT created_at FROM users WHERE id = ?1) AS created_at,
-    (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user') AS messages,
+    m.messages, m.replies, m.gifs,
     (SELECT COUNT(DISTINCT message_id) FROM reactions WHERE user_id = ?1) AS reactions,
     (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != ?1
        AND b.conversation_id IN (SELECT DISTINCT conversation_id FROM messages WHERE user_id = ?1)) AS people,
-    (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_n,
-    (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user' AND reply_to_id IS NOT NULL) AS replies,
-    (SELECT COUNT(*) FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user' AND attachment_url LIKE 'https://static.klipy.com/%') AS gifs`, userId);
+    (SELECT COUNT(*) FROM conversations WHERE created_by = ?1 AND type = 'group') AS groups_n
+    FROM (SELECT COUNT(*) AS messages, COALESCE(SUM(reply_to_id IS NOT NULL), 0) AS replies,
+      COALESCE(SUM(attachment_url LIKE 'https://static.klipy.com/%'), 0) AS gifs
+      FROM messages WHERE user_id = ?1 AND deleted_at IS NULL AND kind = 'user') m`, userId);
   return {
     messages: r?.messages ?? 0, reactions: r?.reactions ?? 0, people: r?.people ?? 0, groups: r?.groups_n ?? 0, replies: r?.replies ?? 0, gifs: r?.gifs ?? 0,
     days: r?.created_at ? Math.floor((Date.now() - r.created_at) / 86400000) : 0,

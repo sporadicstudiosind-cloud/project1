@@ -21,7 +21,8 @@ test('reload keeps you in the same chat, with your draft; another account does n
     await logout(page);
     await register(page, { username: aliceUser, displayName: `Alice ${s}` });
 
-    await page.getByTestId('new-dm-button').click();
+    await page.getByTestId('new-menu').click();
+  await page.getByTestId('new-dm-button').click();
     await page.getByTestId('user-search-input').fill(bobUser);
     await page.getByTestId('user-search-result').first().click();
     const text = `before reload ${s}`;

@@ -5,7 +5,8 @@ import { convTitle, nameIn, sortConversations, tabMatches, type SidebarTab } fro
 import { useAppState } from '../hooks'
 import { actions } from '../actions'
 import type { Conversation, Dialog, Me } from '../types'
-import { EmptyState, Kbd } from '../ui'
+import { EmptyState, Kbd, Menu } from '../ui'
+import { setSidebarCollapsed } from '../sidebarCollapse'
 import { AdminButton } from './admin/AdminButton'
 import { hasConsoleSections } from './admin/AdminConsole'
 import { useFlip } from '../motion/useFlip'
@@ -40,6 +41,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const state = useAppState()
   const announceUnread = useAnnounceUnread(me.id) // ---- announcements ----
   const [filter, setFilter] = useState('')
+  const [headMenu, setHeadMenu] = useState<{ kind: 'new' | 'more'; el: HTMLElement } | null>(null)
   const [tab, setTab] = useState<SidebarTab>(readStoredTab)
   const [showArchived, setShowArchived] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -161,35 +163,37 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
         </div>
         <div className="head-actions">
           {hasConsoleSections(me) && <AdminButton showBadge={can(me, 'review_flags')} onClick={() => onDialog({ kind: 'admin' })} />}
-          <IconButton
-            label={unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read'}
-            testid="mark-all-read"
-            disabled={unreadTotal === 0}
-            onClick={markAllRead}
-          >
-            <Icon name="check" />
-          </IconButton>
-          <IconButton label="Search messages" testid="search-button" onClick={() => onDialog({ kind: 'search' })}>
-            <Icon name="search" />
-          </IconButton>
-          <IconButton label="Saved messages" testid="saved-button" onClick={() => onDialog({ kind: 'saved' })}>
-            <Icon name="bookmark" />
-          </IconButton>
-          <IconButton label="Discover people" testid="discover-button" onClick={() => onDialog({ kind: 'discover' })}>
-            <Icon name="sparkles" />
-          </IconButton>
-          {/* ---- prefs ---- */}
-          <IconButton label="New direct message" testid="new-dm-button" onClick={() => onDialog({ kind: 'newDm' })}>
-            <Icon name="chat" />
-          </IconButton>
-          <IconButton label="New group" testid="new-group-button" onClick={() => onDialog({ kind: 'newGroup' })}>
-            <Icon name="users" />
-          </IconButton>
           <NotificationCenter />
           <AnnouncementsButton unread={announceUnread} onClick={() => onDialog({ kind: 'announcements' })} />
+          <IconButton label="New chat" testid="new-menu" onClick={(e) => setHeadMenu({ kind: 'new', el: e.currentTarget })}>
+            <Icon name="plus" />
+          </IconButton>
           <IconButton label="Settings" testid="settings-button" onClick={() => onDialog({ kind: 'settings' })}>
             <Icon name="sliders" />
           </IconButton>
+          <IconButton label="More" testid="more-menu" onClick={(e) => setHeadMenu({ kind: 'more', el: e.currentTarget })}>
+            <Icon name="more-horizontal" />
+          </IconButton>
+          <IconButton label="Hide sidebar (Ctrl+B)" testid="sidebar-collapse" onClick={() => setSidebarCollapsed(true)}>
+            <Icon name="back" />
+          </IconButton>
+          {headMenu && (
+            <Menu
+              anchor={headMenu.el}
+              onClose={() => setHeadMenu(null)}
+              label={headMenu.kind === 'new' ? 'New chat' : 'More'}
+              items={headMenu.kind === 'new' ? [
+                { label: 'New direct message', icon: 'chat', testid: 'new-dm-button', onSelect: () => onDialog({ kind: 'newDm' }) },
+                { label: 'New group', icon: 'users', testid: 'new-group-button', onSelect: () => onDialog({ kind: 'newGroup' }) },
+              ] : [
+                { label: 'Search messages', icon: 'search', testid: 'search-button', onSelect: () => onDialog({ kind: 'search' }) },
+                { label: 'Saved messages', icon: 'bookmark', testid: 'saved-button', onSelect: () => onDialog({ kind: 'saved' }) },
+                { label: 'Discover people', icon: 'sparkles', testid: 'discover-button', onSelect: () => onDialog({ kind: 'discover' }) },
+                { separator: true },
+                { label: unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read', icon: 'check', testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
+              ]}
+            />
+          )}
         </div>
       </div>
 

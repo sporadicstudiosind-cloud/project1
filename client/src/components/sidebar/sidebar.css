@@ -377,3 +377,28 @@ ul.chips {
 /* Toolbar: the logo must never squash when the icon row is crowded; icons scroll instead of overflowing. */
 .brand { flex-shrink: 0; }
 .brand-mark { flex-shrink: 0; min-width: 28px; }
+
+/* ---- sidebar collapse + soft dividers ---- */
+.sidebar { transition: width 220ms var(--ease-out, ease), opacity 160ms ease; }
+@media (min-width: 768px) {
+  .app.sidebar-collapsed .sidebar { width: 0; opacity: 0; overflow: hidden; border: 0; pointer-events: none; }
+}
+@media (max-width: 767px) { .sidebar-reopen, [data-testid='sidebar-collapse'] { display: none !important; } }
+.sidebar-reopen {
+  position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 30;
+  width: 22px; height: 64px; border: 0; border-radius: 0 12px 12px 0; cursor: pointer;
+  background: linear-gradient(90deg, var(--surface-2, var(--surface)), color-mix(in srgb, var(--accent) 22%, var(--surface)));
+  color: var(--text); font-size: 18px; box-shadow: var(--shadow-sm, 0 2px 8px rgb(0 0 0 / .2));
+}
+.sidebar-reopen:hover { width: 28px; }
+.head-actions { gap: 0; flex-wrap: nowrap; }
+.head-actions .icon-btn { width: 32px; height: 32px; }
+
+/* Gradients instead of hard 1px lines */
+.sidebar { border-right: 1px solid transparent; border-image: linear-gradient(to bottom, transparent, var(--border) 15%, var(--border) 85%, transparent) 1; }
+.sidebar-head { position: relative; }
+.sidebar-head::after, .chat-header::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--border) 20%, var(--border) 80%, transparent);
+}
+.chat-header { position: relative; border-bottom-color: transparent !important; }

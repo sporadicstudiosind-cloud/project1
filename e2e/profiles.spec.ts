@@ -59,6 +59,7 @@ async function send(page: Page, text: string): Promise<void> {
 }
 
 async function createGroup(page: Page, name: string, member: Party): Promise<void> {
+  await page.getByTestId('new-menu').click();
   await page.getByTestId('new-group-button').click();
   await page.getByTestId('group-name-input').fill(name);
   await page.getByTestId('user-search-input').fill(member.username);
@@ -123,7 +124,8 @@ test.describe('profiles everywhere', () => {
     const carol = await people.user('carol');
     const admin = await people.admin();
 
-    await admin.page.getByTestId('new-dm-button').click();
+    await admin.page.getByTestId('new-menu').click();
+  await admin.page.getByTestId('new-dm-button').click();
     await admin.page.getByTestId('user-search-input').fill(carol.username);
     await admin.page.getByTestId('user-search-result').first().click();
     await expect(admin.page.getByTestId('message-input')).toBeVisible();

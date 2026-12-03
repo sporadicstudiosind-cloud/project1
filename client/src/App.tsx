@@ -1,3 +1,4 @@
+import { setSidebarCollapsed, useSidebarCollapsed } from './sidebarCollapse'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import './App.css'
 import { actions } from './actions'
@@ -245,12 +246,18 @@ function SignedIn({
   appName,
   welcomeMessage,
 }: SignedInProps) {
+  const sidebarCollapsed = useSidebarCollapsed()
   return (
     <>
       <div className="app-root">
         <AnnouncementBanner />
-        <div className={`app${active || spectating ? ' has-active' : ''}`}>
+        <div className={`app${active || spectating ? ' has-active' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
           <Sidebar me={me} onDialog={openDialog} />
+          {sidebarCollapsed && (
+            <button type="button" className="sidebar-reopen" data-testid="sidebar-expand" aria-label="Show sidebar" title="Show sidebar (Ctrl+B)" onClick={() => setSidebarCollapsed(false)}>
+              <span aria-hidden="true">›</span>
+            </button>
+          )}
           <main className="main">
             {spectating ? (
               <ChatView

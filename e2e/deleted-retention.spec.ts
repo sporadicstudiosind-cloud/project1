@@ -14,6 +14,7 @@ test('staff can view a deleted message from its placeholder; members cannot', as
   await register(user, { username: ben, displayName: `Ben ${s}` });
   await user.context().clearCookies();
   await register(user, { username: ann, displayName: `Ann ${s}` });
+  await user.getByTestId('new-menu').click();
   await user.getByTestId('new-dm-button').click();
   await user.getByTestId('user-search-input').fill(ben);
   await user.getByTestId('user-search-result').first().click();

@@ -76,6 +76,7 @@ async function sendText(page: Page, text: string): Promise<number> {
 
 /** Starts a DM from `from` to `to` (via new-DM search) and waits for the composer. */
 async function openDmWith(from: Page, to: Party): Promise<void> {
+  await from.getByTestId('new-menu').click();
   await from.getByTestId('new-dm-button').click();
   await from.getByTestId('user-search-input').fill(to.username);
   await from.getByTestId('user-search-result').first().click();
@@ -90,6 +91,7 @@ async function openChat(page: Page, title: string): Promise<void> {
 }
 
 async function createGroup(page: Page, name: string, member: Party): Promise<void> {
+  await page.getByTestId('new-menu').click();
   await page.getByTestId('new-group-button').click();
   await page.getByTestId('group-name-input').fill(name);
   await page.getByTestId('user-search-input').fill(member.username);

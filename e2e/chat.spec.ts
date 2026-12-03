@@ -44,7 +44,8 @@ const test = base.extend<{ pair: Pair }>({
       await register(alice, { username: aliceUser, displayName: aliceDisplay });
 
       // Alice opens a DM via search.
-      await alice.getByTestId('new-dm-button').click();
+      await alice.getByTestId('new-menu').click();
+  await alice.getByTestId('new-dm-button').click();
       await alice.getByTestId('user-search-input').fill(bobUser);
       await alice.getByTestId('user-search-result').first().click();
       await expect(alice.getByTestId('message-input')).toBeVisible();
@@ -150,7 +151,8 @@ test.describe('chat', () => {
   test('group created by Alice appears live for Bob', async ({ pair: p }) => {
     const groupName = `Grp${p.s}`;
 
-    await p.alice.getByTestId('new-group-button').click();
+    await p.alice.getByTestId('new-menu').click();
+  await p.alice.getByTestId('new-group-button').click();
     await p.alice.getByTestId('group-name-input').fill(groupName);
     await p.alice.getByTestId('user-search-input').fill(p.bobUser);
     await p.alice.getByTestId('user-search-result').first().click();
@@ -162,7 +164,8 @@ test.describe('chat', () => {
   });
 
   test('global search finds a message by unique word', async ({ pair: p }) => {
-    await p.alice.getByTestId('search-button').click();
+    await p.alice.getByTestId('more-menu').click();
+  await p.alice.getByTestId('search-button').click();
     await p.alice.getByTestId('search-input').fill(`needle${p.s}`);
     await expect(p.alice.getByTestId('search-result').first()).toBeVisible();
     await expect(p.alice.getByTestId('search-result').filter({ hasText: p.firstText })).toBeVisible();

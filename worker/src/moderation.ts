@@ -314,6 +314,7 @@ type PendingRow = { id: number; user_id: number; conversation_id: number; body: 
  * Drains the backlog. Called by ChatHub.alarm(): returns ms until the next run (backlog left, a provider cooling down,
  * or a batch waiting to fill), or null when there is nothing left to do.
  */
+let lastExpireAt = 0;
 export async function sweep(env: Env): Promise<number | null> {
   if (sweeping) return 1000;
   sweeping = true;
@@ -324,8 +325,12 @@ export async function sweep(env: Env): Promise<number | null> {
     const size = batchSizeOf(ai.s);
     const waitMs = waitMsOf(ai.s);
     // Expire very old backlog entries so the queue can't grow forever.
-    await run(env.DB, "UPDATE messages SET moderation_status = 'skipped' WHERE moderation_status = 'pending' AND created_at < ?",
-      Date.now() - BACKLOG_MAX_AGE_MS);
+    // At most hourly per isolate: it reads every pending row each time and the sweep runs every few seconds.
+    if (Date.now() - lastExpireAt > 3600_000) {
+      lastExpireAt = Date.now();
+      await run(env.DB, "UPDATE messages SET moderation_status = 'skipped' WHERE moderation_status = 'pending' AND created_at < ?",
+        Date.now() - BACKLOG_MAX_AGE_MS);
+    }
 
     let budget = COST_BUDGET;
     for (let round = 0; round < BATCHES_PER_INVOCATION; round++) {

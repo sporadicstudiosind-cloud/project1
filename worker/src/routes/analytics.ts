@@ -21,6 +21,21 @@ r.use('*', async (c, next) => {
   await next();
 });
 
+// D1 free tier: site-wide analytics scan whole tables. Cache GET responses per isolate for a few minutes
+// (per-user pages are skipped: they write an audit row when viewed).
+const respCache = new Map<string, { at: number; body: unknown }>();
+r.use('*', async (c, next) => {
+  if (c.req.method !== 'GET' || /\/users?\//.test(c.req.path)) return next();
+  const k = c.req.url;
+  const hit = respCache.get(k);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return c.json(hit.body as any);
+  await next();
+  if (c.res.status === 200 && c.res.headers.get('content-type')?.includes('json')) {
+    if (respCache.size > 200) respCache.clear();
+    respCache.set(k, { at: Date.now(), body: await c.res.clone().json() });
+  }
+});
+
 type Row = Record<string, any>;
 type Q = { all: (sql: string, ...p: unknown[]) => Promise<Row[]>; first: (sql: string, ...p: unknown[]) => Promise<any> };
 const mk = (db: D1Database): Q => ({ all: (sql, ...p) => dbAll<Row>(db, sql, ...p), first: (sql, ...p) => dbFirst<Row>(db, sql, ...p) });

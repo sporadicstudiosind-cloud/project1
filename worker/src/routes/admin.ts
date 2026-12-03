@@ -413,7 +413,9 @@ const settingsSchema = z.strictObject({
 // ---------- stats ----------
 
 // GET /stats. "Today" is UTC midnight (Workers have no local timezone).
+let statsMemo: { at: number; body: unknown } | null = null;
 r.get('/stats', requirePerm('view_dashboard'), async (c) => {
+  if (statsMemo && Date.now() - statsMemo.at < 120_000) return c.json(statsMemo.body as any);
   const db = c.env.DB;
   const startOfToday = utcDayStart(Date.now());
   const [s, on] = await Promise.all([
@@ -430,7 +432,7 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
     online(c),
   ]);
   const n = (k: string) => Number(s?.[k] ?? 0);
-  return c.json({
+  const body = {
     users: n('users'),
     bannedUsers: n('bannedUsers'),
     suspendedUsers: n('suspendedUsers'),
@@ -440,11 +442,16 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
     openFlags: n('openFlags'),
     flagsToday: n('flagsToday'),
     onlineUsers: on.size,
-  });
+  };
+  statsMemo = { at: Date.now(), body };
+  return c.json(body);
 });
 
 // GET /stats/activity?days=14 -> one row per UTC day, oldest first. Three GROUP BY queries, no per-day loop.
+const activityMemo = new Map<string, { at: number; body: unknown }>();
 r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
+  const memoHit = activityMemo.get(c.req.url);
+  if (memoHit && Date.now() - memoHit.at < 10 * 60_000) return c.json(memoHit.body as any);
   const db = c.env.DB;
   const { days } = query(c, z.object({ days: daysField(14, 365) }));
   const start = utcDayStart(Date.now()) - (days - 1) * DAY;
@@ -470,6 +477,8 @@ r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
       activeUsers: Number(m?.activeUsers ?? 0),
     });
   }
+  if (activityMemo.size > 20) activityMemo.clear();
+  activityMemo.set(c.req.url, { at: Date.now(), body: { days: out } });
   return c.json({ days: out });
 });
 
