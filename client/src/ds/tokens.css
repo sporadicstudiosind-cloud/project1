@@ -70,11 +70,11 @@
 [data-scheme="light"] {
   color-scheme: light;
   --ds-bg: #f7f3fb;
-  --ds-bg-glow-1: #ffd3e6;
-  --ds-bg-glow-2: #d5ccff;
+  --ds-bg-glow-1: #ffb3d1;
+  --ds-bg-glow-2: #b9a8ff;
   --ds-surface: #ffffff;
   --ds-surface-2: #f1eaf8;
-  --ds-glass: rgba(255, 255, 255, 0.62);
+  --ds-glass: rgba(255, 255, 255, 0.5);
   --ds-glass-border: rgba(255, 255, 255, 0.85);
   --ds-border: #e4daf0;
   --ds-border-strong: #8a7da3;
@@ -83,6 +83,11 @@
   --ds-accent: #d61f5e;
   --ds-accent-hover: #bb1450;
   --ds-accent-2: #7b5cff;
+  --ds-accent-grad: linear-gradient(135deg, #f0457f 0%, #d61f5e 55%, #b81fa0 100%);
+  --ds-accent-grad-hover: linear-gradient(135deg, #f55a90 0%, #e02a6a 55%, #c42cb0 100%);
+  --ds-glass-sheen: linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.08) 45%, rgba(255,255,255,0.22) 100%);
+  --ds-glass-edge-top: rgba(255,255,255,0.95);
+  --ds-glass-edge: rgba(255,255,255,0.45);
   --ds-accent-text: #c01654;
   --ds-accent-tint: #fde4ee;
   --ds-accent-contrast: #ffffff;
@@ -112,11 +117,11 @@
 [data-scheme="dark"] {
   color-scheme: dark;
   --ds-bg: #16111f;
-  --ds-bg-glow-1: #4a1d3d;
-  --ds-bg-glow-2: #2a2070;
+  --ds-bg-glow-1: #8a1f58;
+  --ds-bg-glow-2: #4a30b8;
   --ds-surface: #1f1830;
   --ds-surface-2: #2a2140;
-  --ds-glass: rgba(42, 33, 64, 0.55);
+  --ds-glass: rgba(38, 29, 60, 0.5);
   --ds-glass-border: rgba(255, 255, 255, 0.12);
   --ds-border: #31274a;
   --ds-border-strong: #7a6d96;
@@ -125,6 +130,11 @@
   --ds-accent: #d61f5e;
   --ds-accent-hover: #ea3a77;
   --ds-accent-2: #9d86ff;
+  --ds-accent-grad: linear-gradient(135deg, #f0457f 0%, #d61f5e 55%, #a82ad0 100%);
+  --ds-accent-grad-hover: linear-gradient(135deg, #f55a90 0%, #e63a7a 55%, #b83ee0 100%);
+  --ds-glass-sheen: linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 45%, rgba(255,255,255,0.07) 100%);
+  --ds-glass-edge-top: rgba(255,255,255,0.28);
+  --ds-glass-edge: rgba(255,255,255,0.08);
   --ds-accent-text: #ff7aa8;
   --ds-accent-tint: #45213a;
   --ds-accent-contrast: #ffffff;
@@ -172,7 +182,7 @@
 }
 
 /* ---------- Glass levels ---------- */
-[data-glass="full"] { --ds-blur: 22px; --ds-saturate: 180%; }
+[data-glass="full"] { --ds-blur: 20px; --ds-saturate: 180%; }
 [data-glass="reduced"] { --ds-blur: 8px; --ds-saturate: 120%; }
 [data-glass="off"] { --ds-blur: 0px; --ds-saturate: 100%; }
 /* lite motion means solid surfaces */

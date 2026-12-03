@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from 'react'
 import { Portal, cx, useDismiss, useFocusTrap, useScrollLock } from './util'
 import { Button, IconButton } from './controls'
+import { Icon } from './icons'
 
 /* ---------------- Popover ---------------- */
 export type PopoverPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end'
@@ -138,7 +139,7 @@ export function Sheet({ open, onClose, title, side = 'right', children }: SheetP
           {side === 'bottom' && <div className="ds-sheet-grab" aria-hidden="true" />}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--ds-space-4)' }}>
             <h2 className="ds-dialog-title" id={tid} style={{ margin: 0 }}>{title}</h2>
-            <IconButton label="Close" size="sm" onClick={onClose}>✕</IconButton>
+            <IconButton label="Close" size="sm" onClick={onClose}><Icon name="close" size={18} /></IconButton>
           </div>
           {children}
         </div>

@@ -1,6 +1,8 @@
 import './tokens.css'
 import './components.css'
 
+export { Icon, ICON_NAMES } from './icons'
+export type { IconName, IconProps } from './icons'
 export { cx } from './util'
 export { detectGlassLevel, applyGlassLevel } from './glass'
 export type { GlassLevel } from './glass'
