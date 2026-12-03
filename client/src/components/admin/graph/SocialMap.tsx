@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { Avatar } from '../../Avatar'
+import { ToneGradients } from './GraphCanvas'
 import type { GraphNode } from './types'
 
 // Admin → Social graph → "Social map": one bubble per community (friend group) instead of one dot per person.
@@ -6,16 +8,36 @@ import type { GraphNode } from './types'
 // over a golden-angle start, so it does not move between renders.
 
 const PALETTE = 8
-/** Community colours (light / dark) from graph.css. People in a community of one are neutral grey. */
-export const communityColor = (c: number, size: number) => (size >= 2 && c < PALETTE ? `var(--sg-c${c})` : 'var(--sg-c-none)')
-
 const LONERS = -1
-const PAD = 14
-const LINE = 14
-const nameOf = (n: GraphNode | undefined) => n?.displayName || n?.username || 'Someone'
-const short = (s: string, max = 12) => (s.length > max ? `${s.slice(0, max - 1)}…` : s)
+const PAD = 30
+const LABEL_DROP = 17
+const MAX_CHIPS = 8
+const CHIP_R = 10
 
-interface Bubble { key: number; members: number[]; r: number; x: number; y: number }
+/** Tone for a community: 'c0'..'c7' (--sg-c* in graph.css), or 'c-none' for people not in a group. */
+export const communityTone = (c: number, size: number) => (size >= 2 && c < PALETTE ? `c${c}` : 'c-none')
+/** Community colour (light / dark) from graph.css. People in a community of one are neutral grey. */
+export const communityColor = (c: number, size: number) => `var(--sg-${communityTone(c, size)})`
+
+const nameOf = (n: GraphNode | undefined) => n?.displayName || n?.username || 'Someone'
+const chars = (s: string) => Array.from(s)
+const short = (s: string, max = 14) => (chars(s).length > max ? `${chars(s).slice(0, max - 1).join('')}…` : s)
+const initialsOf = (n: GraphNode | undefined) => {
+  const letters = nameOf(n).trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => chars(w)[0] ?? '')
+  return (letters.join('') || '?').toUpperCase()
+}
+
+/** Chip slots inside a bubble: one at the centre, otherwise evenly spaced on a ring starting at 12 o'clock. */
+function chipPositions(slots: number): [number, number][] {
+  if (slots <= 1) return [[0, 0]]
+  const R = Math.max(22, 3.6 * slots)
+  return Array.from({ length: slots }, (_, i) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / slots
+    return [R * Math.cos(a), R * Math.sin(a)]
+  })
+}
+
+interface Bubble { key: number; members: number[]; r: number; x: number; y: number; tone: string; color: string; name: string }
 interface Props {
   ids: number[]
   links: { a: number; b: number; weight: number }[]
@@ -45,13 +67,17 @@ export function SocialMap({ ids, links, community, communitySize, degree, nodeBy
       .sort((x, y) => y.members.length - x.members.length || x.key - y.key)
     const maxSize = Math.max(1, ...list.map((g) => g.members.length))
     const bubbles: Bubble[] = list.map((g, i) => {
-      const spiral = 44 * Math.sqrt(i)
+      const tone = g.key === LONERS ? 'c-none' : communityTone(g.key, 2)
+      const top = g.members[0]
       return {
         key: g.key,
         members: g.members,
-        r: 40 + 36 * Math.sqrt(g.members.length / maxSize),
-        x: spiral * Math.cos(i * 2.39996),
-        y: spiral * Math.sin(i * 2.39996),
+        r: 52 + 34 * Math.sqrt(g.members.length / maxSize),
+        x: 62 * Math.sqrt(i) * Math.cos(i * 2.39996),
+        y: 62 * Math.sqrt(i) * Math.sin(i * 2.39996),
+        tone,
+        color: `var(--sg-${tone})`,
+        name: g.key === LONERS ? 'Loners' : `${short(nameOf(nodeById.get(top)))}’s group`,
       }
     })
 
@@ -109,12 +135,12 @@ export function SocialMap({ ids, links, community, communitySize, degree, nodeBy
       }
       if (iter < 200) for (const b of bubbles) { b.x *= 0.995; b.y *= 0.995 }
     }
-    const minX = Math.min(...bubbles.map((b) => b.x - b.r)) - PAD
+    const minX = Math.min(...bubbles.map((b) => b.x - b.r)) - 70
     const minY = Math.min(...bubbles.map((b) => b.y - b.r)) - PAD
-    const maxX = Math.max(...bubbles.map((b) => b.x + b.r)) + PAD
-    const maxY = Math.max(...bubbles.map((b) => b.y + b.r)) + PAD
+    const maxX = Math.max(...bubbles.map((b) => b.x + b.r)) + 70
+    const maxY = Math.max(...bubbles.map((b) => b.y + b.r)) + LABEL_DROP + 14
     return { bubbles, edges, vb: `${minX} ${minY} ${maxX - minX} ${maxY - minY}` }
-  }, [ids, links, community, communitySize, degree])
+  }, [ids, links, community, communitySize, degree, nodeById])
 
   const current = model.bubbles.find((b) => b.key === sel)
   const toggle = (key: number) => setSel((s) => (s === key ? null : key))
@@ -122,24 +148,56 @@ export function SocialMap({ ids, links, community, communitySize, degree, nodeBy
   return (
     <div className="sg-map">
       <svg className="sg-map-svg" viewBox={model.vb} role="group" aria-label={`Social map: ${model.bubbles.length} groups`}>
-        {model.edges.map((e) => {
+        <defs>
+          <ToneGradients prefix="sg-mfill" />
+          {model.edges.map((e, i) => {
+            const A = model.bubbles[e.a]
+            const B = model.bubbles[e.b]
+            return (
+              <linearGradient key={i} id={`sg-map-br-${i}`} gradientUnits="userSpaceOnUse" x1={A.x} y1={A.y} x2={B.x} y2={B.y}>
+                <stop offset="0" style={{ stopColor: `var(--sg-${A.tone})` }} />
+                <stop offset="1" style={{ stopColor: `var(--sg-${B.tone})` }} />
+              </linearGradient>
+            )
+          })}
+        </defs>
+        {/* Bridges: quadratic curves that stop at each bubble's rim; the stroke fades from one group's colour to the other's. */}
+        {model.edges.map((e, i) => {
           const A = model.bubbles[e.a]
           const B = model.bubbles[e.b]
-          return <line key={`${e.a}-${e.b}`} x1={A.x} y1={A.y} x2={B.x} y2={B.y} className="sg-bridge" strokeWidth={1 + 7 * Math.sqrt(e.t)} />
+          const dx = B.x - A.x
+          const dy = B.y - A.y
+          const cx = (A.x + B.x) / 2 - dy * 0.16
+          const cy = (A.y + B.y) / 2 + dx * 0.16
+          const toward = (from: Bubble) => {
+            const l = Math.hypot(cx - from.x, cy - from.y) || 1
+            return [from.x + ((cx - from.x) / l) * from.r, from.y + ((cy - from.y) / l) * from.r]
+          }
+          const [sx, sy] = toward(A)
+          const [ex, ey] = toward(B)
+          return (
+            <path
+              key={`${e.a}-${e.b}`}
+              d={`M${sx.toFixed(1)},${sy.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`}
+              className="sg-bridge"
+              stroke={`url(#sg-map-br-${i})`}
+              strokeWidth={1.5 + 7 * Math.sqrt(e.t)}
+            />
+          )
         })}
         {model.bubbles.map((b) => {
           const n = b.members.length
           const solo = b.key === LONERS
-          const title = solo ? `Loners: ${n} ${n === 1 ? 'person' : 'people'} not in a group` : `Community ${b.key + 1}: ${n} people`
-          const names = b.members.slice(0, 3).map((id) => short(nameOf(nodeById.get(id))))
-          const lines = [...(solo ? ['Loners'] : []), ...names, ...(n > 3 ? [`+${n - 3}`] : [])]
-          const top = b.y - (lines.length * LINE) / 2 + LINE * 0.75
+          const title = solo ? `Loners: ${n} ${n === 1 ? 'person' : 'people'} not in a group` : `${b.name}: ${n} people`
           const isSel = b.key === sel
+          const showN = n > MAX_CHIPS ? MAX_CHIPS - 1 : n
+          const overflow = n - showN
+          const pos = chipPositions(overflow > 0 ? showN + 1 : showN)
           return (
             <g
               key={b.key}
               className={`sg-bubble${isSel ? ' is-selected' : ''}`}
-              style={{ color: solo ? 'var(--sg-c-none)' : communityColor(b.key, n) }}
+              style={{ color: b.color }}
               role="button"
               tabIndex={0}
               aria-pressed={isSel}
@@ -148,30 +206,56 @@ export function SocialMap({ ids, links, community, communitySize, degree, nodeBy
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(b.key) } }}
             >
               <title>{title}</title>
-              <circle cx={b.x} cy={b.y} r={b.r} />
-              {lines.map((t, j) => <text key={j} x={b.x} y={top + j * LINE} className="sg-label">{t}</text>)}
+              <circle className="sg-disc" cx={b.x} cy={b.y} r={b.r} fill={`url(#sg-mfill-${b.tone})`} filter="url(#sg-mfill-shadow)" />
+              {b.members.slice(0, showN).map((id, j) => {
+                const [dx, dy] = pos[j]
+                const p = nodeById.get(id)
+                return (
+                  <g key={id} transform={`translate(${(b.x + dx).toFixed(1)},${(b.y + dy).toFixed(1)})`}>
+                    <circle className="sg-chip-dot" r={CHIP_R} />
+                    <text className="sg-chip-t" dy="3.1">{initialsOf(p)}</text>
+                    <title>{nameOf(p)}</title>
+                  </g>
+                )
+              })}
+              {overflow > 0 && (() => {
+                const [dx, dy] = pos[showN]
+                return (
+                  <g transform={`translate(${(b.x + dx).toFixed(1)},${(b.y + dy).toFixed(1)})`}>
+                    <circle className="sg-chip-dot sg-chip-more" r={CHIP_R} />
+                    <text className="sg-chip-t" dy="3.1">+{overflow}</text>
+                  </g>
+                )
+              })()}
+              <g className="sg-count" transform={`translate(${(b.x + b.r * 0.7).toFixed(1)},${(b.y - b.r * 0.7).toFixed(1)})`}>
+                <circle r={12} />
+                <text dy="3.8" textAnchor="middle">{n}</text>
+              </g>
+              <text className="sg-label sg-bubble-name" x={b.x} y={b.y + b.r + LABEL_DROP} textAnchor="middle">{b.name}</text>
             </g>
           )
         })}
       </svg>
       {current ? (
         <section className="an-section sg-map-panel">
-          <h4 className="an-h">{current.key === LONERS ? 'Loners' : `Community ${current.key + 1}`} · {current.members.length} {current.members.length === 1 ? 'person' : 'people'}</h4>
-          <ul className="sg-members">
+          <h4 className="an-h">{current.key === LONERS ? 'Loners' : current.name} · {current.members.length} {current.members.length === 1 ? 'person' : 'people'}</h4>
+          <ul className="sg-chips">
             {current.members.slice(0, 60).map((id) => {
               const n = nodeById.get(id)
               return (
                 <li key={id}>
-                  <button type="button" className="an-link" onClick={() => onSelect(id)}>{nameOf(n)}</button>
-                  <span className="an-dim">@{n?.username}</span>
+                  <button type="button" className="sg-chip-btn" onClick={() => onSelect(id)}>
+                    <Avatar name={nameOf(n)} color={n?.avatarColor ?? '#6366f1'} url={n?.avatarUrl ?? undefined} size={24} />
+                    <span>{nameOf(n)}</span>
+                  </button>
                 </li>
               )
             })}
-            {current.members.length > 60 && <li className="an-dim">and {current.members.length - 60} more</li>}
+            {current.members.length > 60 && <li className="an-dim sg-chip-rest">and {current.members.length - 60} more</li>}
           </ul>
         </section>
       ) : (
-        <p className="an-dim sg-map-note">Click a bubble to list its people. Bubble size = people in the group. Lines = links between groups; thicker = more links.</p>
+        <p className="an-dim sg-map-note">Click a bubble to see its people. Size = people in the group. Curves = links between groups; thicker = more links.</p>
       )}
     </div>
   )

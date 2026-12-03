@@ -1,4 +1,5 @@
-/* Admin → Social graph. Community and link-type colours use light-dark() like the theme tokens. */
+/* Admin → Social graph. Community colours use light-dark() like the theme tokens; surfaces use the app tokens (--surface,
+   --surface-inset, --border, --accent-solid, --brand-end, --text-*), so light and dark follow the theme. */
 .sg {
   --sg-c0: light-dark(#2563eb, #60a5fa);
   --sg-c1: light-dark(#db2777, #f472b6);
@@ -9,11 +10,8 @@
   --sg-c6: light-dark(#dc2626, #f87171);
   --sg-c7: light-dark(#65a30d, #a3e635);
   --sg-c-none: light-dark(#a8a29e, #78716c);
-  --sg-group: light-dark(#94a3b8, #64748b);
-  --sg-dm: light-dark(#0f766e, #5eead4);
-  --sg-reply: light-dark(#6d28d9, #c4b5fd);
-  --sg-mention: light-dark(#c2410c, #fdba74);
-  --sg-reaction: light-dark(#be185d, #f9a8d4);
+  --sg-glow: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+  --sg-glow-2: color-mix(in srgb, var(--brand-end, var(--accent-solid)) 10%, transparent);
 }
 
 .sg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -30,51 +28,56 @@
 .sg-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2, 0 6px 20px rgb(0 0 0 / .16)); }
 .sg-results button { appearance: none; width: 100%; text-align: left; border: 0; background: none; padding: 7px 9px; border-radius: 8px; font: inherit; font-size: 13.5px; color: var(--text-1); cursor: pointer; }
 .sg-results button:hover, .sg-results button:focus-visible { background: var(--surface-inset); outline: none; }
-.sg-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); font-weight: 600; }
+.sg-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); font-weight: 600; min-height: 34px; }
 .sg-check input { accent-color: var(--accent-solid); }
 .sg-check:has(input:disabled) { opacity: .55; }
 .sg-zoom { display: inline-flex; gap: 2px; }
-.sg-zoom .btn { min-width: 34px; }
+.sg-zoom .btn { min-width: 34px; min-height: 34px; }
 .sg-status { margin: -4px 0 0; }
 
 .sg-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .sg-main.has-panel { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); }
 @media (max-width: 900px) { .sg-main.has-panel { grid-template-columns: minmax(0, 1fr); } }
 .sg-stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.sg-canvas { position: relative; height: clamp(360px, 62vh, 680px); border-radius: 14px; border: 1px solid var(--border); background: var(--surface); overflow: hidden; }
+/* Soft radial wash behind the graph and the map, so the canvas reads as a surface rather than a flat box. */
+.sg-canvas, .sg-map-svg {
+  background:
+    radial-gradient(circle at 18% 12%, var(--sg-glow), transparent 46%),
+    radial-gradient(circle at 86% 92%, var(--sg-glow-2), transparent 50%),
+    var(--surface);
+}
+.sg-canvas { position: relative; height: clamp(360px, 62vh, 680px); border-radius: 16px; border: 1px solid var(--border); overflow: hidden; box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent); }
 .sg-svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; outline: none; }
 .sg-svg:active { cursor: grabbing; }
-.sg-svg:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-solid); border-radius: 14px; }
-.sg-empty { padding: 40px 16px; text-align: center; border: 1px dashed var(--border); border-radius: 14px; }
+.sg-svg:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-solid); border-radius: 16px; }
+.sg-empty { padding: 40px 16px; text-align: center; border: 1px dashed var(--border); border-radius: 16px; }
 
-.sg-edge { fill: none; stroke-linecap: round; opacity: .72; transition: opacity .15s; }
-.sg-edge.is-dim { opacity: .07; }
-.sg-t-group { stroke: var(--sg-group); }
-.sg-t-dm { stroke: var(--sg-dm); }
-.sg-t-reply { stroke: var(--sg-reply); }
-.sg-t-mention { stroke: var(--sg-mention); }
-.sg-t-reaction { stroke: var(--sg-reaction); }
-.sg-arrow { stroke: none; }
-.sg-arrow.sg-t-reply { fill: var(--sg-reply); }
-.sg-arrow.sg-t-mention { fill: var(--sg-mention); }
-.sg-arrow.sg-t-reaction { fill: var(--sg-reaction); }
+/* Links: thin curves, low opacity, coloured by the source person's community. Dash pattern = link type. */
+.sg-edge { fill: none; stroke-linecap: round; opacity: .24; transition: opacity .18s, stroke-width .18s; }
+.sg-edge.is-hot { opacity: .9; }
+.sg-edge.is-dim { opacity: .03; }
+.sg-sample-line { opacity: .9; stroke: var(--text-2); }
+.sg-arrow { fill: var(--text-3); stroke: none; opacity: .6; }
 
-.sg-node { cursor: pointer; transition: opacity .15s; }
-.sg-node.is-dim { opacity: .22; }
-.sg-dot { stroke: var(--surface); stroke-width: 2; }
+.sg-node { cursor: pointer; transition: opacity .18s; }
+.sg-node.is-dim { opacity: .18; }
+.sg-dot { stroke: var(--surface); stroke-width: 1.5; }
+.sg-node:hover .sg-dot { stroke-width: 2.5; }
+.sg-node.is-selected .sg-dot { filter: drop-shadow(0 0 6px var(--accent-solid)); }
 .sg-ring { fill: none; stroke: var(--text-1); stroke-width: 2; stroke-dasharray: 3 2; }
-.sg-sel { fill: none; stroke: var(--accent-solid); stroke-width: 3; }
+.sg-sel { fill: none; stroke: var(--accent-solid); stroke-width: 2.5; filter: drop-shadow(0 0 4px var(--accent-solid)); }
 .sg-node.is-banned .sg-dot { opacity: .45; }
 .sg-ban { stroke: var(--text-1); stroke-width: 2.2; stroke-linecap: round; }
 .sg-label { font-size: 11.5px; font-weight: 700; fill: var(--text-1); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
 .sg-node.is-selected .sg-label { font-size: 13px; }
 
-.sg-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); }
-.sg-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.sg-legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-2); }
+.sg-legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-inset); border: 1px solid var(--border); }
 .sg-legend-dot { fill: var(--sg-c-none); }
+.sg-legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: conic-gradient(var(--sg-c0), var(--sg-c1), var(--sg-c2), var(--sg-c3), var(--sg-c4), var(--sg-c0)); }
 .sg-sample { flex: none; }
 
-.sg-panel { display: flex; flex-direction: column; gap: 14px; padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); min-width: 0; max-height: calc(62vh + 120px); overflow-y: auto; }
+.sg-panel { display: flex; flex-direction: column; gap: 14px; padding: 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); min-width: 0; max-height: calc(62vh + 120px); overflow-y: auto; }
 .sg-panel-head { display: flex; gap: 10px; align-items: flex-start; }
 .sg-panel-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sg-panel-id .an-title { font-size: 18px; outline: none; }
@@ -99,15 +102,33 @@
 .sg-swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .sg-panel .an-chart { padding: 10px; }
 
-/* Social map: one bubble per community. Colour comes from the --sg-c* tokens above (currentColor on each group). */
+/* Social map: one gradient bubble per community. Colour comes from the --sg-c* tokens via currentColor on each group. */
 .sg-map { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.sg-map-svg { display: block; width: 100%; height: auto; max-height: 62vh; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
-.sg-bubble { cursor: pointer; outline: none; }
-.sg-bubble circle { fill: currentColor; fill-opacity: .16; stroke: currentColor; stroke-width: 2; transition: stroke-width .15s; }
-.sg-bubble:hover circle, .sg-bubble:focus-visible circle { fill-opacity: .28; }
-.sg-bubble.is-selected circle { stroke: var(--accent-solid); stroke-width: 3; }
-.sg-bubble:focus-visible circle { stroke: var(--accent-solid); }
+.sg-map-svg { display: block; width: 100%; height: auto; max-height: 66vh; border-radius: 16px; border: 1px solid var(--border); }
+.sg-bridge { fill: none; stroke-linecap: round; opacity: .7; }
+.sg-bubble { cursor: pointer; outline: none; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
+.sg-bubble:hover, .sg-bubble:focus-visible { transform: translateY(-3px); }
+.sg-bubble .sg-disc { fill-opacity: .95; stroke: currentColor; stroke-width: 1.5; transition: stroke-width .15s; }
+.sg-bubble:hover .sg-disc { stroke-width: 2.5; }
+.sg-bubble.is-selected .sg-disc { stroke: var(--accent-solid); stroke-width: 3; }
+.sg-bubble:focus-visible .sg-disc { stroke: var(--accent-solid); }
 .sg-bubble text { pointer-events: none; }
-.sg-bridge { stroke: var(--text-3); stroke-opacity: .45; stroke-linecap: round; }
+.sg-bubble-name { font-size: 12px; }
+.sg-chip-dot { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
+.sg-chip-more { fill: var(--surface-inset); }
+.sg-chip-t { font-size: 8.5px; font-weight: 800; fill: currentColor; text-anchor: middle; }
+.sg-count circle { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; }
+.sg-count text { font-size: 10.5px; font-weight: 800; fill: var(--text-1); }
 .sg-map-panel { margin-top: 0; }
 .sg-map-note { margin: 0; font-size: 12.5px; }
+.sg-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sg-chip-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-inset); color: var(--text-1); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sg-chip-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-chip-btn:hover { border-color: var(--accent-solid); }
+.sg-chip-btn:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; }
+.sg-chip-rest { width: 100%; font-size: 12.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sg-bubble, .sg-edge, .sg-node, .sg-bubble .sg-disc { transition: none; }
+  .sg-bubble:hover, .sg-bubble:focus-visible { transform: none; }
+}

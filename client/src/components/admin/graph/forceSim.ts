@@ -21,7 +21,7 @@ export interface SimLink {
 }
 
 export const ALPHA_MIN = 0.004
-const CHARGE = 320
+const CHARGE = 430
 
 export class ForceSim {
   nodes: SimNode[] = []
@@ -105,7 +105,7 @@ export class ForceSim {
     for (const p of ns) { const c = cx.get(p.community) ?? [0, 0, 0]; c[0] += p.x; c[1] += p.y; c[2] += 1; cx.set(p.community, c) }
     for (const p of ns) {
       const c = cx.get(p.community)!
-      if (c[2] > 1) { p.vx += (c[0] / c[2] - p.x) * 0.012 * a; p.vy += (c[1] / c[2] - p.y) * 0.012 * a }
+      if (c[2] > 1) { p.vx += (c[0] / c[2] - p.x) * 0.022 * a; p.vy += (c[1] / c[2] - p.y) * 0.022 * a }
       p.vx -= p.x * 0.012 * a
       p.vy -= p.y * 0.012 * a
     }

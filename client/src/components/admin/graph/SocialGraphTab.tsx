@@ -7,7 +7,7 @@ import { openProfile } from '../../UserLink'
 import { betweenness, combine, degrees, louvain, reciprocity, topThreshold, type Reciprocity } from '../../../lib/graphAlgo'
 import { HeatmapChart, Tile, nf } from '../analytics/charts'
 import { GraphCanvas, type CanvasHandle, type VEdge, type VNode } from './GraphCanvas'
-import { SocialMap, communityColor } from './SocialMap'
+import { SocialMap, communityColor, communityTone } from './SocialMap'
 import { EDGE_STYLE, EDGE_TYPES, fetchGraph, type EdgeType, type GraphData, type GraphEdge, type GraphNode, type GraphWindow } from './types'
 import '../analytics/analytics.css'
 import './graph.css'
@@ -53,6 +53,7 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
   const [selected, setSelected] = useState<number | null>(null)
   const [onlyNeighbourhood, setOnlyNeighbourhood] = useState(false)
   const [showUnlinked, setShowUnlinked] = useState(false)
+  const [showAllLinks, setShowAllLinks] = useState(false)
   const [query, setQuery] = useState('')
   const [view, setView] = useState<GraphView>(readView)
   const chooseView = (v: GraphView) => { setView(v); saveView(v) }
@@ -134,29 +135,64 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
     const n = nodeById.get(id)!
     const c = scores.community.get(id) ?? 0
     const w = scores.degree.get(id)?.weighted ?? 0
+    const size = scores.communitySize.get(c) ?? 1
     return {
       id,
       label: nameOf(n),
-      r: 6 + 16 * Math.sqrt(w / scores.maxWeighted),
-      color: communityColor(c, scores.communitySize.get(c) ?? 1),
+      r: 5 + 17 * Math.sqrt(w / scores.maxWeighted),
+      tone: communityTone(c, size),
       ring: (scores.bridge.get(id)?.raw ?? 0) >= scores.bridgeCut,
       banned: n.banned,
       community: c,
     }
   }), [allIds, visible, nodeById, scores])
 
+  // Declutter: unless "Show all links" is on, a link is drawn only if it is one of each person's 3 strongest pairs or
+  // stronger than the median pair. Hidden links stay in the accessible tables.
+  const drawnPairs = useMemo<Set<string> | null>(() => {
+    if (showAllLinks) return null
+    const vis = pairs.filter((p) => visible.has(p.a) && visible.has(p.b))
+    const sorted = vis.map((p) => p.weight).sort((a, b) => a - b)
+    const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0
+    const keep = new Set<string>()
+    const byPerson = new Map<number, { k: string; w: number; other: number }[]>()
+    for (const p of vis) {
+      const k = `${p.a}-${p.b}`
+      if (p.weight > median) keep.add(k)
+      const ends: [number, number][] = [[p.a, p.b], [p.b, p.a]]
+      for (const [me, other] of ends) {
+        const list = byPerson.get(me)
+        const item = { k, w: p.weight, other }
+        if (list) list.push(item)
+        else byPerson.set(me, [item])
+      }
+    }
+    for (const list of byPerson.values()) {
+      list.sort((x, y) => y.w - x.w || x.other - y.other).slice(0, 3).forEach((it) => keep.add(it.k))
+    }
+    return keep
+  }, [pairs, visible, showAllLinks])
+  const hiddenLinks = useMemo(() => (drawnPairs ? pairs.filter((p) => visible.has(p.a) && visible.has(p.b) && !drawnPairs.has(`${p.a}-${p.b}`)).length : 0), [pairs, visible, drawnPairs])
+
   const vedges = useMemo<VEdge[]>(() => {
     const maxW = Math.max(1, ...filtered.map((e) => e.weight))
-    return filtered.filter((e) => visible.has(e.source) && visible.has(e.target)).map((e) => ({
-      key: `${e.type}:${e.source}:${e.target}`,
-      type: e.type,
-      source: e.source,
-      target: e.target,
-      directed: e.directed,
-      width: 1 + 4.5 * (Math.log1p(e.weight) / Math.log1p(maxW)),
-      title: edgeTitle(e, nodeById),
-    }))
-  }, [filtered, visible, nodeById])
+    return filtered.filter((e) => visible.has(e.source) && visible.has(e.target)).map((e) => {
+      const c = scores.community.get(e.source) ?? 0
+      const lo = Math.min(e.source, e.target)
+      const hi = Math.max(e.source, e.target)
+      return {
+        key: `${e.type}:${e.source}:${e.target}`,
+        type: e.type,
+        source: e.source,
+        target: e.target,
+        directed: e.directed,
+        width: 0.6 + 2.4 * Math.sqrt(Math.log1p(e.weight) / Math.log1p(maxW)),
+        color: communityColor(c, scores.communitySize.get(c) ?? 1),
+        hidden: drawnPairs != null && !drawnPairs.has(`${lo}-${hi}`),
+        title: edgeTitle(e, nodeById),
+      }
+    })
+  }, [filtered, visible, nodeById, scores, drawnPairs])
   const simLinks = useMemo(() => pairs.filter((p) => visible.has(p.a) && visible.has(p.b)).map((p) => ({ a: p.a, b: p.b, weight: p.weight })), [pairs, visible])
   const visibleIds = useMemo(() => allIds.filter((id) => visible.has(id)), [allIds, visible])
 
@@ -278,6 +314,10 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
           Only {sel ? `${nameOf(sel)}’s` : 'the selected person’s'} neighbourhood
         </label>
         <label className="sg-check">
+          <input type="checkbox" checked={showAllLinks} onChange={(e) => setShowAllLinks(e.target.checked)} data-testid="graph-show-all-links" />
+          Show all links{hiddenLinks > 0 ? ` (${nf(hiddenLinks)} hidden)` : ''}
+        </label>
+        <label className="sg-check">
           <input type="checkbox" checked={showUnlinked} onChange={(e) => setShowUnlinked(e.target.checked)} />
           Show people with no links ({nf(allIds.length - new Set(pairs.flatMap((p) => [p.a, p.b])).size)})
         </label>
@@ -360,12 +400,13 @@ function edgeTitle(e: GraphEdge, byId: Map<number, GraphNode>): string {
   }
 }
 
+/** Link-type sample: the dash pattern is the type (colour is the community), so the sample is neutral. */
 function LineSample({ type }: { type: EdgeType }) {
   const s = EDGE_STYLE[type]
   return (
     <svg className="sg-sample" width="34" height="12" viewBox="0 0 34 12" aria-hidden="true">
-      <line x1="2" y1="6" x2={s.directed ? 25 : 32} y2="6" className={`sg-edge sg-t-${type}`} strokeWidth="2.5" strokeDasharray={s.dash || undefined} />
-      {s.directed && <path d="M24,1.5 L33,6 L24,10.5 z" className={`sg-arrow sg-t-${type}`} />}
+      <line x1="2" y1="6" x2={s.directed ? 25 : 32} y2="6" className="sg-edge sg-sample-line" strokeWidth="2" strokeDasharray={s.dash || undefined} />
+      {s.directed && <path d="M24,1.5 L33,6 L24,10.5 z" className="sg-arrow" />}
     </svg>
   )
 }
@@ -378,7 +419,7 @@ function Legend({ types }: { types: EdgeType[] }) {
       ))}
       <span className="sg-legend-item"><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" className="sg-legend-dot" /></svg> Size = hub score</span>
       <span className="sg-legend-item"><svg width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="5" className="sg-legend-dot" /><circle cx="10" cy="10" r="8.5" className="sg-ring" /></svg> Ring = top 10% bridge</span>
-      <span className="sg-legend-item">Colour = community</span>
+      <span className="sg-legend-item"><i className="sg-legend-swatch" aria-hidden="true" /> Colour = community</span>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { ForceSim, type SimLink } from './forceSim'
-import { EDGE_STYLE, EDGE_TYPES, type EdgeType } from './types'
+import { EDGE_STYLE, type EdgeType } from './types'
 
 // SVG renderer for the social graph. React renders the elements once per data/filter change; while the simulation runs,
 // positions are written straight to the DOM from requestAnimationFrame (no React re-render per frame), and the loop
@@ -11,7 +11,8 @@ export interface VNode {
   id: number
   label: string
   r: number
-  color: string
+  /** Community tone: 'c0'..'c7' or 'c-none' (see SocialMap communityTone). Drives the node gradient. */
+  tone: string
   /** Top-10% bridge score: drawn with an outer ring. */
   ring: boolean
   banned: boolean
@@ -24,7 +25,30 @@ export interface VEdge {
   target: number
   width: number
   directed: boolean
+  /** Stroke colour: the source person's community. */
+  color: string
+  /** Declutter: hidden links stay in the tables but are not drawn. */
+  hidden?: boolean
   title: string
+}
+
+export const TONES = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c-none'] as const
+
+/** Radial gradient per community tone (light at the top-left, the tone at the rim) plus a soft drop shadow. */
+export function ToneGradients({ prefix }: { prefix: string }) {
+  return (
+    <>
+      {TONES.map((t) => (
+        <radialGradient key={t} id={`${prefix}-${t}`} cx="35%" cy="30%" r="75%">
+          <stop offset="0" style={{ stopColor: `color-mix(in srgb, var(--sg-${t}) 55%, #fff)` }} />
+          <stop offset="1" style={{ stopColor: `var(--sg-${t})` }} />
+        </radialGradient>
+      ))}
+      <filter id={`${prefix}-shadow`} x="-30%" y="-30%" width="160%" height="160%">
+        <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor="#000" floodOpacity="0.18" />
+      </filter>
+    </>
+  )
 }
 export interface CanvasHandle {
   zoomBy: (factor: number) => void
@@ -33,7 +57,8 @@ export interface CanvasHandle {
 }
 
 const TYPE_OFFSET: Record<EdgeType, number> = { group: 0, dm: 9, reply: 18, mention: 27, reaction: 36 }
-const LABEL_LIMIT = 80
+/** Only this many of the most-connected people are labelled (plus the hovered and selected person). */
+const LABEL_TOP = 15
 
 export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, label }: {
   nodes: VNode[]
@@ -309,11 +334,9 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
     }
     return s
   }, [focus, edges])
-  const showAllLabels = nodes.length <= LABEL_LIMIT
-  const bigR = useMemo(() => {
-    const rs = nodes.map((n) => n.r).sort((a, b) => b - a)
-    return rs[Math.min(rs.length - 1, 14)] ?? Infinity
-  }, [nodes])
+  const topIds = useMemo(() => new Set(
+    [...nodes].sort((a, b) => b.r - a.r || a.id - b.id).slice(0, LABEL_TOP).map((n) => n.id),
+  ), [nodes])
 
   return (
     <div className="sg-canvas" ref={wrapRef}>
@@ -332,24 +355,25 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
         onKeyDown={onKey}
       >
         <defs>
-          {EDGE_TYPES.filter((t) => EDGE_STYLE[t].directed).map((t) => (
-            <marker key={t} id={`sg-arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-              <path d="M0,1 L10,5 L0,9 z" className={`sg-arrow sg-t-${t}`} />
-            </marker>
-          ))}
+          <ToneGradients prefix="sg-fill" />
+          <marker id="sg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+            <path d="M0,1 L10,5 L0,9 z" className="sg-arrow" />
+          </marker>
         </defs>
         <g ref={viewRef}>
           <g className="sg-edges">
-            {edges.map((e) => {
-              const dim = near != null && !(near.has(e.source) && near.has(e.target) && (e.source === focus || e.target === focus))
+            {edges.filter((e) => !e.hidden).map((e) => {
+              const hot = focus != null && (e.source === focus || e.target === focus)
+              const dim = focus != null && !hot
               return (
                 <path
                   key={e.key}
                   ref={(el) => { if (el) edgeEls.current.set(e.key, el); else edgeEls.current.delete(e.key) }}
-                  className={`sg-edge sg-t-${e.type}${dim ? ' is-dim' : ''}`}
+                  className={`sg-edge${hot ? ' is-hot' : ''}${dim ? ' is-dim' : ''}`}
+                  style={{ stroke: e.color }}
                   strokeWidth={e.width}
                   strokeDasharray={EDGE_STYLE[e.type].dash || undefined}
-                  markerEnd={e.directed ? `url(#sg-arrow-${e.type})` : undefined}
+                  markerEnd={e.directed ? 'url(#sg-arrow)' : undefined}
                   data-type={e.type}
                 >
                   <title>{e.title}</title>
@@ -361,7 +385,7 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
             {nodes.map((n) => {
               const isSel = n.id === selected
               const dim = near != null && !near.has(n.id)
-              const showLabel = showAllLabels || isSel || n.r >= bigR || (near?.has(n.id) ?? false)
+              const showLabel = isSel || hover === n.id || topIds.has(n.id)
               return (
                 <g
                   key={n.id}
@@ -376,7 +400,7 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
                   <title>{n.label}</title>
                   {n.ring && <circle className="sg-ring" r={n.r + 4.5} />}
                   {isSel && <circle className="sg-sel" r={n.r + (n.ring ? 9 : 5)} />}
-                  <circle className="sg-dot" r={n.r} style={{ fill: n.color }} />
+                  <circle className="sg-dot" r={n.r} fill={`url(#sg-fill-${n.tone})`} />
                   {n.banned && <path className="sg-ban" d={`M${-n.r * 0.6},${-n.r * 0.6}L${n.r * 0.6},${n.r * 0.6}`} />}
                   {showLabel && <text className="sg-label" y={n.r + 13}>{n.label}</text>}
                 </g>
