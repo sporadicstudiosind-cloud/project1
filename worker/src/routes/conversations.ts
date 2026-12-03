@@ -10,6 +10,7 @@ import { assertCanPost, body, query, requireAuth, requireMember, later, online, 
 import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, serializeMessageForViewers, toPublicUser } from '../serialize';
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
 import { isSiteAdmin, isStaff } from '../permissions';
+import { getAllSettings } from '../settings';
 import { screenBlocklist } from '../blocklist';
 import { THEMES, THEME_IDS, themesUnlockedForAll } from '../themes';
 
@@ -113,6 +114,9 @@ r.post('/', async (c) => {
   const db = c.env.DB;
 
   assertCanPost(user);
+  if (input.type === 'dm' && !isStaff(user.role) && (await getAllSettings(c.env)).dms_locked === true) {
+    throw new HttpError(403, 'Direct messages are paused by staff right now');
+  }
   if (input.type === 'dm') {
     if (input.userId === me) throw new HttpError(400, 'Cannot direct message yourself');
     if (!(await first(db, 'SELECT id FROM users WHERE id = ?', input.userId))) throw new HttpError(404, 'User not found');

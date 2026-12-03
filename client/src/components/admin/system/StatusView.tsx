@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Icon } from '../../Icon'
 import { toast } from '../../../ui'
 import { errorMessage } from '../../../api'
@@ -7,8 +7,9 @@ import { fmtBytes, nf, Tile } from '../analytics/charts'
 import { Section } from '../analytics/parts'
 import { systemApi, type SystemStatus, type WakeJob } from './types'
 import { D1UsageCard } from './D1Usage'
+import { KillSwitches } from './KillSwitches'
+import { useAppState } from '../../../hooks'
 
-const REFRESH_MS = 30_000
 const at = (t: number | null) => (t ? `${fmtDateTime(t)} (${relativeTime(t)})` : '—')
 const dur = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}m ${s % 60}s`)
 
@@ -23,14 +24,10 @@ const JOBS: { job: WakeJob; label: string; hint: (s: SystemStatus) => string; co
 ]
 
 export function StatusView() {
+  const me = useAppState().me
   const { data: s, error, reload } = useLoader(systemApi.status, [])
   const [busy, setBusy] = useState<WakeJob | null>(null)
 
-  // Refresh every 30 s while this view is mounted and the tab is visible.
-  useEffect(() => {
-    const id = setInterval(() => { if (document.visibilityState === 'visible') reload() }, REFRESH_MS)
-    return () => clearInterval(id)
-  }, [reload])
 
   async function wake(job: WakeJob, label: string) {
     setBusy(job)
@@ -49,9 +46,10 @@ export function StatusView() {
   const d = s.deploy
   return (
     <div className="an-view" data-testid="system-status">
-      <p className="an-note">Refreshes every 30 seconds while this tab is open. Booleans only: no keys or secrets are ever shown here.</p>
+      <p className="an-note">Loads when you open this tab. <button type="button" className="btn small" onClick={() => reload()} data-testid="status-refresh">Refresh</button> Booleans only: no keys or secrets are ever shown here.</p>
       {error && <div className="form-error" role="alert">{error}</div>}
 
+      <KillSwitches isOwner={me?.role === 'owner'} />
       <D1UsageCard />
 
       <Section title="Deploy">

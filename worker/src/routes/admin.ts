@@ -382,6 +382,9 @@ const settingsSchema = z.strictObject({
   moderation_batch_wait_seconds: z.number().int().min(0).max(300).optional(),
   blocklist: z.array(blocklistEntry).max(200).optional(),
   maintenance_mode: z.boolean().optional(),
+  owner_override: z.boolean().optional(),
+  chats_frozen: z.boolean().optional(),
+  dms_locked: z.boolean().optional(),
   maintenance_message: z.string().trim().max(300).optional(),
   app_name: z.string().trim().min(1).max(40).optional(),
   accent_color: hexColor.optional(),
@@ -408,6 +411,16 @@ const settingsSchema = z.strictObject({
   image_ai_autohide: z.boolean().optional(),
   image_ai_autohide_confidence: z.number().min(0.5).max(1).optional(),
   image_ai_daily_limit: z.number().int().min(0).max(100000).optional(),
+});
+
+// ---------- kill switches ----------
+// POST /kill/logout-all (owner only): signs every non-owner account out everywhere (bumps token_version).
+r.post('/kill/logout-all', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'owner') throw new HttpError(403, 'Owner only');
+  const res = await run(c.env.DB, "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE role != 'owner'");
+  await audit(c.env, user.id, 'site.logout_all', 'site', null, { accounts: res.changes ?? 0 });
+  return c.json({ accounts: res.changes ?? 0 });
 });
 
 // ---------- stats ----------

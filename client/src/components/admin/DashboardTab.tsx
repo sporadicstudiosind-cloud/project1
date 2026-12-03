@@ -18,7 +18,6 @@ import {
 } from './feat/format'
 import './feat/feat.css'
 
-const STATUS_REFRESH_MS = 15_000
 
 const STAT_LABELS: { key: keyof AdminStats; label: string }[] = [
   { key: 'users', label: 'Users' },
@@ -117,12 +116,7 @@ export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: Admi
   )
 
   const status: Loader<AiModerationStatus> = useLoader(() => adminApi.moderationStatus(), [])
-  useEffect(() => {
-    // Live quota/backlog numbers while the console is open. reload() is stable.
-    const id = window.setInterval(() => status.reload(), STATUS_REFRESH_MS)
-    return () => window.clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // No polling (D1 budget): loads when the tab opens; the Refresh button reloads.
 
   const days = activity.data?.days ?? []
   const { current, previous } = periods(days)
@@ -139,6 +133,9 @@ export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: Admi
 
   return (
     <div className="admin-dashboard">
+      <div className="btn-row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn small" data-testid="dashboard-refresh" onClick={() => { stats.reload(); activity.reload(); status.reload() }}>Refresh</button>
+      </div>
       {stats.error && <div className="form-error">{stats.error}</div>}
       <div className="stat-grid feat-stat-grid">
         {STAT_LABELS.map((s) => {

@@ -7,6 +7,7 @@ import { openProfile } from '../../UserLink'
 import { betweenness, combine, degrees, louvain, reciprocity, topThreshold, type Reciprocity } from '../../../lib/graphAlgo'
 import { HeatmapChart, Tile, nf } from '../analytics/charts'
 import { GraphCanvas, type CanvasHandle, type VEdge, type VNode } from './GraphCanvas'
+import { SocialMap, communityColor } from './SocialMap'
 import { EDGE_STYLE, EDGE_TYPES, fetchGraph, type EdgeType, type GraphData, type GraphEdge, type GraphNode, type GraphWindow } from './types'
 import '../analytics/analytics.css'
 import './graph.css'
@@ -21,9 +22,11 @@ const WINDOWS: { key: GraphWindow; label: string }[] = [
   { key: '90d', label: '90 days' },
   { key: 'all', label: 'All time' },
 ]
-/** Community colours (light / dark). People in a community of one are drawn neutral. */
-const PALETTE = 8
-const communityColor = (c: number, size: number) => (size >= 2 && c < PALETTE ? `var(--sg-c${c})` : 'var(--sg-c-none)')
+type GraphView = 'graph' | 'map'
+const VIEWS: { key: GraphView; label: string }[] = [{ key: 'graph', label: 'Graph' }, { key: 'map', label: 'Social map' }]
+const VIEW_KEY = 'sg-view'
+const readView = (): GraphView => { try { return localStorage.getItem(VIEW_KEY) === 'map' ? 'map' : 'graph' } catch { return 'graph' } }
+const saveView = (v: GraphView) => { try { localStorage.setItem(VIEW_KEY, v) } catch { /* storage blocked: the choice lasts for this visit */ } }
 const nameOf = (n: GraphNode | undefined) => n?.displayName || n?.username || 'Someone'
 const pct = (v: number) => (v >= 0.1 ? `${Math.round(v * 100)}%` : v > 0 ? `${(v * 100).toFixed(1)}%` : '0%')
 
@@ -51,6 +54,8 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
   const [onlyNeighbourhood, setOnlyNeighbourhood] = useState(false)
   const [showUnlinked, setShowUnlinked] = useState(false)
   const [query, setQuery] = useState('')
+  const [view, setView] = useState<GraphView>(readView)
+  const chooseView = (v: GraphView) => { setView(v); saveView(v) }
   const canvas = useRef<CanvasHandle>(null)
   const filtersRef = useRef({ types, minWeight, selected })
   useEffect(() => { filtersRef.current = { types, minWeight, selected } }, [types, minWeight, selected])
@@ -153,6 +158,7 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
     }))
   }, [filtered, visible, nodeById])
   const simLinks = useMemo(() => pairs.filter((p) => visible.has(p.a) && visible.has(p.b)).map((p) => ({ a: p.a, b: p.b, weight: p.weight })), [pairs, visible])
+  const visibleIds = useMemo(() => allIds.filter((id) => visible.has(id)), [allIds, visible])
 
   // Selecting someone filtered out of view (or gone after a reload) clears the selection.
   useEffect(() => { if (selected != null && data && !nodeById.has(selected)) setSelected(null) }, [selected, data, nodeById])
@@ -209,6 +215,13 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
       </div>
 
       <div className="sg-controls" role="group" aria-label="Graph controls">
+        <div className="an-seg" role="radiogroup" aria-label="View">
+          {VIEWS.map((v) => (
+            <button key={v.key} type="button" role="radio" aria-checked={view === v.key} className={view === v.key ? 'on' : ''} data-testid={`graph-view-${v.key}`} onClick={() => chooseView(v.key)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
         <div className="an-seg" role="radiogroup" aria-label="Time window">
           {WINDOWS.map((w) => (
             <button key={w.key} type="button" role="radio" aria-checked={win === w.key} className={win === w.key ? 'on' : ''} data-testid={`graph-window-${w.key}`} onClick={() => setWin(w.key)}>
@@ -290,6 +303,16 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
         <div className="sg-stage">
           {vnodes.length === 0 ? (
             <p className="an-empty sg-empty">No links match these filters. Try a longer time window, more link types or a lower minimum strength.</p>
+          ) : view === 'map' ? (
+            <SocialMap
+              ids={visibleIds}
+              links={simLinks}
+              community={scores.community}
+              communitySize={scores.communitySize}
+              degree={scores.degree}
+              nodeById={nodeById}
+              onSelect={(id) => select(id)}
+            />
           ) : (
             <GraphCanvas
               ref={canvas}
@@ -301,7 +324,7 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
               label={`Social graph: ${vnodes.length} people, ${vedges.length} links. Use the arrow keys to step through people.`}
             />
           )}
-          <Legend types={typeList} />
+          {view === 'graph' && <Legend types={typeList} />}
         </div>
         {sel && (
           <PersonPanel

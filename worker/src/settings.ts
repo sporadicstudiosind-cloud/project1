@@ -45,6 +45,9 @@ export const SETTING_DEFAULTS = {
   moderation_batch_size: 10,
   moderation_batch_wait_seconds: 5,
   moderation_mode: 'async' as 'async' | 'block',
+  owner_override: true,               // owner skips length caps + word filters (slow mode/flood already exempt)
+  chats_frozen: false,                // kill switch: only staff can send messages
+  dms_locked: false,                  // kill switch: non-staff can't start or send DMs
   hide_flagged: true,
   strike_threshold: 3,
   suspension_hours: 24,

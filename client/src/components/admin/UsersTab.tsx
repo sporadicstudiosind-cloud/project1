@@ -1,6 +1,7 @@
+import { requestSpectate } from '../../spectate'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { adminApi, adminUx2Api, type AdminUserPatch, type UserFilter } from '../../adminApi'
-import { ApiError } from '../../api'
+import { ApiError, errorMessage } from '../../api'
 import { Avatar } from '../Avatar'
 import { RoleBadge } from '../RoleBadge'
 import type { AdminUser, BulkUserAction, Flag, Me, UserRole } from '../../types'
@@ -46,6 +47,12 @@ const BULK_SUSPEND_HOURS = [
 const MAX_REASON = 300
 const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
 const ROLE_ORDER: UserRole[] = ['owner', 'admin', 'mod', 'user']
+type BulkAction = BulkUserAction | 'role'
+interface BulkExtra {
+  reason?: string
+  hours?: number
+  role?: UserRole
+}
 // ---- v4:CLIENT-ADMIN ----
 const ROLE_COPY: Record<UserRole, string> = {
   owner: 'The owner role moves only through Transfer ownership.',
@@ -77,6 +84,7 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
   }, [focusUserId, onFocusUserConsumed])
   const [checked, setChecked] = useState<Set<number>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [progress, setProgress] = useState<string | null>(null)
   const [bulkHours, setBulkHours] = useState(24)
   // ---- v4:CLIENT-ADMIN ----
   const policy = useSafety()
@@ -117,19 +125,61 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
 
   const bulkCount = bulkIds.length
 
-  const runBulk = async (action: BulkUserAction, extra: { reason?: string; hours?: number } = {}) => {
-    if (bulkCount === 0) return
+  /** One existing per-user call for each bulk action, reusing the same PATCH bodies as the drawer. */
+  const bulkCall = (id: number, action: BulkAction, extra: BulkExtra): Promise<unknown> => {
+    const reason = extra.reason ? { reason: extra.reason } : {}
+    switch (action) {
+      case 'ban':
+        return adminApi.updateUser(id, { banned: true, banReason: extra.reason ?? '', ...reason })
+      case 'unban':
+        return adminApi.updateUser(id, { banned: false })
+      case 'suspend':
+        return adminApi.updateUser(id, { suspendedUntil: Date.now() + (extra.hours ?? 0) * HOUR, ...reason })
+      case 'unsuspend':
+        return adminApi.updateUser(id, { suspendedUntil: null })
+      case 'logout':
+        return adminUx2Api.logoutAll(id)
+      case 'role':
+        return adminApi.updateUser(id, { role: extra.role })
+    }
+  }
+
+  /** Runs the call for each selected user in turn (not in parallel), showing "Verb n/N..." while it works. */
+  const runBulk = async (action: BulkAction, extra: BulkExtra, verb: string) => {
+    const ids = bulkIds
+    if (ids.length === 0) return
     setBulkBusy(true)
+    const failed: number[] = []
+    let firstError = ''
     try {
-      await adminUx2Api.bulkUsers(bulkIds, action, extra)
-      toast.success(BULK_DONE[action](bulkCount))
-      setChecked(new Set())
-      users.reload()
-    } catch (err) {
-      reportError(err)
+      // D1 budget: everything except role changes goes through the server's one-request bulk endpoint.
+      if (action !== 'role') {
+        setProgress(`${verb} ${ids.length}...`)
+        try { await adminUx2Api.bulkUsers(ids, action, extra) } catch (err) { failed.push(...ids); firstError = errorMessage(err) }
+      } else for (let i = 0; i < ids.length; i++) {
+        setProgress(`${verb} ${i + 1}/${ids.length}...`)
+        try {
+          await bulkCall(ids[i], action, extra)
+        } catch (err) {
+          failed.push(ids[i])
+          if (!firstError) firstError = errorMessage(err)
+          // A rate limit would fail every call after it too, so stop and count the rest as failed.
+          if (err instanceof ApiError && err.status === 429) {
+            failed.push(...ids.slice(i + 1))
+            break
+          }
+        }
+      }
     } finally {
+      setProgress(null)
       setBulkBusy(false)
     }
+    const summary = BULK_DONE[action](ids.length - failed.length)
+    if (failed.length === 0) toast.success(summary)
+    else toast.error(`${summary}, ${failed.length} failed: ${firstError}`)
+    // Failed accounts stay selected so the action can be retried on them.
+    setChecked(new Set(failed))
+    users.reload()
   }
 
   const bulkBan = async () => {
@@ -139,21 +189,19 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
       required: policy.requireReason,
     })
     if (reason === null) return
-    await runBulk('ban', { reason })
+    await runBulk('ban', { reason }, 'Banning')
   }
 
+  // One dialog for the batch: the reason prompt is the confirmation (it shows the count and the length).
   const bulkSuspend = async () => {
     const label = BULK_SUSPEND_HOURS.find((h) => h.hours === bulkHours)?.label ?? `${bulkHours} hours`
-    const yes = await confirmDialog({
+    const reason = await askReason({
       title: `Suspend ${plural(bulkCount, 'user')} for ${label}?`,
-      body: 'Suspended users cannot send messages until the suspension ends.',
       confirmLabel: 'Suspend',
-      danger: true,
+      required: policy.requireReason,
     })
-    if (!yes) return
-    const reason = await askReason({ title: `Reason for suspending ${plural(bulkCount, 'user')}`, confirmLabel: 'Suspend', required: policy.requireReason })
     if (reason === null) return
-    await runBulk('suspend', { hours: bulkHours, reason })
+    await runBulk('suspend', { hours: bulkHours, reason }, 'Suspending')
   }
 
   const bulkLogout = async () => {
@@ -163,7 +211,18 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
       confirmLabel: 'Sign out',
       danger: true,
     })
-    if (yes) await runBulk('logout')
+    if (yes) await runBulk('logout', {}, 'Signing out')
+  }
+
+  const bulkRole = async (role: UserRole) => {
+    const demoting = rows.some((r) => checked.has(r.id) && ROLE_RANK[r.role] > ROLE_RANK[role])
+    const yes = await confirmDialog({
+      title: `Make ${plural(bulkCount, 'user')} ${ROLE_LABEL[role].toLowerCase()}?`,
+      body: ROLE_COPY[role],
+      confirmLabel: `Make ${ROLE_LABEL[role].toLowerCase()}`,
+      danger: demoting,
+    })
+    if (yes) await runBulk('role', { role }, 'Changing roles')
   }
 
   const exportCsv = async () => {
@@ -183,7 +242,9 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
   const canBulkBan = can(me, 'ban_users')
   const canBulkSuspend = can(me, 'suspend_users')
   const canBulkLogout = can(me, 'logout_users')
-  const canBulk = canBulkBan || canBulkSuspend || canBulkLogout
+  const bulkRoleOptions = assignableRoles(me.role)
+  const canBulkRole = can(me, 'manage_roles') && bulkRoleOptions.length > 0
+  const canBulk = canBulkBan || canBulkSuspend || canBulkLogout || canBulkRole
   const canExport = can(me, 'export_data')
   // ---- end v4:CLIENT-ADMIN ----
 
@@ -226,8 +287,8 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
 
       {canBulk && checked.size > 0 && (
         <div className="ux2-bulkbar" role="region" aria-label="Bulk actions" data-testid="admin-bulk-bar">
-          <span className="ux2-bulkbar-count" data-testid="admin-bulk-count">
-            {plural(bulkCount, 'user')} selected
+          <span className="ux2-bulkbar-count" data-testid="admin-bulk-count" aria-live="polite">
+            {progress ?? `${plural(bulkCount, 'user')} selected`}
           </span>
           {canBulkBan && (<>
           <Guard allowed={!banBulkReason} reason={banBulkReason}>
@@ -236,7 +297,7 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
             </button>
           </Guard>
           <Guard allowed={!banBulkReason} reason={banBulkReason}>
-            <button type="button" className="btn small" data-testid="admin-bulk-unban" disabled={bulkBusy} onClick={() => void runBulk('unban')}>
+            <button type="button" className="btn small" data-testid="admin-bulk-unban" disabled={bulkBusy} onClick={() => void runBulk('unban', {}, 'Unbanning')}>
               Unban
             </button>
           </Guard>
@@ -262,7 +323,7 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
             </button>
           </Guard>
           <Guard allowed={!suspendBulkReason} reason={suspendBulkReason}>
-            <button type="button" className="btn small" data-testid="admin-bulk-unsuspend" disabled={bulkBusy} onClick={() => void runBulk('unsuspend')}>
+            <button type="button" className="btn small" data-testid="admin-bulk-unsuspend" disabled={bulkBusy} onClick={() => void runBulk('unsuspend', {}, 'Lifting suspensions')}>
               Lift suspension
             </button>
           </Guard>
@@ -274,7 +335,24 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
             </button>
           </Guard>
           )}
-          <button type="button" className="btn small ghost" data-testid="admin-bulk-clear" onClick={() => setChecked(new Set())}>
+          {canBulkRole && (
+            <select
+              className="input"
+              aria-label="Change role of selected users"
+              data-testid="admin-bulk-role"
+              value=""
+              disabled={bulkBusy || !!bulkReason}
+              onChange={(e) => void bulkRole(e.target.value as UserRole)}
+            >
+              <option value="">Change role...</option>
+              {bulkRoleOptions.map((r) => (
+                <option key={r} value={r}>
+                  Make {ROLE_LABEL[r].toLowerCase()}
+                </option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="btn small ghost" data-testid="admin-bulk-clear" disabled={bulkBusy} onClick={() => setChecked(new Set())}>
             Clear
           </button>
           {bulkCount !== checked.size && (
@@ -350,12 +428,13 @@ export function UsersTab({ me, onOpenAnalytics, focusUserId, onFocusUserConsumed
   )
 }
 
-const BULK_DONE: Record<BulkUserAction, (n: number) => string> = {
-  ban: (n) => `Banned ${plural(n, 'user')}`,
-  unban: (n) => `Unbanned ${plural(n, 'user')}`,
-  suspend: (n) => `Suspended ${plural(n, 'user')}`,
-  unsuspend: (n) => `Lifted the suspension on ${plural(n, 'user')}`,
-  logout: (n) => `Signed out ${plural(n, 'user')} everywhere`,
+const BULK_DONE: Record<BulkAction, (n: number) => string> = {
+  ban: (n) => `Banned ${n}`,
+  unban: (n) => `Unbanned ${n}`,
+  suspend: (n) => `Suspended ${n}`,
+  unsuspend: (n) => `Lifted the suspension on ${n}`,
+  logout: (n) => `Signed out ${n} everywhere`,
+  role: (n) => `Changed the role of ${n}`,
 }
 
 function UserRow({
@@ -949,12 +1028,18 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
 
       {detail.data && detail.data.conversations.length > 0 && (
         <section className="drawer-section">
-          <h4>Conversations</h4>
+          <h4>Conversations{can(me, 'spectate_conversations') ? ' · view as this user' : ''}</h4>
           <ul className="flag-mini-list">
             {detail.data.conversations.map((c) => (
               <li key={c.id}>
                 <span>{c.name ?? (c.type === 'dm' ? 'Direct message' : 'Group')}</span>
                 <span className="muted-text">{c.memberCount} members</span>
+                {can(me, 'spectate_conversations') && (
+                  <button type="button" className="btn small" data-testid={`admin-viewas-${c.id}`}
+                    onClick={() => requestSpectate({ conversationId: c.id, reason: `View as user #${user.id}` })}>
+                    Open
+                  </button>
+                )}
               </li>
             ))}
           </ul>

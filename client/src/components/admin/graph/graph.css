@@ -98,3 +98,16 @@
 .sg-members li { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .sg-swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .sg-panel .an-chart { padding: 10px; }
+
+/* Social map: one bubble per community. Colour comes from the --sg-c* tokens above (currentColor on each group). */
+.sg-map { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sg-map-svg { display: block; width: 100%; height: auto; max-height: 62vh; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+.sg-bubble { cursor: pointer; outline: none; }
+.sg-bubble circle { fill: currentColor; fill-opacity: .16; stroke: currentColor; stroke-width: 2; transition: stroke-width .15s; }
+.sg-bubble:hover circle, .sg-bubble:focus-visible circle { fill-opacity: .28; }
+.sg-bubble.is-selected circle { stroke: var(--accent-solid); stroke-width: 3; }
+.sg-bubble:focus-visible circle { stroke: var(--accent-solid); }
+.sg-bubble text { pointer-events: none; }
+.sg-bridge { stroke: var(--text-3); stroke-opacity: .45; stroke-linecap: round; }
+.sg-map-panel { margin-top: 0; }
+.sg-map-note { margin: 0; font-size: 12.5px; }

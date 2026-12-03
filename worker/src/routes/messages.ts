@@ -160,6 +160,10 @@ const postSchema = z.object({
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(MESSAGE_MAX_LONG) });
 /** 400 unless the body fits this user's cap (the longer_messages perk raises it). `user` must carry custom_roles_json. */
+/** Owner override (setting owner_override, on by default): the owner skips length caps and word filters. */
+async function ownerFree(c: Ctx): Promise<boolean> {
+  return c.get('user')?.role === 'owner' && (await getSetting(c.env, 'owner_override')) !== false;
+}
 export function assertBodyFits(user: any, body: string | undefined) {
   const max = messageMaxFor(user);
   if ((body?.length ?? 0) > max) throw new HttpError(400, `body: must be at most ${max} characters`);
@@ -223,7 +227,7 @@ r.post('/', async (c) => {
   const input = await readBody(c, postSchema);
   const user = c.get('user');
   assertCanPost(user);
-  assertBodyFits(user, input.body);
+  if (!(await ownerFree(c))) assertBodyFits(user, input.body);
   const { convId, conv, member } = await ctx(c);
   const out = await sendMessage(c, { user, convId, conv, member, input, origin: new URL(c.req.url).origin, guard: true });
   return c.json(out.json, out.status);
@@ -234,6 +238,12 @@ r.post('/', async (c) => {
 export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: any; member: any; input: z.infer<typeof postSchema>; origin: string; guard?: boolean }) {
   const { user, convId, conv, member, input } = p;
   const db = c.env.DB;
+  // ---- kill switches ---- (staff are never blocked)
+  if (!isStaff(user.role)) {
+    const ks = await getAllSettings(c.env);
+    if (ks.chats_frozen === true) throw new HttpError(403, 'Chats are paused by staff right now');
+    if (ks.dms_locked === true && conv.type === 'dm') throw new HttpError(403, 'Direct messages are paused by staff right now');
+  }
   const me = user.id;
   const { replyToId, attachment } = input;
   let text = input.body;
@@ -263,7 +273,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     const target = await first<{ conversation_id: number }>(db, 'SELECT conversation_id FROM messages WHERE id = ?', replyToId);
     if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
   }
-  const hits = await screenBlocklist(c.env, text);
+  const hits = (await ownerFree(c)) ? [] : await screenBlocklist(c.env, text);
 
   // ---- algo ---- flood bucket + near-duplicate check in one ChatHub RPC (staff exempt; the bypass_slow_mode perk is not).
   // The SimHash is computed here and compared in the hub's memory: no D1 query, no extra column write.
@@ -337,8 +347,9 @@ r.patch('/:messageId', async (c) => {
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   if (['roll', 'flip', '8ball'].includes(row.command)) throw new HttpError(400, 'Command results cannot be edited'); // ---- chatfx ----
   const text = input.body;
-  assertBodyFits(user, text);
-  const hits = await screenBlocklist(c.env, text);
+  const free = await ownerFree(c);
+  if (!free) assertBodyFits(user, text);
+  const hits = free ? [] : await screenBlocklist(c.env, text);
 
   const mode = await moderationPlan(c, text);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;

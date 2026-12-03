@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { adminApi, type ModerationStats } from '../../adminApi'
 import type { AiModerationStatus, ModerationProvider, ProviderStatus } from '../../types'
 import { EmptyState, Skeleton } from '../../ui'
@@ -8,7 +7,6 @@ import { pct } from './feat/format'
 import './feat/feat.css'
 
 const WINDOW_DAYS = 30
-const STATUS_REFRESH_MS = 30_000
 
 const CATEGORY_LABELS: Record<string, string> = {
   harassment: 'Harassment',
@@ -42,11 +40,6 @@ export function InsightsTab() {
   const stats: Loader<ModerationStats> = useLoader(() => adminApi.moderationStats(WINDOW_DAYS), [])
   const status: Loader<AiModerationStatus> = useLoader(() => adminApi.moderationStatus(), [])
 
-  useEffect(() => {
-    const id = window.setInterval(() => status.reload(), STATUS_REFRESH_MS)
-    return () => window.clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const data = stats.data
   const decided = data ? data.upheld + data.dismissed : 0

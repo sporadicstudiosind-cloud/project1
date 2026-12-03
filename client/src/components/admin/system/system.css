@@ -58,3 +58,9 @@
 @media (max-width: 520px) {
   .sy-files .sy-file { max-width: 120px; }
 }
+
+/* ---- kill switches ---- */
+.kill-grid { display: grid; gap: var(--space-2); }
+.kill-row { display: flex; gap: var(--space-2); align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-2, var(--surface)); cursor: pointer; }
+.kill-row.is-on { background: color-mix(in srgb, var(--danger, #e5484d) 14%, var(--surface)); }
+.kill-row small { display: block; }
