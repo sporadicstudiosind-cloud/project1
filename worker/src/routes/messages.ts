@@ -252,53 +252,56 @@ r.post('/', async (c) => {
 export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: any; member: any; input: z.infer<typeof postSchema>; origin: string; guard?: boolean }) {
   const { user, convId, conv, member, input } = p;
   const db = c.env.DB;
+  const me = user.id;
+  const clientId0 = input.clientId || null;
+  // Speed: the independent lookups run together instead of one after another (each is a round trip).
+  const [ks, presence, dup] = await Promise.all([
+    isStaff(user.role) ? null : getAllSettings(c.env),
+    online(c),
+    clientId0 ? first<{ id: number }>(db,
+      'SELECT id FROM messages WHERE user_id = ? AND client_id = ? AND conversation_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1',
+      me, clientId0, convId, now() - DEDUPE_MS) : null,
+    enforceSiteSend(c.env, user, conv), // ---- 1.5 ---- staff-only lockdown, dms kill switch
+    enforceSanctions(c.env, user, { hasAttachment: !!input.attachment }), // ---- 1.5 ---- slow / readonly / nomedia (cached index)
+  ]);
   // ---- kill switches ---- (staff are never blocked)
-  if (!isStaff(user.role)) {
-    const ks = await getAllSettings(c.env);
+  if (ks) {
     if (ks.chats_frozen === true) throw new HttpError(403, 'Chats are paused by staff right now');
     if (ks.dms_locked === true && conv.type === 'dm') throw new HttpError(403, 'Direct messages are paused by staff right now');
   }
-  await enforceSiteSend(c.env, user, conv); // ---- 1.5 ---- staff-only lockdown, dms kill switch
-  await enforceSanctions(c.env, user, { hasAttachment: !!input.attachment }); // ---- 1.5 ---- slow / readonly / nomedia (cached index)
-  const me = user.id;
   const { replyToId, attachment } = input;
   let text = input.body;
-  const clientId = input.clientId || null;
+  const clientId = clientId0;
   // ---- chatfx ---- /roll /flip /8ball /shrug: the body becomes the result (randomness is server-side); it then goes through
   // the blocklist and moderation like any message. Unknown /commands stay normal text.
   const fun = text ? applyCommand(text) : null;
   if (fun) text = fun.body;
   // ---- /chatfx ----
   if (!text && !attachment) throw new HttpError(400, 'Message needs a body or an attachment');
-  const presence = await online(c);
 
   // Idempotent retry: the same (user, clientId) within 10 min returns the message that was already stored.
-  if (clientId) {
-    const dup = await first<{ id: number }>(db,
-      'SELECT id FROM messages WHERE user_id = ? AND client_id = ? AND conversation_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1',
-      me, clientId, convId, now() - DEDUPE_MS);
-    if (dup) return { status: 200 as const, json: { message: await serializeMessage(c.env, dup.id, user, presence) } };
-  }
+  if (dup) return { status: 200 as const, json: { message: await serializeMessage(c.env, dup.id, user, presence) } };
 
-  await enforceSlowMode(c, conv, member);
-  if (conv.type === 'dm') {
-    const other = await first<{ user_id: number }>(db, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1', convId, me);
-    if (other && await isBlockedBetween(c, me, other.user_id)) throw new HttpError(403, 'You cannot message this user');
-  }
-  if (replyToId) {
-    const target = await first<{ conversation_id: number }>(db, 'SELECT conversation_id FROM messages WHERE id = ?', replyToId);
-    if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
-  }
-  const hits = (await ownerFree(c)) ? [] : await screenBlocklist(c.env, text);
-
-  // ---- algo ---- flood bucket + near-duplicate check in one ChatHub RPC (staff exempt; the bypass_slow_mode perk is not).
-  // The SimHash is computed here and compared in the hub's memory: no D1 query, no extra column write.
-  if (p.guard && !isStaff(user.role)) {
-    const dupeOn = dupeEligible(text) && (await getSetting(c.env, 'spam_dupe_filter')) !== false;
-    await floodGuard(c.env, me, 'msg', dupeOn ? simhash(text) : null);
-  }
-
-  const mode = await moderationPlan(c, text);
+  // The checks below are independent of each other: run them together. Any refusal still throws.
+  const [, , , hits, , mode] = await Promise.all([
+    enforceSlowMode(c, conv, member),
+    conv.type === 'dm' ? (async () => {
+      const other = await first<{ user_id: number }>(db, 'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ? LIMIT 1', convId, me);
+      if (other && await isBlockedBetween(c, me, other.user_id)) throw new HttpError(403, 'You cannot message this user');
+    })() : null,
+    replyToId ? (async () => {
+      const target = await first<{ conversation_id: number }>(db, 'SELECT conversation_id FROM messages WHERE id = ?', replyToId);
+      if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
+    })() : null,
+    (async () => ((await ownerFree(c)) ? [] : await screenBlocklist(c.env, text)))(),
+    // ---- algo ---- flood bucket + near-duplicate check in one ChatHub RPC (staff exempt; the bypass_slow_mode perk is not).
+    // The SimHash is computed here and compared in the hub's memory: no D1 query, no extra column write.
+    p.guard && !isStaff(user.role) ? (async () => {
+      const dupeOn = dupeEligible(text) && (await getSetting(c.env, 'spam_dupe_filter')) !== false;
+      await floodGuard(c.env, me, 'msg', dupeOn ? simhash(text) : null);
+    })() : null,
+    moderationPlan(c, text),
+  ]);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
   let status: string | null = mode ? 'pending' : null;
   if (mode === 'block') {
@@ -309,7 +312,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
   const t = now();
   const mid = (await run(db, insertMsgSql, convId, me, text, replyToId ?? null,
     attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId, fun?.command ?? null)).lastInsertRowid;
-  await batch(db, [
+  const batched = batch(db, [
     stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
     // A new message un-archives the chat for everyone else.
@@ -318,21 +321,24 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
 
   if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
 
-  const ids = await saveMentions(c.env, mid, convId, text, { online: presence, staff: isStaff(user.role) });
+  const [ids] = await Promise.all([saveMentions(c.env, mid, convId, text, { online: presence, staff: isStaff(user.role) }), batched]);
   // A hidden #general comes back for the people @mentioned in it (one statement; the client refetches them).
   if (ids.length && conv.global_kind === 'general') {
     const un = await run(db, `UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND archived = 1
       AND user_id IN (SELECT value FROM json_each(?))`, convId, JSON.stringify(ids));
     if (un.changes) after(c, () => emitToUsers(c.env, ids, 'conversation:updated', { id: convId }));
   }
-  const built = await viewerCopies(c.env, convId, mid, presence);
-  if (!built) throw new HttpError(500, 'Message could not be read back');
-  const hidden = built.copies[me]?.moderation?.hidden === true;
+  // Speed: answer the sender with their own copy now; everyone else's copies are built and pushed after the response
+  // (in a big channel that is one copy per member, which the sender should not wait for).
+  const mine = await serializeMessage(c.env, Number(mid), user, presence);
+  if (!mine) throw new HttpError(500, 'Message could not be read back');
+  const hidden = (mine as any).moderation?.hidden === true;
   after(c, async () => {
-    await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:new', null, built.copies);
+    const built = await viewerCopies(c.env, convId, mid, presence);
+    if (built) await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:new', null, built.copies);
     await recordBlocklistFlags(c.env, hits, mid, me, convId, text);
   });
-  if (replyToId) emitReplyCount(c, convId, replyToId, built.viewers.map((v) => v.id)); // the parent's "N Replies" grows
+  if (replyToId) emitReplyCount(c, convId, replyToId); // the parent's "N Replies" grows
   if (!hidden) {
     const origin = p.origin;
     after(c, () => notifyNewMessage(c.env, {
@@ -347,7 +353,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     if (user.role !== 'owner') after(c, () => scanMessageImage(c.env, { messageId: Number(mid), userId: me, conversationId: convId, body: text, attachment }));
   }
 
-  return { status: 201 as const, json: { message: built.copies[me] } };
+  return { status: 201 as const, json: { message: mine } };
 }
 // ---- /schedule ----
 

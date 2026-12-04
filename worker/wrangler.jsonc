@@ -5,6 +5,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Run the Worker near D1 instead of near each visitor: a send makes several database round trips (free on all plans).
+  "placement": { "mode": "smart" },
   "assets": {
     "directory": "../client/dist",
     "binding": "ASSETS",
