@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BubbleGroup, Button, Icon, Skeleton, Badge, cx } from '../../ds'
+import { Button, Icon, Skeleton, Badge, cx } from '../../ds'
 import { actions } from '../../actions'
 import { nameIn } from '../../conv'
 import { dayLabel, isSameDay } from '../../format'
@@ -395,7 +395,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
         if (j > i) {
           const run: ReactNode[] = []
           for (let k = i; k <= j; k++) run.push(rowFor(u.msgs[k], k))
-          out.push(<BubbleGroup key={`g-${u.msgs[i].id}`}>{run}</BubbleGroup>)
+          out.push(<div className="nx-run" key={`g-${u.msgs[i].id}`}>{run}</div>)
           i = j + 1
           continue
         }

@@ -195,3 +195,13 @@
 @media (prefers-reduced-motion: reduce) {
   .nx-slide, .nx-sidebar, .nx-nav.is-drawer, .nx-dots i, .nx-scrim, .nx-row-menu, .nx-rail-btn { animation: none !important; transition: none !important; }
 }
+
+/* Mobile fixes: the closed drawer is never painted (WebKit showed a strip of it), and the dock is hidden;
+   its actions live in the top bar (search, pinned) and the chat info sheet (tap the chat name). */
+@media (max-width: 767px) {
+  .nx-nav.is-drawer:not(.is-open) { visibility: hidden; pointer-events: none; transform: translate3d(-110%, 0, 0); transition: transform var(--ds-dur-slow) var(--ds-ease-standard), visibility 0s linear var(--ds-dur-slow); }
+  .nx-nav.is-drawer { width: calc(100vw - 48px); max-width: calc(var(--nx-rail) + var(--nx-sbw)); }
+  .nx-nav.is-drawer.is-open { visibility: visible; transition: transform var(--ds-dur-slow) var(--ds-ease-standard), visibility 0s; }
+  .nx-dock-wrap { display: none; }
+  .nx-pane { padding-bottom: env(safe-area-inset-bottom); }
+}

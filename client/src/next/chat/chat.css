@@ -181,3 +181,12 @@
   .nx-pinned { margin-inline: var(--ds-space-2); }
 }
 @media (min-width: 601px) { .nx-more-btn { display: none; } }
+
+/* Bubbles fill their column; the column decides the max width (avoids nested % shrink, e.g. "immedia/tely"). */
+.nx-col .ds-bubble { max-width: 100%; }
+.nx-run { display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 600px) {
+  /* Phones: no formatting buttons or keyboard hint; keep only the character counter. */
+  .nx-hints > [role="group"], .nx-hints > span:not([data-testid]) { display: none !important; }
+  .nx-hints { justify-content: flex-end; min-height: 0; }
+}
