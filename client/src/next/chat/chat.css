@@ -229,3 +229,8 @@
 .nx-composer { border: 0 !important; background: linear-gradient(120deg, color-mix(in srgb, var(--ds-accent) 9%, var(--ds-surface)), color-mix(in srgb, var(--ds-surface) 88%, transparent) 60%, color-mix(in srgb, var(--ds-accent-3) 8%, var(--ds-surface))) !important; box-shadow: var(--ds-shadow-2); transition: box-shadow var(--ds-dur-base) var(--ds-ease-standard), transform var(--ds-dur-base) var(--ds-ease-spring); }
 .nx-composer:focus-within { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ds-accent) 45%, transparent), 0 10px 30px -12px color-mix(in srgb, var(--ds-accent) 55%, transparent); }
 .nx-chip { border: 0; background: color-mix(in srgb, var(--ds-accent) 10%, var(--ds-surface)); }
+
+/* Scrolling rebuild: the list is bottom-anchored on every device (see ChatPane). Scroll anchoring is off because the
+   reversed layout already keeps your place, and the code handles the one case it doesn't (new message while scrolled up). */
+.nx-list { display: flex; flex-direction: column-reverse; overflow-anchor: none; -webkit-overflow-scrolling: touch; }
+.nx-list-inner { flex: none; min-width: 0; }
