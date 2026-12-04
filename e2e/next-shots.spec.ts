@@ -1,4 +1,4 @@
-import { test, devices, type Page } from '@playwright/test';
+import { test, expect, devices, type Page } from '@playwright/test';
 import { register, login, uniq, usernameFor, sendMessage, ADMIN_USERNAME, ADMIN_PASSWORD } from './helpers';
 
 // 1.5 visual spec: renders the Next UI with real data at phone and desktop sizes and saves screenshots.
@@ -90,9 +90,10 @@ for (const [device, opts, scheme] of [
     console.log(`SCROLL ${name}: ${JSON.stringify(sc)}`);
     // Regression: a small upward nudge (still inside the "near bottom" zone) must not snap back when the pane re-renders.
     const list = pg.getByTestId('message-list');
-    await list.evaluate((el) => { const rev = getComputedStyle(el).flexDirection === 'column-reverse'; el.scrollTop = rev ? -30 : el.scrollHeight - el.clientHeight - 30; });
+    if (phone) await list.evaluate((el) => { el.scrollTop = -30; });
+    else { const bb = (await list.boundingBox())!; await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.wheel(0, -30); }
     await pg.waitForTimeout(200);
-    await pg.getByTestId('composer-input').pressSequentially('abc', { delay: 50 }).catch(() => {}); await pg.keyboard.press('Control+A').catch(() => {}); await pg.keyboard.press('Delete').catch(() => {});
+    await pg.getByTestId('message-input').pressSequentially('abc', { delay: 50 }).catch(() => {}); await pg.keyboard.press('Control+A').catch(() => {}); await pg.keyboard.press('Delete').catch(() => {});
     await pg.waitForTimeout(500);
     const nudge = await list.evaluate((el) => { const rev = getComputedStyle(el).flexDirection === 'column-reverse'; return Math.round(rev ? -el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight); });
     console.log(`NUDGE ${name}: ${nudge}`);

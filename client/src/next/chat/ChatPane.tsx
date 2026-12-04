@@ -23,7 +23,6 @@ import './chat.css'
 
 const GROUP_GAP_MS = 5 * 60 * 1000
 const NEAR_TOP_PX = 160
-const NEAR_BOTTOM_PX = 80
 const JUMP_BUTTON_PX = 300
 const OVERSCAN_PX = 700
 /** Touch screens render every loaded message: iOS stops momentum scrolling whenever scrollTop is set mid-flight,
@@ -39,6 +38,8 @@ const topToScroll = (el: HTMLElement, v: number) => (REV ? v - (el.scrollHeight 
 const fromBottom = (el: HTMLElement) => (REV ? -el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight)
 const PREFETCH_TOP_PX = NO_WINDOW ? 1400 : NEAR_TOP_PX
 const JUMP_FLASH_MS = 1600
+/** How close to the very bottom counts as "at the bottom" (rounding on zoomed / high-DPI screens). */
+const STICK_PX = 4
 
 type Unit =
   | { key: string; kind: 'day'; label: string }
@@ -294,7 +295,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     lastSeenIdRef.current = lastId
     // Explicit pulls (my own new message, a jump to latest) always go to the bottom.
     // Otherwise only re-pin when the content actually grew: writing scrollTop on every render while you were still
-    // within NEAR_BOTTOM_PX snapped the first part of each upward flick back down (and stops iOS momentum).
+    // near the bottom snapped the first part of each upward flick back down (and stops iOS momentum).
     // The touch list is bottom-anchored, so it stays pinned by itself and never needs that write.
     const grew = el.scrollHeight !== pinHeightRef.current
     if (ownNewest || bottomOnNextRef.current || (stickRef.current && !REV && grew)) {
@@ -375,7 +376,9 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     const el = scrollRef.current
     if (!el) return
     const distance = fromBottom(el)
-    stickRef.current = distance < NEAR_BOTTOM_PX
+    // Stuck to the bottom only when really at it. (With an 80px zone, a small scroll up stayed "stuck", so the next
+    // re-measure or new message pulled you back down.) Leaving is also caught earlier by the wheel/touch handlers.
+    stickRef.current = distance <= STICK_PX
     // Still waiting for older messages: keep the anchor in step with where the reader has scrolled to.
     const a = anchorRef.current
     if (a && a.firstId === firstId) { const i = unitIndexOfMsg(a.msgId); if (i >= 0) a.rel = (exact[i] ?? 0) - el.scrollTop }
@@ -485,6 +488,9 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
           aria-label="Messages"
           tabIndex={0}
           onScroll={onScroll}
+          onWheel={(e) => { if (e.deltaY < 0) stickRef.current = false }}
+          onTouchMove={() => { const el = scrollRef.current; if (el && fromBottom(el) > STICK_PX) stickRef.current = false }}
+          onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') stickRef.current = false }}
           data-testid="message-list"
           style={{ opacity: ready || !bucket ? 1 : 0, ...(REV ? { display: 'flex', flexDirection: 'column-reverse' } : null) }}
         >
