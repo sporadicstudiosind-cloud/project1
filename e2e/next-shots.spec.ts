@@ -62,6 +62,7 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('rail-home').click();
     await pg.getByTestId('home-feed').waitFor({ timeout: 10_000 });
     await shot(pg, `${name}-home-feed`); await overflow(pg, `${name} home feed`);
+    console.log(`HOME ${name}: ${JSON.stringify(await pg.getByTestId('home-feed').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, hero: (el.querySelector('.nx-home-hero') as HTMLElement).offsetHeight })))}`);
 
     // open drawer on phone: home view of conversation list
     if (phone) {
@@ -134,6 +135,9 @@ for (const [device, opts, scheme] of [
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
     if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
+    if (phone) { await pg.getByTestId('sb-dock').click({ position: { x: 20, y: 20 } }); await pg.waitForTimeout(400); }
+    else { await pg.getByTestId('sb-dock').hover(); await pg.waitForTimeout(500); }
+    await shot(pg, `${name}-sidebar-dock`);
     const ab = pg.getByTestId('admin-button');
     if (!(await ab.isVisible().catch(() => false))) await pg.getByTestId('settings-button').click();
     await pg.getByTestId('admin-button').click().catch(async () => { await pg.getByTestId('rail-admin').click(); });

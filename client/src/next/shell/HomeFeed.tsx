@@ -17,11 +17,13 @@ function ago(ts: number | undefined, now: number): string {
 }
 
 function greeting(h: number): string {
-  if (h < 5) return 'Up late'
-  if (h < 12) return 'Good morning'
-  if (h < 18) return 'Good afternoon'
-  return 'Good evening'
+  const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)]
+  if (h < 5) return pick(['Up late', 'Night owl mode', 'Still awake'])
+  if (h < 12) return pick(['Good morning', 'Rise and shine', 'Morning'])
+  if (h < 18) return pick(['Good afternoon', 'Hey hey', 'Afternoon'])
+  return pick(['Good evening', 'Evening', 'Hey there'])
 }
+const CAUGHT_UP = ["You're all caught up. Go say something silly.", 'Inbox zero. Legendary. 🏆', 'Nothing new. Suspiciously quiet… 👀', 'All read! Time to start some chaos ✨']
 
 function FeedCard({ conv, me, now, i }: { conv: Conversation; me: Me; now: number; i: number }) {
   const av = convAvatar(conv, me.id)
@@ -52,6 +54,8 @@ function FeedCard({ conv, me, now, i }: { conv: Conversation; me: Me; now: numbe
 export function HomeFeed({ me, onDialog }: { me: Me; onDialog: (kind: 'newDm' | 'newGroup' | 'discover' | 'search') => void }) {
   const state = useAppState()
   const [now, setNow] = useState(() => Date.now())
+  const [hello] = useState(() => greeting(new Date().getHours()))
+  const [caughtUp] = useState(() => CAUGHT_UP[Math.floor(Math.random() * CAUGHT_UP.length)])
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t) }, [])
   const all = sortConversations(Object.values(state.conversations))
   const unread = all.filter((c) => c.unreadCount > 0 && !c.muted)
@@ -67,8 +71,8 @@ export function HomeFeed({ me, onDialog }: { me: Me; onDialog: (kind: 'newDm' | 
   return (
     <div className="nx-home" data-testid="home-feed">
       <header className="nx-home-hero">
-        <h1><span className="nx-home-wave" aria-hidden="true">👋</span> {greeting(new Date(now).getHours())}, {first}!</h1>
-        <p>{total ? <>You've got <b>{total}</b> new message{total === 1 ? '' : 's'} in <b>{unread.length}</b> chat{unread.length === 1 ? '' : 's'}.</> : "You're all caught up. Go say something silly."}</p>
+        <h1><span className="nx-home-wave" aria-hidden="true">👋</span> {hello}, {first}!</h1>
+        <p>{total ? <>You've got <b>{total}</b> new message{total === 1 ? '' : 's'} in <b>{unread.length}</b> chat{unread.length === 1 ? '' : 's'}.</> : caughtUp}</p>
         <div className="nx-home-quick">
           {quick.map((q) => (
             <button key={q.kind} type="button" className="nx-home-chip" data-testid={`home-${q.kind}`} onClick={() => onDialog(q.kind)}>

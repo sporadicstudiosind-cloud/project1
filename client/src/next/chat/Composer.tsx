@@ -99,6 +99,9 @@ interface ComposerProps {
   onSent: () => void
 }
 
+/** A little personality: a different prompt each time a chat opens. */
+const SILLY_PLACEHOLDERS = ['Write a message', 'Say something silly…', 'Type away ✨', 'Spill the tea ☕', 'Drop a message 💬', 'What’s on your mind?', 'Yap here 🗣️']
+
 export function Composer({ conversationId, replyTo, onCancelReply, onSent }: ComposerProps) {
   const [text, setText] = useState(() => getDraft(conversationId))
   const [staged, setStaged] = useState<Staged[]>([])
@@ -124,6 +127,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const COUNT_FROM = MAX_BODY - 500
   const maxUploadBytes = appState.me?.limits?.uploadMax ?? MAX_UPLOAD_BYTES
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const [placeholder] = useState(() => SILLY_PLACEHOLDERS[Math.floor(Math.random() * SILLY_PLACEHOLDERS.length)])
   const fileRef = useRef<HTMLInputElement>(null)
   const typingRef = useRef({ active: false, sentAt: 0 })
   const idleTimer = useRef<number | null>(null)
@@ -446,7 +450,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           data-testid="message-input"
           disabled={off}
           rows={1}
-          placeholder="Write a message"
+          placeholder={placeholder}
           aria-label="Message"
           aria-autocomplete="list"
           aria-activedescendant={mention.activeDescendant ?? shortcodes.activeDescendant ?? commands.activeDescendant}

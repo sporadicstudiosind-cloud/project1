@@ -437,6 +437,9 @@ export interface AccountPrefs {
   fontSize?: 'S' | 'M' | 'L'
   /** null = follow the operating system. */
   reduceMotion?: boolean | null
+  /** 1.5 graphics level and ULTRA effect. */
+  motion?: 'lite' | 'full' | 'max'
+  ultra?: 'off' | 'liquid' | 'aurora' | 'particles' | 'parallax'
 }
 
 export interface PublicUser {

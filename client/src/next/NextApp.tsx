@@ -47,10 +47,10 @@ type NextDialog = Dialog | { kind: 'pinned' } | { kind: 'notifs' }
 
 /** 1.4's motion setting is Auto/Full/Lite per device; 1.5 adds MAX. A stored 'sc-motion' (or a user field) wins. */
 function motionTier(me: Me): 'lite' | 'full' | 'max' {
-  const v = (me as unknown as { motion?: string }).motion
+  const v = me.prefs?.motion
   let stored: string | null = null
   try { stored = localStorage.getItem('sillychat-next-motion') ?? localStorage.getItem('sc-motion') } catch { /* ignore */ }
-  const pick = stored ?? v
+  const pick = v ?? stored
   if (pick === 'lite' || pick === 'full' || pick === 'max') return pick
   return getEffectsPref() === 'lite' ? 'lite' : 'full'
 }
@@ -79,6 +79,10 @@ export default function NextApp({ me }: { me: Me }) {
     document.documentElement.dataset.motion = tier
     applyGlassLevel(detectGlassLevel())
   }, [tier])
+
+  // The account's ULTRA effect (prefs) wins over this device's last choice.
+  useEffect(() => { const u = me.prefs?.ultra; if (u && u !== storedUltra()) applyUltra(u) }, [me.prefs?.ultra])
+  useEffect(() => { if (me.prefs?.motion) applyMotion(me.prefs.motion) }, [me.prefs?.motion])
 
   // Drop ULTRA / MAX left on this device after an unlock was taken away.
   useEffect(() => {

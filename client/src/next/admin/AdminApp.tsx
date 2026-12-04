@@ -152,6 +152,13 @@ export default function AdminApp({ me, onClose, initialUserId }: AdminAppProps) 
     consumeConversation: () => setFocusConv(null),
   }
   const active = tabs.find((t) => t.key === tab)
+  const [navQ, setNavQ] = useState('')
+  const navHits = useMemo(() => {
+    const q = navQ.trim().toLowerCase()
+    if (!q) return []
+    const page = (id: string) => PAGES.find((p) => p.id === id)?.label ?? ''
+    return tabs.filter((t) => `${t.label} ${t.hint} ${page(t.page)}`.toLowerCase().includes(q))
+  }, [navQ, tabs])
 
   return (
     <ToastProvider>
@@ -159,7 +166,15 @@ export default function AdminApp({ me, onClose, initialUserId }: AdminAppProps) 
         <nav className="adm-nav ds-glass" role="tablist" aria-label="Admin sections" aria-orientation="vertical">
           <div className="adm-nav-head"><span className="adm-logo"><Icon name="shield" size={18} /></span>Admin</div>
           <div className="adm-nav-who">{me.displayName} · {me.role}</div>
-          {PAGES.map((p) => {
+          <label className="adm-nav-search">
+            <Icon name="search" size={16} />
+            <input type="search" placeholder="Jump to…" aria-label="Search admin sections" data-testid="admin-quick-search" value={navQ}
+              onChange={(e) => setNavQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && navHits[0]) { go(navHits[0].key); setNavQ('') } if (e.key === 'Escape') setNavQ('') }} />
+          </label>
+          {navQ.trim() ? (navHits.length ? navHits.map((t) => (
+            <NavBtn key={t.key} def={t} sub label={t.label} selected={tab === t.key} current={tab === t.key} onClick={() => { go(t.key); setNavQ('') }} />
+          )) : <p className="adm-sub adm-nav-none">Nothing matches.</p>) : PAGES.map((p) => {
             const inPage = tabs.filter((t) => t.page === p.id)
             if (!inPage.length) return null
             const [first] = inPage

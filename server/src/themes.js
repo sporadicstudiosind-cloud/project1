@@ -13,6 +13,11 @@ export const THEMES = [
   { id: 'royal', name: 'Royal', req: { stat: 'days', count: 14, label: 'Be a member for 14 days' }, achievement: { title: 'Loyal Subject', emoji: '👑' } },
   { id: 'neon', name: 'Neon Night', req: { stat: 'messages', count: 500, label: 'Send 500 messages' }, achievement: { title: 'Night Owl', emoji: '🌃' } },
   { id: 'matcha', name: 'Matcha', req: null },
+  // 1.5 additions (free).
+  { id: 'mint', name: 'Mint', req: null },
+  { id: 'citrus', name: 'Citrus', req: null },
+  { id: 'cocoa', name: 'Cocoa', req: null },
+  { id: 'grape', name: 'Grape Soda', req: null },
   { id: 'lagoon', name: 'Lagoon', req: { stat: 'messages', count: 100, label: 'Send 100 messages' }, achievement: { title: 'Chatterbox', emoji: '🐠' } },
   { id: 'cherry', name: 'Cherry Soda', req: { stat: 'reactions', count: 100, label: 'React to 100 messages' }, achievement: { title: 'Reaction Machine', emoji: '🍒' } },
   { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
@@ -24,11 +29,6 @@ export const THEMES = [
   { id: 'midnight', name: 'Midnight Ink', req: { stat: 'messages', count: 250, label: 'Send 250 messages' }, achievement: { title: 'Ink Slinger', emoji: '🖋️' } },
   { id: 'golden', name: 'Golden Hour', req: { stat: 'days', count: 60, label: 'Be a member for 60 days' }, achievement: { title: 'Long Shadows', emoji: '🌅' } },
   { id: 'deepsea', name: 'Deep Sea', req: { stat: 'messages', count: 2500, label: 'Send 2500 messages' }, achievement: { title: 'Abyssal Orator', emoji: '🐙' } },
-  // 1.5 additions (free).
-  { id: 'mint', name: 'Mint', req: null },
-  { id: 'citrus', name: 'Citrus', req: null },
-  { id: 'cocoa', name: 'Cocoa', req: null },
-  { id: 'grape', name: 'Grape Soda', req: null },
   // count = number of other achievements (themes with a stat req). Keep in sync; server/test/ultra-theme.test.js checks it.
   { id: 'ultra', name: 'ULTRA', req: { stat: 'all', count: 17, label: 'Unlock every other achievement' }, achievement: { title: 'Ascended', emoji: '💎' } },
 ];

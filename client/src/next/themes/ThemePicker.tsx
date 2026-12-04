@@ -124,7 +124,7 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
   const colorId = themeDef(activeId).kind === 'ultra' ? DEFAULT_THEME_ID : activeId
   const pickFx = (v: UltraFx) => {
     if (v !== 'off' && !ultraGate.unlocked) return
-    applyUltra(v); setFx(v)
+    applyUltra(v); setFx(v); savePref({ ultra: v })
     if (themeDef(activeId).kind === 'ultra') void pick(DEFAULT_THEME_ID)
   }
   // A MAX setting left over from a grant that was removed drops back to Full once the server has answered.
@@ -138,7 +138,9 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
       setChosen(id)
     } catch (e) { setErr(errorMessage(e)) } finally { setBusy(false) }
   }
-  const setMotion = (t: MotionTier) => { if (t === 'max' && !max.unlocked) return; applyMotion(t); setTier(t) }
+  // Graphics level and ULTRA effect also save to the account (prefs), so other devices pick them up.
+  const savePref = (prefs: { motion?: MotionTier; ultra?: UltraFx }) => { if (demo) return; api.updateMe({ prefs }).then(({ user }) => onSaved?.(user), () => undefined) }
+  const setMotion = (t: MotionTier) => { if (t === 'max' && !max.unlocked) return; applyMotion(t); setTier(t); savePref({ motion: t }) }
 
   const grid = (list: ThemeDef[]) => (
     <ul className="tp-grid">

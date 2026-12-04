@@ -11,6 +11,9 @@ export const prefsSchema = z.object({
   density: z.enum(['comfortable', 'compact']),
   fontSize: z.enum(['S', 'M', 'L']),
   reduceMotion: z.boolean().nullable(),
+  // 1.5: graphics level and ULTRA effect follow the account across devices.
+  motion: z.enum(['lite', 'full', 'max']),
+  ultra: z.enum(['off', 'liquid', 'aurora', 'particles', 'parallax']),
 }).partial().strict();
 export type Prefs = z.infer<typeof prefsSchema>;
 
