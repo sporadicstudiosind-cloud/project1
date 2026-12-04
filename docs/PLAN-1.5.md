@@ -179,3 +179,7 @@ Lead picks 4–6 from this list.
 - Sync the motion tier to account prefs (it currently lives only in localStorage).
 - Port the per-chat theme override, chat backgrounds and unlock toasts into 1.5.
 - Remove the dev-only ?screen= branch from main.tsx.
+- Admin 2.0 follow-ups (parity):
+  - Restyle the 14 embedded 1.4 tabs. They are wrapped but still use 1.4 classes.
+  - Bring back admin quick search, the unsaved-changes guard on every tab, the Overview AI-moderation status card and the 1.4 trend charts.
+  - Mount UiHosts only once between the shell and AdminApp.
