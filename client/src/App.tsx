@@ -1,7 +1,11 @@
 import { startViewAs, VIEW_AS_EVENT } from './viewAs'
 import { ViewAsBanner } from './components/ViewAsBanner'
 import { setSidebarCollapsed, useSidebarCollapsed } from './sidebarCollapse'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+
+// 1.5: lazy so 1.4 users download none of it.
+const NextApp = lazy(() => import('./next/NextApp'))
+const nextOn = (user: Me) => (user as any).nextAccess === true || (() => { try { return localStorage.getItem('sc-next') === '1' } catch { return false } })()
 import './App.css'
 import { actions } from './actions'
 import { UiHosts } from './ui'
@@ -201,6 +205,8 @@ export default function App() {
         onLogout={() => void actions.logout()}
       />
     )
+  } else if (nextOn(me)) {
+    screen = <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><NextApp me={me} /></Suspense>
   } else {
     screen = (
       <SignedIn
@@ -224,7 +230,7 @@ export default function App() {
     <>
       {screen}
       {!bootDone && <NextBoot ready={state.status !== 'loading'} onDone={() => setBootDone(true)} />}
-      <SettingsLauncher />
+      {!(authed && nextOn(me)) && <SettingsLauncher />}
       <UiHosts />
       {authed && <InAppPings activeId={state.activeId} />}
       {privacyOpen && <PrivacyPolicy onClose={closePrivacy} />}
