@@ -32,6 +32,7 @@ import { NotificationsSheet, PinnedSheet, SettingsSheet } from './shell/Sheets'
 import { NextSidebar } from './shell/Sidebar'
 import { TopBar } from './shell/TopBar'
 import { UserBar } from './shell/UserBar'
+import { useApplyTheme, storedThemeId } from './themes'
 import './shell/shell.css'
 
 // The admin app is another agent's file; accept a default or a named export.
@@ -69,6 +70,9 @@ export default function NextApp({ me }: { me: Me }) {
   const spectateConv = state.spectate?.conversation
   const active = spectateConv ?? (state.activeId !== null ? state.conversations[state.activeId] : undefined)
   const staff = me.role === 'owner' || me.role === 'admin'
+
+  // Colour scheme (1.4 'sillychat-theme' mode, else the OS) + the chosen theme palette go on <html>; live on change.
+  useApplyTheme(me.theme ?? storedThemeId())
 
   // Motion tier + glass level live on <html> for the ds tokens.
   const tier = motionTier(me)
