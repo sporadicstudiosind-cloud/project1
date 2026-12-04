@@ -58,7 +58,10 @@ for (const [device, opts, scheme] of [
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/');
     await pg.waitForTimeout(2500);
     await shot(pg, `${name}-home`); await overflow(pg, `${name} home`);
-    await pg.getByTestId('home-feed').waitFor();
+    if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
+    await pg.getByTestId('rail-home').click();
+    await pg.getByTestId('home-feed').waitFor({ timeout: 10_000 });
+    await shot(pg, `${name}-home-feed`); await overflow(pg, `${name} home feed`);
 
     // open drawer on phone: home view of conversation list
     if (phone) {
