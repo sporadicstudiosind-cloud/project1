@@ -18,8 +18,8 @@ export function Logo({ size = 64, className, title }: LogoProps) {
     <svg className={className} width={size} height={size} viewBox="0 0 128 128" role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : true} focusable="false">
       <defs>
         <linearGradient id={fill} x1="16" y1="8" x2="112" y2="124" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="var(--ds-accent-3, #22d3ee)" />
-          <stop offset="1" stopColor="var(--ds-accent, #2563eb)" />
+          <stop offset="0" stopColor="var(--sc-logo-a, var(--ds-accent-3, #22d3ee))" />
+          <stop offset="1" stopColor="var(--sc-logo-b, var(--ds-accent, #10b981))" />
         </linearGradient>
         <linearGradient id={sheen} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff" stopOpacity="0.62" />
@@ -32,7 +32,8 @@ export function Logo({ size = 64, className, title }: LogoProps) {
         </radialGradient>
         <clipPath id={clip}><path d={BODY} /></clipPath>
       </defs>
-      {/* glass body */}
+      {/* glass body: tail on the right, tilted a touch */}
+      <g transform="translate(64 64) scale(0.93) translate(-64 -64) rotate(-7 64 64) translate(128 0) scale(-1 1)">
       <path d={BODY} fill={`url(#${fill})`} fillOpacity="0.92" />
       <g clipPath={`url(#${clip})`}>
         <rect x="0" y="0" width="128" height="128" fill={`url(#${depth})`} />
@@ -41,6 +42,7 @@ export function Logo({ size = 64, className, title }: LogoProps) {
       {/* inner rim: bright top edge, faint everywhere else */}
       <path d={BODY} fill="none" stroke="#fff" strokeOpacity="0.35" strokeWidth="2" />
       <path d="M30 14.5C40 10 50 8.6 64 8.6c28 0 44 6.5 50.5 22" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="2" strokeLinecap="round" />
+      </g>
       {/* S: soft drop shadow, then glassy white stroke */}
       <path d={S} fill="none" stroke="#001433" strokeOpacity="0.18" strokeWidth="13" strokeLinecap="round" transform="translate(0 2.5)" />
       <path d={S} fill="none" stroke="#fff" strokeOpacity="0.96" strokeWidth="12" strokeLinecap="round" />

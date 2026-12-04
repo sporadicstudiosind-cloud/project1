@@ -117,3 +117,4 @@
   --ds-shadow-color: 0, 0, 0;
 }
 .sc-login .ds-blob--3 { background: var(--ds-bg-glow-2); }
+.sc-login { --sc-logo-a: #22d3ee; --sc-logo-b: #10b981; }
