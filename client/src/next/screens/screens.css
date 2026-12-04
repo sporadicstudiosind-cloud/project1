@@ -86,3 +86,34 @@
 [data-motion="lite"] .sc-card, [data-motion="lite"] .sc-chat-pair, [data-motion="lite"] .sc-logo-float, [data-motion="lite"] .sc-zzz, [data-motion="lite"] .sc-offline-banner, [data-motion="lite"] .sc-offline-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sc-card, .sc-chat-pair, .sc-logo-float, .sc-zzz, .sc-offline-banner, .sc-offline-dot { animation: none; } }
 @media (max-width: 480px) { .sc-card { padding: var(--ds-space-5); } .sc-offline-banner { border-radius: var(--ds-radius-3); flex-wrap: wrap; } }
+
+/* Login palette: no pink or purple. Blue / cyan / green, ink black, and red for errors only. */
+.sc-login {
+  --ds-bg: #eef4fb; --ds-bg-glow-1: #7cc4ff; --ds-bg-glow-2: #5eead4;
+  --ds-surface: #ffffff; --ds-surface-2: #e6eef7;
+  --ds-glass: rgba(255,255,255,0.55); --ds-glass-border: rgba(255,255,255,0.85);
+  --ds-border: #d3dfec; --ds-border-strong: #7a8ba0;
+  --ds-text: #0b1220; --ds-text-muted: #4f5d70;
+  --ds-accent: #2563eb; --ds-accent-hover: #1d4fd0; --ds-accent-2: #06b6d4; --ds-accent-3: #22d3ee;
+  --ds-accent-grad: linear-gradient(135deg, #22d3ee 0%, #2563eb 60%, #1e40af 100%);
+  --ds-accent-grad-hover: linear-gradient(135deg, #3fdcf2 0%, #3b74f0 60%, #2449b8 100%);
+  --ds-accent-text: #1d4fd0; --ds-accent-tint: #dbeafe; --ds-focus: #1d4fd0;
+  --ds-success: #0f8a5f; --ds-danger: #d62f2f; --ds-danger-tint: #fde4e4;
+  --ds-bubble-me: #2563eb; --ds-bubble-them: #e3ecf6; --ds-bubble-them-text: #0b1220;
+  --ds-shadow-color: 10, 30, 60;
+}
+[data-scheme="dark"] .sc-login, .sc-login[data-scheme="dark"] {
+  --ds-bg: #05080d; --ds-bg-glow-1: #1d4ed8; --ds-bg-glow-2: #0f9f7a;
+  --ds-surface: #0c121b; --ds-surface-2: #131b27;
+  --ds-glass: rgba(14,22,34,0.55); --ds-glass-border: rgba(255,255,255,0.12);
+  --ds-border: #1e2a3a; --ds-border-strong: #5d6f87;
+  --ds-text: #eef4fb; --ds-text-muted: #9fb0c5;
+  --ds-accent: #3b82f6; --ds-accent-hover: #60a5fa; --ds-accent-2: #22d3ee; --ds-accent-3: #34d399;
+  --ds-accent-grad: linear-gradient(135deg, #22d3ee 0%, #3b82f6 60%, #2563eb 100%);
+  --ds-accent-grad-hover: linear-gradient(135deg, #67e8f9 0%, #60a5fa 60%, #3b82f6 100%);
+  --ds-accent-text: #7cc4ff; --ds-accent-tint: #0f2440; --ds-focus: #7cc4ff;
+  --ds-success: #34d399; --ds-danger: #f05252; --ds-danger-tint: #3a1414;
+  --ds-bubble-me: #2563eb; --ds-bubble-them: #131b27; --ds-bubble-them-text: #eef4fb;
+  --ds-shadow-color: 0, 0, 0;
+}
+.sc-login .ds-blob--3 { background: var(--ds-bg-glow-2); }
