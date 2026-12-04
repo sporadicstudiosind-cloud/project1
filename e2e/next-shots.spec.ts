@@ -79,9 +79,13 @@ for (const [device, opts, scheme] of [
     // Regression: with MY message newest, scrolling up used to snap back to the bottom on every re-render.
     await sendMessage(pg, 'my message is the newest one'); await pg.waitForTimeout(800);
     const sc = await pg.getByTestId('message-list').evaluate(async (el) => {
-      const before = el.scrollTop; el.scrollTop = 0; await new Promise((r) => setTimeout(r, 300));
-      el.scrollTop = 5; await new Promise((r) => setTimeout(r, 300)); el.scrollTop = 0; await new Promise((r) => setTimeout(r, 600));
-      return { before, after: el.scrollTop, focused: document.activeElement?.tagName };
+      // Phones use a bottom-anchored (column-reverse) list where scrollTop is 0 at the bottom; report distance from the top.
+      const rev = getComputedStyle(el).flexDirection === 'column-reverse';
+      const top = () => (rev ? -(el.scrollHeight - el.clientHeight) : 0);
+      const fromTop = () => Math.round(rev ? el.scrollTop + el.scrollHeight - el.clientHeight : el.scrollTop);
+      const before = fromTop(); el.scrollTop = top(); await new Promise((r) => setTimeout(r, 300));
+      el.scrollTop = top() + 5; await new Promise((r) => setTimeout(r, 300)); el.scrollTop = top(); await new Promise((r) => setTimeout(r, 600));
+      return { rev, before, after: fromTop(), focused: document.activeElement?.tagName };
     });
     console.log(`SCROLL ${name}: ${JSON.stringify(sc)}`);
     await pg.getByTestId('message-list').evaluate((el) => { el.scrollTop = el.scrollHeight; });
@@ -151,7 +155,7 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('admin-button').click().catch(async () => { await pg.getByTestId('rail-admin').click(); });
     await pg.getByTestId('admin-console').waitFor(); await pg.waitForTimeout(1500);
     await shot(pg, `${name}-admin-overview`); await overflow(pg, 'admin overview');
-    await pg.getByTestId('admin-tab-users').click().catch(async () => { await pg.getByTestId('admin-tab-people').click(); });
+    await pg.getByTestId('admin-page-people').click(); await pg.getByTestId('admin-tab-users').click();
     await pg.waitForTimeout(1500);
     await shot(pg, `${name}-admin-people`); await overflow(pg, 'admin people');
     await pg.getByTestId('admin-user-row').first().click();

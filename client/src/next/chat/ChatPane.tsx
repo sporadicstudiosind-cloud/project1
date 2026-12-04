@@ -29,6 +29,15 @@ const OVERSCAN_PX = 700
 /** Touch screens render every loaded message: iOS stops momentum scrolling whenever scrollTop is set mid-flight,
  *  and the windowed list has to set it each time it measures a message coming into view. */
 const NO_WINDOW = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+/** On touch screens the list is bottom-anchored (flex column-reverse): the browser itself keeps your place when older
+ *  messages load or images above you grow, so the code never has to set scrollTop mid-gesture (iOS Safari has no
+ *  native scroll anchoring and stops momentum whenever scrollTop is written). In this mode scrollTop is 0 at the
+ *  bottom and negative going up, so scroll positions go through these helpers. */
+const REV = NO_WINDOW
+const fromTop = (el: HTMLElement) => (REV ? el.scrollTop + el.scrollHeight - el.clientHeight : el.scrollTop)
+const topToScroll = (el: HTMLElement, v: number) => (REV ? v - (el.scrollHeight - el.clientHeight) : v)
+const fromBottom = (el: HTMLElement) => (REV ? -el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight)
+const PREFETCH_TOP_PX = NO_WINDOW ? 1400 : NEAR_TOP_PX
 const JUMP_FLASH_MS = 1600
 
 type Unit =
@@ -212,7 +221,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
         changed = true
         // Keep the viewport still when a unit above it changes size (first paint while scrolling up,
         // images loading, edits). Without this, estimate errors shove the list back down.
-        if (el && idx !== undefined && !stickRef.current && offsetsRef.current[idx] + prev <= el.scrollTop + 1) el.scrollTop += h - prev
+        if (!REV && el && idx !== undefined && !stickRef.current && offsetsRef.current[idx] + prev <= el.scrollTop + 1) el.scrollTop += h - prev
       }
       if (changed) bump()
     })
@@ -249,8 +258,8 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const scrollToBottom = () => {
     const el = scrollRef.current
     if (!el) return
-    el.scrollTop = el.scrollHeight
-    setScrollTop(el.scrollTop)
+    el.scrollTop = REV ? 0 : el.scrollHeight
+    setScrollTop(fromTop(el))
   }
 
   // Pin to newest / hold position on prepend.
@@ -308,7 +317,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     setReady(true)
     stickRef.current = false
     const target = Math.max(0, exact[idx] + (exact[idx + 1] - exact[idx]) / 2 - el.clientHeight / 2)
-    el.scrollTop = target
+    el.scrollTop = topToScroll(el, target)
     setScrollTop(target)
     setJumpFlash(jump.messageId)
     // Re-centre once real heights are measured.
@@ -342,7 +351,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     const idx = Math.min(units.length - 1, Math.max(0, exact.findIndex((o) => o > topNow) - 1))
     const u = units[idx]
     const anchorMsg = u?.kind === 'cluster' ? u.msgs[0].id : u?.kind === 'system' ? u.msg.id : units.slice(idx).find((x) => x.kind === 'cluster')?.kind === 'cluster' ? (units.slice(idx).find((x) => x.kind === 'cluster') as Extract<Unit, { kind: 'cluster' }>).msgs[0].id : firstId
-    if (anchorMsg !== undefined) anchorRef.current = { msgId: anchorMsg, rel: (exact[unitIndexOfMsg(anchorMsg)] ?? 0) - topNow, firstId }
+    if (!REV && anchorMsg !== undefined) anchorRef.current = { msgId: anchorMsg, rel: (exact[unitIndexOfMsg(anchorMsg)] ?? 0) - topNow, firstId }
     try {
       await actions.loadOlder(conv.id)
     } catch (err) {
@@ -358,7 +367,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const onScroll = () => {
     const el = scrollRef.current
     if (!el) return
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    const distance = fromBottom(el)
     stickRef.current = distance < NEAR_BOTTOM_PX
     // Still waiting for older messages: keep the anchor in step with where the reader has scrolled to.
     const a = anchorRef.current
@@ -366,7 +375,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     setFarFromBottom(distance > JUMP_BUTTON_PX)
     if (stickRef.current) setNewCount(0)
     if (!NO_WINDOW && !scrollRaf.current) scrollRaf.current = requestAnimationFrame(() => { scrollRaf.current = 0; setScrollTop(el.scrollTop) })
-    if (el.scrollTop < NEAR_TOP_PX && hasMore && !loadingRef.current && positionedRef.current) void fetchOlder()
+    if (fromTop(el) < PREFETCH_TOP_PX && hasMore && !loadingRef.current && positionedRef.current) void fetchOlder()
   }
   useEffect(() => () => { cancelAnimationFrame(rafRef.current); cancelAnimationFrame(scrollRaf.current) }, [])
 
@@ -378,7 +387,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
       actions.jumpToLatest(conv.id).catch(() => { bottomOnNextRef.current = false })
       return
     }
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
+    scrollRef.current?.scrollTo({ top: REV ? 0 : scrollRef.current.scrollHeight, behavior: 'smooth' })
   }
 
   const unreadIdx = units.findIndex((u) => u.kind === 'unread')
@@ -388,7 +397,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     if (!el || unreadIdx < 0) return
     stickRef.current = false
     const target = Math.max(0, exact[unreadIdx] - 24)
-    el.scrollTo({ top: target, behavior: 'smooth' })
+    el.scrollTo({ top: topToScroll(el, target), behavior: 'smooth' })
   }
 
   const typingPeople = Object.entries(state.typing[conv.id] ?? {}).map(([uid, t]) => ({ id: Number(uid), name: nameIn(conv, Number(uid), t.displayName), displayName: t.displayName }))
@@ -470,8 +479,9 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
           tabIndex={0}
           onScroll={onScroll}
           data-testid="message-list"
-          style={{ opacity: ready || !bucket ? 1 : 0 }}
+          style={{ opacity: ready || !bucket ? 1 : 0, ...(REV ? { display: 'flex', flexDirection: 'column-reverse' } : null) }}
         >
+          <div className="nx-list-inner">
           {hasMore && bucket && (
             <div className="nx-more-older">
               {loadingOlder ? 'Loading earlier messages...' : <Button size="sm" variant="ghost" data-testid="load-older" onClick={() => void fetchOlder()}>Load older messages</Button>}
@@ -495,6 +505,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
             </div>
           ))}
           <div style={{ height: padBottom }} aria-hidden="true" />
+          </div>
         </div>
         <div className="nx-pills nx-pills--top">
           {unreadAbove && !showJump && (
