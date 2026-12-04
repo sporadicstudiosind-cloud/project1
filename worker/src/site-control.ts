@@ -32,13 +32,14 @@ export function normalizeSite(v: unknown): SiteConfig {
   const o = (v && typeof v === 'object' ? v : {}) as any;
   const d = defaults();
   const ks: Record<string, boolean> = {};
-  if (o.killSwitches && typeof o.killSwitches === 'object') for (const [k, val] of Object.entries(o.killSwitches)) ks[k] = val === true;
+  // Always list every feature (off = false) so the admin page can show a switch for each one.
+  for (const f of FEATURES) ks[f] = !!(o.killSwitches && typeof o.killSwitches === 'object' && o.killSwitches[f] === true);
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : null);
   return {
     lockdown: o.lockdown === 'staff-only' || o.lockdown === 'resting' ? o.lockdown : 'off',
     restingMessage: typeof o.restingMessage === 'string' ? o.restingMessage.slice(0, 300) : d.restingMessage,
     killSwitches: ks,
-    dbBudget: { dailyRowsCap: num(o.dbBudget?.dailyRowsCap), autoDisableAt: num(o.dbBudget?.autoDisableAt) },
+    dbBudget: { dailyRowsCap: num(o.dbBudget?.dailyRowsCap), autoDisableAt: (() => { const n = num(o.dbBudget?.autoDisableAt); return n == null ? null : Math.min(100, n); })() },
   };
 }
 

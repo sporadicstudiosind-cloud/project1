@@ -36,7 +36,7 @@ export interface SiteState {
   lockdown: 'off' | 'staff-only' | 'resting'
   restingMessage: string
   killSwitches: Record<string, boolean>
-  dbBudget: { dailyRowsCap: number; autoDisableAt: number }
+  dbBudget: { dailyRowsCap: number | null; autoDisableAt: number | null } // autoDisableAt is a percent, 1-100
 }
 export interface UsageInfo {
   rowsReadToday: number

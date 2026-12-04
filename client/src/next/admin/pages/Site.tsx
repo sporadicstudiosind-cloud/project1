@@ -69,10 +69,10 @@ export function SitePage({ me, go, hasKey }: { me: Me; go: (k: string) => void; 
 
           <Card title="Database budget" hint="The site reads and writes a limited number of database rows each day. Set the cap and when heavy features switch themselves off.">
             <div className="adm-form">
-              <Input label="Daily rows cap" type="number" min={0} value={d.dbBudget.dailyRowsCap} onChange={(e) => setDraft({ ...d, dbBudget: { ...d.dbBudget, dailyRowsCap: Math.max(0, Number(e.target.value) || 0) } })} hint="Rows read per day." />
+              <Input label="Daily rows cap" type="number" min={0} placeholder="No cap" value={d.dbBudget.dailyRowsCap ?? ''} onChange={(e) => { const n = Math.floor(Number(e.target.value)); setDraft({ ...d, dbBudget: { ...d.dbBudget, dailyRowsCap: n > 0 ? n : null } }) }} hint="Rows read per day. Leave empty for no cap." />
               <label className="adm-stack" style={{ gap: 4 }}>
-                <span className="adm-sub">Switch heavy features off at {Math.round(d.dbBudget.autoDisableAt * 100)}% used</span>
-                <input type="range" min={0.5} max={1} step={0.01} value={d.dbBudget.autoDisableAt} aria-label="Switch heavy features off at this share of the budget" onChange={(e) => setDraft({ ...d, dbBudget: { ...d.dbBudget, autoDisableAt: Number(e.target.value) } })} />
+                <span className="adm-sub">{d.dbBudget.autoDisableAt ? `Rest the site at ${d.dbBudget.autoDisableAt}% of the cap` : 'Never rest automatically'}</span>
+                <input type="range" min={49} max={100} step={1} value={d.dbBudget.autoDisableAt ?? 49} aria-label="Rest the site at this percent of the daily cap" onChange={(e) => { const v = Number(e.target.value); setDraft({ ...d, dbBudget: { ...d.dbBudget, autoDisableAt: v < 50 ? null : v } }) }} />
               </label>
             </div>
             <span className="adm-sub">Today's usage is on <button type="button" onClick={() => go('system')} disabled={!hasKey('system')} style={{ all: 'unset', color: 'var(--ds-accent-text)', cursor: hasKey('system') ? 'pointer' : 'default', textDecoration: 'underline' }}>DB usage & health</button>.</span>
@@ -85,7 +85,7 @@ export function SitePage({ me, go, hasKey }: { me: Me; go: (k: string) => void; 
           </div>
         </>
       )}
-      {can(me, 'manage_settings') && <p className="adm-sub">More settings: use the links under Site settings on the left (announcements, sign-ups, themes and grants, filters, AI, staff guardrails).</p>}
+      {can(me, 'manage_settings') && <p className="adm-sub">Announcements, sign-ups and themes are next to this under Site & look; filters and AI are under Safety; staff limits under People & roles.</p>}
     </div>
   )
 }

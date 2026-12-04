@@ -17,7 +17,7 @@ import { UsagePage } from './pages/Usage'
 import { SitePage, AnnouncePage } from './pages/Site'
 import { Embed } from './pages/Embed'
 
-// Rarely used 1.4 tabs, embedded as they are and restyled through ds tokens (see admin.css .adm-embed).
+// Rarely used 1.4 tabs, embedded as they are and reskinned by next/legacy-skin.css.
 const SettingsTab = lazy(() => import('../../components/admin/SettingsTab').then((m) => ({ default: m.SettingsTab })))
 const RolesTab = lazy(() => import('../../components/admin/RolesTab').then((m) => ({ default: m.RolesTab })))
 const CustomRolesTab = lazy(() => import('../../components/admin/CustomRolesTab').then((m) => ({ default: m.CustomRolesTab })))
@@ -59,15 +59,11 @@ interface TabDef {
 interface PageDef { id: string; label: string; icon: IconName }
 
 const PAGES: PageDef[] = [
-  { id: 'overview', label: 'Overview', icon: 'home' },
-  { id: 'people', label: 'People', icon: 'users' },
-  { id: 'reports', label: 'Moderation', icon: 'flag' },
-  { id: 'chats', label: 'Chats', icon: 'chat' },
-  { id: 'roles', label: 'Roles', icon: 'crown' },
-  { id: 'site', label: 'Site', icon: 'settings' },
-  { id: 'look', label: 'Themes & media', icon: 'palette' },
-  { id: 'usage', label: 'DB usage & health', icon: 'eye' },
-  { id: 'audit', label: 'Audit log', icon: 'clock' },
+  { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'people', label: 'People & roles', icon: 'users' },
+  { id: 'safety', label: 'Safety', icon: 'flag' },
+  { id: 'site', label: 'Site & look', icon: 'palette' },
+  { id: 'logs', label: 'Logs & usage', icon: 'clock' },
 ]
 const SETTINGS = (page: string) => (c: Ctx) => (
   <Embed><SettingsTab me={c.me} onDirtyChange={c.setDirty} openTab={c.go} hasTab={c.hasKey} page={page} /></Embed>
@@ -77,23 +73,23 @@ const E = (children: ReactNode) => <Embed>{children}</Embed>
 
 // Same permission checks as 1.4's console (components/admin/AdminConsole.tsx), key for key.
 const TABS: TabDef[] = [
-  { key: 'moderation', label: 'Reports & queue', page: 'reports', hint: 'Reports, flags, hidden messages and name approvals in one inbox', visible: (m) => can(m, 'review_flags'), render: (c) => <Reports me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} onOpenChat={c.hasKey('conversations') ? c.openChat : undefined} /> },
-  { key: 'dashboard', label: 'Dashboard', page: 'overview', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
-  { key: 'analytics', label: 'Analytics', page: 'overview', hint: 'In-depth activity for people, chats and the site', visible: (m) => can(m, 'view_analytics'), render: (c) => E(<AnalyticsTab me={c.me} focus={null} onFocusConsumed={() => {}} />) },
-  { key: 'graph', label: 'Social graph', page: 'overview', hint: 'Who talks with whom (counts only, every view is logged)', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
-  { key: 'users', label: 'People', page: 'people', hint: 'Find someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
-  { key: 'conversations', label: 'Chats', page: 'chats', hint: 'Look up any chat, read its transcript or watch it live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
-  { key: 'roles', label: 'Role powers', page: 'roles', hint: 'Who can do what', visible: (m) => (m.role === 'owner' || m.role === 'admin') && can(m, 'view_users'), render: (c) => E(<RolesTab me={c.me} onDirtyChange={c.setDirty} />) },
-  { key: 'customRoles', label: 'Custom roles', page: 'roles', hint: 'Badges, colours, extra powers, perks and profile stats', visible: (m) => can(m, 'manage_custom_roles'), render: (c) => E(<CustomRolesTab me={c.me} onDirtyChange={c.setDirty} />) },
-  { key: 'site', label: 'Controls', page: 'site', hint: 'Lockdown, feature kill switches and the database budget', visible: (m) => can(m, 'manage_settings'), render: (c) => <SitePage me={c.me} go={c.go} hasKey={c.hasKey} /> },
-  { key: 'announce', label: 'Announcements', page: 'site', hint: 'Schedule banners and pop-ups, post announcements, the login notice', visible: (m) => can(m, 'broadcast') || can(m, 'manage_settings'), render: (c) => (<><AnnouncePage />{gap}{can(c.me, 'broadcast') && E(<AnnouncementsAdmin />)}{can(c.me, 'manage_settings') && (<>{gap}{SETTINGS('announce')(c)}</>)}</>) },
-  { key: 'signups', label: 'Sign-ups & invites', page: 'site', hint: 'Who can join, and invite codes', visible: (m) => can(m, 'manage_invites'), render: (c) => (<>{SETTINGS('signups')(c)}{gap}{E(<InvitesTab />)}</>) },
-  { key: 'look', label: 'Themes, grants & media', page: 'look', hint: 'Name, colours, themes and grants, custom emoji, GIF search, voice clean-up', visible: (m) => can(m, 'manage_settings') || can(m, 'manage_ai') || can(m, 'delete_messages'), render: (c) => (<>{SETTINGS('look')(c)}{can(c.me, 'manage_ai') && (<>{gap}{E(<KlipyKeyField />)}</>)}</>) },
-  { key: 'rules', label: 'Filters & strikes', page: 'reports', hint: 'Strikes and automatic penalties, word filters, blocklist, @handle changes', visible: (m) => can(m, 'manage_blocklist') || can(m, 'manage_settings'), render: (c) => (<>{SETTINGS('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}{E(<SevereFilterAdmin me={c.me} />)}{gap}{E(<SpamFilterAdmin me={c.me} />)}{gap}{E(<BlocklistTab />)}</>)}</>) },
-  { key: 'ai', label: 'AI moderation', page: 'reports', hint: 'Providers, keys, batching, scan mode and image scanning', visible: (m) => can(m, 'manage_ai'), render: SETTINGS('ai') },
-  { key: 'safety', label: 'Staff guardrails', page: 'roles', hint: 'Owner only: limits on what staff can do, and edit-history visibility', visible: (m) => m.role === 'owner', render: SETTINGS('safety') },
-  { key: 'system', label: 'DB usage & health', page: 'usage', hint: 'Daily database budget, heavy queries, storage and services', visible: (m) => can(m, 'view_system'), render: (c) => <UsagePage me={c.me} embedded={E(<SystemTab me={c.me} />)} /> },
-  { key: 'audit', label: 'Audit log', page: 'audit', hint: 'Every staff action, filterable, with undo', visible: (m) => can(m, 'view_audit'), render: (c) => <AuditPage me={c.me} /> },
+  { key: 'dashboard', label: 'Dashboard', page: 'home', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
+  { key: 'analytics', label: 'Activity charts', page: 'home', hint: 'People, chats and messages over time', visible: (m) => can(m, 'view_analytics'), render: (c) => E(<AnalyticsTab me={c.me} focus={null} onFocusConsumed={() => {}} />) },
+  { key: 'graph', label: 'Who talks to whom', page: 'home', hint: 'Counts only; every view is logged', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
+  { key: 'users', label: 'Find people', page: 'people', hint: 'Search someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
+  { key: 'roles', label: 'What roles can do', page: 'people', hint: 'Turn powers on or off for each role', visible: (m) => (m.role === 'owner' || m.role === 'admin') && can(m, 'view_users'), render: (c) => E(<RolesTab me={c.me} onDirtyChange={c.setDirty} />) },
+  { key: 'customRoles', label: 'Custom roles', page: 'people', hint: 'Badges, colours, extra powers, perks and profile stats', visible: (m) => can(m, 'manage_custom_roles'), render: (c) => E(<CustomRolesTab me={c.me} onDirtyChange={c.setDirty} />) },
+  { key: 'safety', label: 'Staff limits', page: 'people', hint: 'Owner only: limits on what staff can do, and edit-history visibility', visible: (m) => m.role === 'owner', render: SETTINGS('safety') },
+  { key: 'moderation', label: 'Reports inbox', page: 'safety', hint: 'Reports, flags, hidden messages and name approvals', visible: (m) => can(m, 'review_flags'), render: (c) => <Reports me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} onOpenChat={c.hasKey('conversations') ? c.openChat : undefined} /> },
+  { key: 'rules', label: 'Filters & strikes', page: 'safety', hint: 'Word filters, blocklist, strikes and automatic penalties, @handle changes', visible: (m) => can(m, 'manage_blocklist') || can(m, 'manage_settings'), render: (c) => (<>{SETTINGS('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}{E(<SevereFilterAdmin me={c.me} />)}{gap}{E(<SpamFilterAdmin me={c.me} />)}{gap}{E(<BlocklistTab />)}</>)}</>) },
+  { key: 'ai', label: 'AI moderation', page: 'safety', hint: 'Providers, keys, scan mode and image scanning', visible: (m) => can(m, 'manage_ai'), render: SETTINGS('ai') },
+  { key: 'conversations', label: 'Look up a chat', page: 'safety', hint: 'Read any chat transcript or watch it live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
+  { key: 'site', label: 'Emergency switches', page: 'site', hint: 'Lock the site, switch single features off, database budget', visible: (m) => can(m, 'manage_settings'), render: (c) => <SitePage me={c.me} go={c.go} hasKey={c.hasKey} /> },
+  { key: 'announce', label: 'Announcements', page: 'site', hint: 'Banners, pop-ups and the login notice', visible: (m) => can(m, 'broadcast') || can(m, 'manage_settings'), render: (c) => (<><AnnouncePage />{gap}{can(c.me, 'broadcast') && E(<AnnouncementsAdmin />)}{can(c.me, 'manage_settings') && (<>{gap}{SETTINGS('announce')(c)}</>)}</>) },
+  { key: 'signups', label: 'Who can join', page: 'site', hint: 'Sign-up rules and invite codes', visible: (m) => can(m, 'manage_invites'), render: (c) => (<>{SETTINGS('signups')(c)}{gap}{E(<InvitesTab />)}</>) },
+  { key: 'look', label: 'Themes & media', page: 'site', hint: 'Site name and colours, themes and grants, custom emoji, GIFs, voice clean-up', visible: (m) => can(m, 'manage_settings') || can(m, 'manage_ai') || can(m, 'delete_messages'), render: (c) => (<>{SETTINGS('look')(c)}{can(c.me, 'manage_ai') && (<>{gap}{E(<KlipyKeyField />)}</>)}</>) },
+  { key: 'audit', label: 'Staff action log', page: 'logs', hint: 'Every staff action, filterable, with undo', visible: (m) => can(m, 'view_audit'), render: (c) => <AuditPage me={c.me} /> },
+  { key: 'system', label: 'Database usage', page: 'logs', hint: 'Daily database budget, heavy queries, storage and services', visible: (m) => can(m, 'view_system'), render: (c) => <UsagePage me={c.me} embedded={E(<SystemTab me={c.me} />)} /> },
 ]
 const ALIASES: Record<string, AdminKey> = { settings: 'ai', insights: 'dashboard', invites: 'signups', blocklist: 'rules', media: 'look', queue: 'moderation', flags: 'moderation' }
 

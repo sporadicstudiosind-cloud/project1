@@ -34,17 +34,19 @@ function readCols(): Cols {
 
 /* ---------- Liquid glass: drifting gradient blobs plus ripples ---------- */
 function liquid(): Scene {
-  const blobs = Array.from({ length: 6 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: rnd(0.22, 0.38), s: rnd(0.04, 0.09), p: i * 1.7, k: i % 3 }))
+  const blobs = Array.from({ length: 6 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: rnd(0.22, 0.38), s: rnd(0.04, 0.09), p: i * 1.7, k: i % 3, ph: Math.random() * 100 }))
   const rings: { x: number; y: number; age: number }[] = []
   return {
-    frame({ c, w, h, t, dt, energy, col, max }) {
+    frame({ c, w, h, dt, energy, col, max }) {
       c.globalCompositeOperation = 'source-over'; c.fillStyle = col.bg; c.fillRect(0, 0, w, h)
       c.globalCompositeOperation = 'lighter'
       const palette = [col.a, col.b, col.c]
       for (const b of blobs) {
-        const sp = b.s * (1 + energy * 2.2)
-        const x = (0.5 + Math.sin(t * sp + b.p) * 0.42 + (b.x - 0.5) * 0.3) * w
-        const y = (0.5 + Math.cos(t * sp * 0.8 + b.p * 1.3) * 0.38 + (b.y - 0.5) * 0.3) * h
+        // Typing speeds the blobs up by advancing their own phase faster. (Multiplying the page clock by the speed
+        // instead made every keystroke teleport them, worse the longer the page had been open.)
+        b.ph += Math.min(dt, 0.1) * b.s * (1 + energy * 2.2)
+        const x = (0.5 + Math.sin(b.ph + b.p) * 0.42 + (b.x - 0.5) * 0.3) * w
+        const y = (0.5 + Math.cos(b.ph * 0.8 + b.p * 1.3) * 0.38 + (b.y - 0.5) * 0.3) * h
         const r = b.r * Math.max(w, h) * (1 + energy * 0.25)
         const g = c.createRadialGradient(x, y, 0, x, y, r)
         g.addColorStop(0, palette[b.k] + (max ? 'aa' : '88')); g.addColorStop(1, palette[b.k] + '00')

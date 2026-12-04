@@ -144,7 +144,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const handledJumpRef = useRef(0)
   const bottomOnNextRef = useRef(false)
   const latestIdRef = useRef<number | undefined>(conv.lastMessage?.id)
-  const anchorRef = useRef<{ msgId: number; rel: number } | null>(null)
+  const anchorRef = useRef<{ msgId: number; rel: number; firstId: number | undefined } | null>(null)
   const settleRef = useRef<{ lastId: number } | null>(null)
   const heights = useRef(new Map<string, number>())
   const offsetsRef = useRef<number[]>([0])
@@ -260,11 +260,14 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     const pending = anchorRef.current
     if (pending) {
       const idx = unitIndexOfMsg(pending.msgId)
-      if (idx >= 0 && (firstId !== undefined)) {
+      // Correct once, when the older page has actually been prepended. (Correcting on every render while the
+      // page was loading pinned the list in place, so you could not scroll up near the top.)
+      if (firstId === pending.firstId) { if (!loadingRef.current) anchorRef.current = null; return }
+      if (idx >= 0 && firstId !== undefined) {
         const target = exact[idx] - pending.rel
         if (Math.abs(el.scrollTop - target) > 1) { el.scrollTop = target; setScrollTop(target) }
       }
-      if (!loadingRef.current) anchorRef.current = null
+      anchorRef.current = null
       return
     }
     if (!positionedRef.current) {
@@ -339,7 +342,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     const idx = Math.min(units.length - 1, Math.max(0, exact.findIndex((o) => o > topNow) - 1))
     const u = units[idx]
     const anchorMsg = u?.kind === 'cluster' ? u.msgs[0].id : u?.kind === 'system' ? u.msg.id : units.slice(idx).find((x) => x.kind === 'cluster')?.kind === 'cluster' ? (units.slice(idx).find((x) => x.kind === 'cluster') as Extract<Unit, { kind: 'cluster' }>).msgs[0].id : firstId
-    if (anchorMsg !== undefined) anchorRef.current = { msgId: anchorMsg, rel: (exact[unitIndexOfMsg(anchorMsg)] ?? 0) - topNow }
+    if (anchorMsg !== undefined) anchorRef.current = { msgId: anchorMsg, rel: (exact[unitIndexOfMsg(anchorMsg)] ?? 0) - topNow, firstId }
     try {
       await actions.loadOlder(conv.id)
     } catch (err) {
@@ -357,6 +360,9 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     if (!el) return
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight
     stickRef.current = distance < NEAR_BOTTOM_PX
+    // Still waiting for older messages: keep the anchor in step with where the reader has scrolled to.
+    const a = anchorRef.current
+    if (a && a.firstId === firstId) { const i = unitIndexOfMsg(a.msgId); if (i >= 0) a.rel = (exact[i] ?? 0) - el.scrollTop }
     setFarFromBottom(distance > JUMP_BUTTON_PX)
     if (stickRef.current) setNewCount(0)
     if (!NO_WINDOW && !scrollRaf.current) scrollRaf.current = requestAnimationFrame(() => { scrollRaf.current = 0; setScrollTop(el.scrollTop) })
