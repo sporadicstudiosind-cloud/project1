@@ -212,3 +212,14 @@
   .nx-nav.is-drawer .nx-folders { overflow-x: auto; scrollbar-width: none; }
   .nx-nav.is-drawer .nx-folder { flex: 0 0 auto; padding: 0 10px; }
 }
+
+/* 1.4 components still rendered inside 1.5: restyle with --ds-* so dark mode and themes apply. */
+.nx-root .connection-banner { margin: var(--ds-space-2) var(--ds-space-4) 0; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-pill); background: var(--ds-surface-2); color: var(--ds-text); }
+.nx-root .connection-banner::before { background: var(--ds-success); }
+.nx-root .connection-banner[data-state='reconnecting'] { background: var(--ds-warn-tint); }
+.nx-root .connection-banner[data-state='reconnecting']::before { background: var(--ds-warn); }
+.nx-root .connection-banner[data-state='offline'] { background: var(--ds-danger-tint); color: var(--ds-danger); }
+.nx-root .connection-banner[data-state='offline']::before { background: var(--ds-danger); }
+.nx-root .announcement-banner { background: var(--ds-accent-tint); color: var(--ds-text); border-bottom: 1px solid var(--ds-border); }
+.nx-root .announcement-label { color: var(--ds-accent-text); }
+.nx-root .viewas-banner { background: var(--ds-accent); color: var(--ds-accent-contrast); }

@@ -18,11 +18,15 @@ async function closeOverlay(page: Page) {
   await page.keyboard.press('Escape'); await page.waitForTimeout(350);
 }
 
-for (const [name, opts] of [
-  ['phone', { ...devices['iPhone 14 Pro'] }],
-  ['desktop', { viewport: { width: 1440, height: 900 } }],
+for (const [device, opts, scheme] of [
+  ['phone', { ...devices['iPhone 14 Pro'] }, 'light'],
+  ['desktop', { viewport: { width: 1440, height: 900 } }, 'light'],
+  ['phone', { ...devices['iPhone 14 Pro'] }, 'dark'],
+  ['desktop', { viewport: { width: 1440, height: 900 } }, 'dark'],
 ] as const) {
-  const phone = name === 'phone';
+  const phone = device === 'phone';
+  const name = scheme === 'dark' ? `${device}-dark` : device;
+  const dark = async (ctx: any) => { if (scheme === 'dark') await ctx.addInitScript(() => localStorage.setItem('sillychat-theme', 'dark')); };
   test(`next shots: ${name}`, async ({ browser }) => {
     test.setTimeout(240_000);
     const setup = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -51,7 +55,7 @@ for (const [name, opts] of [
     const state = await setup.storageState(); await setup.close();
 
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
-    const pg = await ctx.newPage(); await pg.goto('/');
+    await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/');
     await pg.waitForTimeout(2500);
     await shot(pg, `${name}-home`); await overflow(pg, `${name} home`);
 
@@ -119,7 +123,7 @@ for (const [name, opts] of [
     await p0.evaluate(() => localStorage.setItem('sc-next', '1'));
     const state = await setup.storageState(); await setup.close();
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
-    const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
+    await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
     if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
     const ab = pg.getByTestId('admin-button');
     if (!(await ab.isVisible().catch(() => false))) await pg.getByTestId('settings-button').click();
