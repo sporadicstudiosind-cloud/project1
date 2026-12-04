@@ -53,7 +53,7 @@ for (const [name, opts] of [['desktop', { viewport: { width: 1280, height: 800 }
     const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(1500);
     const phone = name === 'phone';
     if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(300); }
-    await pg.getByTestId('conversation-item').filter({ hasText: 'general' }).first().click();
+    await pg.getByTestId('general-channel').click();
     const list = pg.getByTestId('message-list');
     await expect(list.getByText(`${tag} message 89`)).toBeVisible();
 
