@@ -9,6 +9,7 @@ import { HttpError, tokenFromRequest, later } from './http';
 import { verifyToken } from './security';
 import { isStaff } from './permissions';
 import { getAllSettings } from './settings';
+import { EMBEDDED } from './embedded-assets';
 
 export type Lockdown = 'off' | 'staff-only' | 'resting';
 export const FEATURES = ['uploads', 'gifs', 'polls', 'dms', 'ai'] as const;
@@ -132,7 +133,9 @@ export async function restingPageFor(c: Context<AppEnv>): Promise<Response | nul
     const r = await c.env.ASSETS.fetch(new Request(url));
     if (r.ok) return new Response(r.body, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '600' } });
   }
-  return null; // embedded deploys: the caller serves EMBEDDED['/next/resting.html'] (see index.ts)
+  const f = EMBEDDED['/next/resting.html']; // embedded deploys (no ASSETS binding)
+  if (!f) return null;
+  return new Response(Uint8Array.from(atob(f.b64), (ch) => ch.charCodeAt(0)), { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '600' } });
 }
 export const restingActive = async (env: Env) => {
   if (dbLimitUntil > now() || budgetTrippedUntil > now()) return true;

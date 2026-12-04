@@ -1,4 +1,5 @@
 // Port of server/src/routes/conversations.js. Mounted at /api/conversations.
+import { enforceSiteSend } from '../site-control'; // ---- 1.5 ----
 import { crCol } from '../custom-roles';
 // Realtime: no rooms. Membership is read from D1 at emit time; per-viewer conversation payloads come from
 // perMemberConversations; all fan-out runs after the response via later().
@@ -114,6 +115,7 @@ r.post('/', async (c) => {
   const db = c.env.DB;
 
   assertCanPost(user);
+  if (input.type === 'dm') await enforceSiteSend(c.env, user, { type: 'dm' }); // ---- 1.5 ----
   if (input.type === 'dm' && !isStaff(user.role) && (await getAllSettings(c.env)).dms_locked === true) {
     throw new HttpError(403, 'Direct messages are paused by staff right now');
   }

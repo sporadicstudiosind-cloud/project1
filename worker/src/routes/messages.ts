@@ -2,6 +2,8 @@
 // Realtime: message events go to the conversation's current members (read from D1 at emit time). Each member gets
 // their own copy (serializeMessageForViewers: starred, poll `mine`, hidden-body blanking), built with a fixed query count.
 // Moderation and fan-out run after the response via later(). Block mode screens before insert (fail-open).
+import { enforceSiteSend } from '../site-control'; // ---- 1.5 ----
+import { enforceSanctions } from '../sanctions'; // ---- 1.5 ----
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env } from '../env';
@@ -244,6 +246,8 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     if (ks.chats_frozen === true) throw new HttpError(403, 'Chats are paused by staff right now');
     if (ks.dms_locked === true && conv.type === 'dm') throw new HttpError(403, 'Direct messages are paused by staff right now');
   }
+  await enforceSiteSend(c.env, user, conv); // ---- 1.5 ---- staff-only lockdown, dms kill switch
+  await enforceSanctions(c.env, user, { hasAttachment: !!input.attachment }); // ---- 1.5 ---- slow / readonly / nomedia (cached index)
   const me = user.id;
   const { replyToId, attachment } = input;
   let text = input.body;

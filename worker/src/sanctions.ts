@@ -110,7 +110,8 @@ async function strikeCount(env: Env, userId: number) {
 export interface NewSanction { kind: SanctionKind; minutes?: number | null; reason: string; limit?: LimitMode | null }
 
 /** Writes the ledger row plus the 1.4 column change in one batch. Does not check permissions (the route does). */
-export async function applySanction(env: Env, actorId: number | null, targetId: number, s: NewSanction, auto = false) {
+export type ApplyResult = { sid: number; expiresAt: number | null; escalated: { kind: SanctionKind; sid: number } | null };
+export async function applySanction(env: Env, actorId: number | null, targetId: number, s: NewSanction, auto = false): Promise<ApplyResult> {
   const t = now();
   const exp = s.kind === 'warn' ? t + (s.minutes ? s.minutes * 60_000 : WARN_WINDOW_MS) : s.minutes ? t + s.minutes * 60_000 : null;
   if ((s.kind === 'mute') && !exp) throw new HttpError(400, 'A mute needs a length in minutes');
@@ -135,8 +136,8 @@ export async function applySanction(env: Env, actorId: number | null, targetId: 
   if (s.kind === 'warn') {
     const n = await strikeCount(env, targetId);
     // 3 warns inside 30 days -> 1-day mute; 5 -> 7-day ban. Exactly at the threshold, so one warn escalates once.
-    if (n === 3) escalated = { kind: 'mute', ...(await applySanction(env, actorId, targetId, { kind: 'mute', minutes: 1440, reason: 'Automatic: 3 warnings in 30 days' }, true)) };
-    else if (n === 5) escalated = { kind: 'ban', ...(await applySanction(env, actorId, targetId, { kind: 'ban', minutes: 7 * 1440, reason: 'Automatic: 5 warnings in 30 days' }, true)) };
+    if (n === 3) escalated = { kind: 'mute', sid: (await applySanction(env, actorId, targetId, { kind: 'mute', minutes: 1440, reason: 'Automatic: 3 warnings in 30 days' }, true)).sid };
+    else if (n === 5) escalated = { kind: 'ban', sid: (await applySanction(env, actorId, targetId, { kind: 'ban', minutes: 7 * 1440, reason: 'Automatic: 5 warnings in 30 days' }, true)).sid };
   }
   return { sid, expiresAt: exp, escalated };
 }

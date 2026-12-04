@@ -7,6 +7,7 @@ import { COOKIE_NAME, verifyToken } from './security';
 import { onlineSet } from './hub';
 import { hasConsoleAccess } from './permissions';
 import { basePermissionsFor, permissionsFor } from './settings';
+import { liftExpiredBan } from './sanctions'; // ---- 1.5 ----
 import { crCol } from './custom-roles';
 import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from './devices'; // ---- device ban ----
 
@@ -33,7 +34,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   // The user's custom roles come along in the same query (permissions, perks and badges need no further lookups).
   const user = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub);
-  if (user?.banned_at) throw new HttpError(403, 'This account has been banned');
+  if (user?.banned_at && !(await liftExpiredBan(c.env, user))) throw new HttpError(403, 'This account has been banned'); // ---- 1.5 ---- timed bans lift themselves
+  if (user?.banned_at) user.banned_at = null;
   if (!user || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
   c.set('user', user);
   if (user.name_held_at != null && nameHoldBlocks(c.req.method, c.req.path)) throw new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' });

@@ -28,6 +28,8 @@ import { EMBEDDED } from './embedded-assets';
 import { THEME_IDS } from './themes';
 import themeRoutes from './routes/themes';
 import suggestionRoutes from './routes/suggestions'; // ---- algo ----
+import adminXRoutes from './routes/admin-x'; // ---- 1.5 admin ----
+import { siteGate, markDbLimit, restingPageFor } from './site-control'; // ---- 1.5 site control ----
 import announcementRoutes, { announcementAdminRoutes } from './routes/announcements'; // ---- announcements ----
 
 export { ChatHub } from './hub';
@@ -39,6 +41,7 @@ app.onError((err, c) => {
   console.error(err);
   const msg = String((err as Error)?.message ?? '') + String((err as any)?.cause?.message ?? '');
   if (/daily row (read|write) limit|exceeded D1/i.test(msg)) {
+    markDbLimit(); // ---- 1.5 resting ---- later requests short-circuit until the quota resets
     return c.json({ error: "SillyChat hit its free daily database limit and is paused until 7:03 PM Eastern. Sorry! Try again then." }, 503);
   }
   return c.json({ error: 'Internal server error' }, 500);
@@ -85,6 +88,7 @@ async function sessionUser(c: Ctx) {
   return u as { id: number; role: string };
 }
 
+app.use('/api/*', siteGate); // ---- 1.5 site control ---- resting mode + kill switches (cached config, no D1 in the common case)
 const MAINTENANCE_OPEN = (path: string) => path.startsWith('/api/auth/') || path === '/api/meta' || path === '/api/health';
 app.use('/api/*', async (c, next) => {
   if (MAINTENANCE_OPEN(new URL(c.req.url).pathname)) return next();
@@ -135,6 +139,7 @@ app.route('/api/admin/conversations', adminConversationRoutes); // list filters 
 app.route('/api/admin/messages', deletedMessageRoutes); // ---- deleted retention ---- GET /:id/deleted; the rest falls through
 app.route('/api/admin/graph', graphRoutes); // ---- graph ---- social graph (view_user_graph)
 app.route('/api/admin/announcements', announcementAdminRoutes); // ---- announcements ---- broadcast only; before the admin router
+app.route('/api/admin/x', adminXRoutes); // ---- 1.5 admin ---- before the 1.4 admin router
 app.route('/api/admin', adminRoutes);
 app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)
@@ -171,7 +176,9 @@ app.get('/ws', async (c) => {
 // Static client. Normally served by the Workers Static Assets binding (never reaches this code). When deployed
 // without it (see scripts/embed-client.mjs), serve the embedded build with SPA fallback to index.html.
 const decoded = new Map<string, Uint8Array>();
-app.get('*', (c) => {
+app.get('*', async (c) => {
+  const resting = await restingPageFor(c); // ---- 1.5 resting ---- static resting page while resting
+  if (resting) return resting;
   if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
   const path = new URL(c.req.url).pathname;
   const key = EMBEDDED[path] ? path : '/index.html';

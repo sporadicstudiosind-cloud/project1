@@ -1,3 +1,4 @@
+import { enforceUpload } from '../sanctions'; // ---- 1.5 ----
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { HttpError, requireAuth, assertCanPost, later, type Ctx } from '../http';
@@ -26,6 +27,7 @@ function safeExt(filename: string) {
 
 r.post('/', requireAuth, async (c) => {
   assertCanPost(c.get('user'));
+  await enforceUpload(c.env, c.get('user')); // ---- 1.5 ---- nomedia / readonly limit
   const MAX_BYTES = uploadMaxFor(c.get('user'));
   const tooLarge = `File too large (max ${Math.round(MAX_BYTES / (1024 * 1024))}MB)`;
   const declared = Number(c.req.header('content-length') ?? 0);
