@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { playNotificationSound } from './sound'
+import { DEFAULT_TONE, isTone, playNotificationSound, setSoundTone, type SoundTone } from './sound'
 
 /**
  * Client-side notification preferences (per browser, localStorage). Every storage access is
@@ -24,6 +24,8 @@ export interface NotifSettings {
   sound: boolean
   /** 0..1. 0 is silent. */
   volume: number
+  /** Which notification sound plays. */
+  tone: SoundTone
   /** Only mentions notify, in every conversation (on top of each conversation's own level). */
   mentionsOnlyGlobal: boolean
   dnd: DndSchedule
@@ -42,6 +44,7 @@ export const DEFAULT_NOTIF_SETTINGS: NotifSettings = {
   inApp: true,
   sound: true,
   volume: 0.6,
+  tone: DEFAULT_TONE,
   mentionsOnlyGlobal: false,
   dnd: { enabled: false, from: '22:00', to: '07:00' },
   previews: true,
@@ -95,6 +98,7 @@ function sanitize(raw: unknown): NotifSettings {
     inApp: typeof r.inApp === 'boolean' ? r.inApp : d.inApp,
     sound: typeof r.sound === 'boolean' ? r.sound : d.sound,
     volume: typeof r.volume === 'number' && Number.isFinite(r.volume) ? clamp01(r.volume) : d.volume,
+    tone: isTone(r.tone) ? r.tone : d.tone,
     mentionsOnlyGlobal: typeof r.mentionsOnlyGlobal === 'boolean' ? r.mentionsOnlyGlobal : d.mentionsOnlyGlobal,
     dnd: {
       enabled: typeof dndRaw.enabled === 'boolean' ? dndRaw.enabled : d.dnd.enabled,
@@ -128,7 +132,7 @@ let current: NotifSettings | null = null
 const listeners = new Set<() => void>()
 
 function snapshot(): NotifSettings {
-  if (!current) current = loadFromStorage()
+  if (!current) { current = loadFromStorage(); setSoundTone(current.tone) }
   return current
 }
 
@@ -146,6 +150,7 @@ export function setNotifSettings(patch: NotifSettingsPatch): NotifSettings {
   const next = sanitize({ ...prev, ...patch, dnd: { ...prev.dnd, ...(patch.dnd ?? {}) } })
   if (JSON.stringify(next) === JSON.stringify(prev)) return prev
   current = next
+  setSoundTone(next.tone)
   try {
     storage()?.setItem(NOTIF_SETTINGS_KEY, JSON.stringify(next))
   } catch {
@@ -179,6 +184,7 @@ export function useNotifSettings(): NotifSettings {
 
 /** Plays the chime once so the user can hear the current volume. Ignores the rate limit and the sound toggle. */
 export function playTestSound(): boolean {
+  setSoundTone(snapshot().tone)
   return playNotificationSound(snapshot().volume, { force: true })
 }
 
@@ -187,6 +193,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key !== NOTIF_SETTINGS_KEY) return
     current = loadFromStorage()
+    setSoundTone(current.tone)
     emit()
   })
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { requestNotificationPermission } from '../../notify'
 import { isValidTime, playTestSound, setNotifSettings, useNotifSettings } from '../../notifications/settings'
+import { SOUND_TONES } from '../../notifications/sound'
 import { toast } from '../../ui'
 import { currentSubscription, disablePush, enablePush, fetchPushKey, pushSupport, syncPushSubscription } from '../../push'
 import { errorMessage } from '../../api'
@@ -165,6 +166,25 @@ export function NotificationsSection() {
           />
           <span>Play a sound for new messages (also applies to push notifications)</span>
         </label>
+        <div className="field" role="radiogroup" aria-label="Notification sound" style={{ marginBottom: 8 }}>
+          <span className="label">Sound</span>
+          <div className="tone-picker">
+            {SOUND_TONES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={s.tone === t.id}
+                className={`tone-chip${s.tone === t.id ? ' is-on' : ''}`}
+                data-testid={`settings-notif-tone-${t.id}`}
+                disabled={!s.sound}
+                onClick={() => { setNotifSettings({ tone: t.id }); playTestSound() }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="settings-row">
           <label className="field grow">
             <span className="label">Volume</span>

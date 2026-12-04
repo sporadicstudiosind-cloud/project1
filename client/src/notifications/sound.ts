@@ -1,8 +1,23 @@
 /**
- * Notification chime, synthesised with WebAudio (no audio files). Two sine notes (A5, then C#6)
- * with a soft octave overtone and an exponential decay.
+ * Notification sounds, synthesised with WebAudio (no audio files). Several tones to pick from in
+ * Settings > Notifications. The default is a short soft "pop", deliberately not a rising two-note chime.
  */
 
+export type SoundTone = 'pop' | 'marimba' | 'bell' | 'droplet' | 'tap' | 'glass'
+export const SOUND_TONES: { id: SoundTone; label: string }[] = [
+  { id: 'pop', label: 'Pop' },
+  { id: 'marimba', label: 'Marimba' },
+  { id: 'droplet', label: 'Droplet' },
+  { id: 'bell', label: 'Soft bell' },
+  { id: 'glass', label: 'Glass' },
+  { id: 'tap', label: 'Tap' },
+]
+export const DEFAULT_TONE: SoundTone = 'pop'
+export const isTone = (v: unknown): v is SoundTone => SOUND_TONES.some((t) => t.id === v)
+
+let tone: SoundTone = DEFAULT_TONE
+/** Set by notifications/settings.ts whenever the chosen tone changes. */
+export function setSoundTone(t: SoundTone): void { tone = t }
 /** Minimum gap between two chimes, so a burst of messages makes one sound. */
 export const SOUND_MIN_INTERVAL_MS = 1500
 
@@ -23,41 +38,71 @@ function audioContext(): AudioContext | null {
   return audio
 }
 
-const NOTES = [
-  { freq: 880, start: 0, dur: 0.42 },
-  { freq: 1108.73, start: 0.11, dur: 0.5 },
-] as const
 
-function scheduleChime(ctx: AudioContext, level: number): void {
-  const t0 = ctx.currentTime + 0.01
-  const peak = 0.22 * level
-  for (const note of NOTES) {
-    const start = t0 + note.start
-    const stop = start + note.dur + 0.02
+type Ctx = AudioContext
 
-    const env = ctx.createGain()
-    env.gain.setValueAtTime(0.0001, start)
-    env.gain.exponentialRampToValueAtTime(peak, start + 0.012)
-    env.gain.exponentialRampToValueAtTime(0.0001, start + note.dur)
-    env.connect(ctx.destination)
+/** One enveloped oscillator: quick attack, exponential decay, optional pitch glide. */
+function voice(ctx: Ctx, out: AudioNode, o: { type: OscillatorType; f0: number; f1?: number; at: number; dur: number; peak: number; glide?: number }) {
+  const env = ctx.createGain()
+  env.gain.setValueAtTime(0.0001, o.at)
+  env.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.peak), o.at + 0.006)
+  env.gain.exponentialRampToValueAtTime(0.0001, o.at + o.dur)
+  env.connect(out)
+  const osc = ctx.createOscillator()
+  osc.type = o.type
+  osc.frequency.setValueAtTime(o.f0, o.at)
+  if (o.f1) osc.frequency.exponentialRampToValueAtTime(o.f1, o.at + (o.glide ?? o.dur))
+  osc.connect(env)
+  osc.start(o.at)
+  osc.stop(o.at + o.dur + 0.03)
+}
 
-    const fundamental = ctx.createOscillator()
-    fundamental.type = 'sine'
-    fundamental.frequency.value = note.freq
-    fundamental.connect(env)
+function noiseTap(ctx: Ctx, out: AudioNode, at: number, peak: number) {
+  const len = Math.floor(ctx.sampleRate * 0.03)
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+  const d = buf.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3)
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  const bp = ctx.createBiquadFilter()
+  bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 3
+  const g = ctx.createGain(); g.gain.value = peak * 2.2
+  src.connect(bp); bp.connect(g); g.connect(out)
+  src.start(at)
+}
 
-    const overtone = ctx.createOscillator()
-    overtone.type = 'sine'
-    overtone.frequency.value = note.freq * 2
-    const overtoneGain = ctx.createGain()
-    overtoneGain.gain.value = 0.25
-    overtone.connect(overtoneGain)
-    overtoneGain.connect(env)
-
-    fundamental.start(start)
-    overtone.start(start)
-    fundamental.stop(stop)
-    overtone.stop(stop)
+function scheduleChime(ctx: Ctx, level: number): void {
+  const t = ctx.currentTime + 0.01
+  // A gentle low-pass keeps every tone soft rather than piercing.
+  const lp = ctx.createBiquadFilter()
+  lp.type = 'lowpass'; lp.frequency.value = 4200
+  lp.connect(ctx.destination)
+  const p = 0.24 * level
+  switch (tone) {
+    case 'pop': // a soft bubble pop: one short note gliding down
+      voice(ctx, lp, { type: 'sine', f0: 720, f1: 360, at: t, dur: 0.14, peak: p, glide: 0.08 })
+      voice(ctx, lp, { type: 'triangle', f0: 1440, f1: 720, at: t, dur: 0.06, peak: p * 0.2, glide: 0.05 })
+      break
+    case 'marimba': // one warm wooden note with its 4x partial dying fast
+      voice(ctx, lp, { type: 'sine', f0: 523.25, at: t, dur: 0.38, peak: p })
+      voice(ctx, lp, { type: 'sine', f0: 2093, at: t, dur: 0.05, peak: p * 0.35 })
+      break
+    case 'droplet': // a quick upward water drop
+      voice(ctx, lp, { type: 'sine', f0: 420, f1: 1250, at: t, dur: 0.16, peak: p, glide: 0.07 })
+      break
+    case 'bell': // one low, slow bell (inharmonic partials), no second note
+      voice(ctx, lp, { type: 'sine', f0: 392, at: t, dur: 1.1, peak: p * 0.8 })
+      voice(ctx, lp, { type: 'sine', f0: 392 * 2.76, at: t, dur: 0.5, peak: p * 0.22 })
+      voice(ctx, lp, { type: 'sine', f0: 392 * 5.4, at: t, dur: 0.2, peak: p * 0.08 })
+      break
+    case 'glass': // a light clink
+      voice(ctx, lp, { type: 'sine', f0: 1567.98, at: t, dur: 0.45, peak: p * 0.55 })
+      voice(ctx, lp, { type: 'sine', f0: 1567.98 * 2.32, at: t, dur: 0.15, peak: p * 0.15 })
+      break
+    case 'tap': // a tiny wooden tick
+      noiseTap(ctx, lp, t, p)
+      voice(ctx, lp, { type: 'sine', f0: 880, f1: 660, at: t, dur: 0.05, peak: p * 0.4 })
+      break
   }
 }
 

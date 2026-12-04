@@ -515,3 +515,10 @@ html[data-reduce-motion='true'] .spinner {
 .next-beta-knob { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 150ms; }
 .next-beta-switch.is-on .next-beta-knob { transform: translateX(20px); }
 .next-beta-switch:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+/* Notification sound picker (Settings > Notifications) */
+.tone-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tone-chip { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--ds-border, var(--border, #ccc)); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.tone-chip:hover:not(:disabled) { border-color: var(--ds-accent, var(--accent, #d81b60)); }
+.tone-chip.is-on { background: var(--ds-accent, var(--accent, #d81b60)); border-color: transparent; color: var(--ds-accent-contrast, #fff); }
+.tone-chip:disabled { opacity: .5; cursor: default; }
