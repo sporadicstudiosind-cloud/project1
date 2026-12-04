@@ -50,10 +50,10 @@ function Card({ def, scheme, live, gate, active, busy, onPick }: {
       <button type="button" className={`tp-card${active ? ' is-active' : ''}${locked ? ' is-locked' : ''}`} data-testid={`theme-${def.id}`}
         aria-pressed={active} disabled={locked || busy} onClick={onPick}>
         <Preview def={def} scheme={scheme} live={live} />
-        {locked && <span className="tp-lock" aria-hidden="true"><Icon name="lock" size={18} /></span>}
         <span className="tp-name">
           {def.name}
           {def.kind === 'ultra' && <span className="tp-tag">ULTRA</span>}
+          {locked && <span className="tp-lock" aria-label="Locked"><Icon name="lock" size={14} /></span>}
           {active && <span className="tp-check" aria-label="In use"><Icon name="check" size={14} /></span>}
         </span>
         <span className="tp-blurb">{def.blurb}</span>

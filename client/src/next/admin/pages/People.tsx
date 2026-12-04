@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Avatar, Badge, Button, Icon, Input, Switch } from '../../../ds'
 import { adminApi, adminUx2Api, type UserFilter } from '../../../adminApi'
-import { errorMessage } from '../../../api'
+
 import { assignableRoles, can, canActOn, ROLE_LABEL, useSafety } from '../../../components/admin/access'
 import { VerifiedTick } from '../../../components/VerifiedTick'
 import type { AdminUser, BulkUserAction, Me, UserRole } from '../../../types'
@@ -188,4 +188,3 @@ export function People({ me, onOpenUser }: { me: Me; onOpenUser: (id: number) =>
     </div>
   )
 }
-export { errorMessage }

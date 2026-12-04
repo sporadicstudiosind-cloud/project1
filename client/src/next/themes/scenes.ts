@@ -66,7 +66,7 @@ function aurora(): Scene {
       c.fillStyle = sky; c.fillRect(0, 0, w, h)
       c.globalCompositeOperation = 'lighter'
       const rib = [col.c, col.a, col.b, col.g1]
-      const step = Math.max(6, Math.round(w / 140))
+      const step = 3
       for (let i = 0; i < rib.length; i++) {
         const base = h * (0.22 + i * 0.1), amp = h * (0.07 + energy * 0.06 + surge * 0.05)
         for (let x = 0; x <= w; x += step) {
