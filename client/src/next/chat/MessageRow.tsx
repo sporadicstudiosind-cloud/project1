@@ -28,6 +28,10 @@ import { EditedButton } from '../../components/chat/EditHistory'
 import { DeletedContent } from '../../components/chat/DeletedContent'
 import { SuggestionVotes } from '../../components/chat/SuggestionVotes'
 import { openReplies } from '../../components/chat/RepliesSheet'
+import { FloatMenu, type Anchor, type MenuItemDef } from '../shell/FloatMenu'
+
+/** Phones use the bottom-sheet menu; everything wider gets a menu at the pointer that never leaves the screen. */
+const phoneLayout = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 600px)').matches
 import { useLongPress } from '../../components/chat/MessageMenu'
 import { ReportMessageButton } from '../../components/moderation/ReportMessage'
 import { canPinIn, reactorNames } from '../../components/MessageExtras'
@@ -119,6 +123,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(msg.body)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [floatAt, setFloatAt] = useState<Anchor | null>(null)
   const [reactOpen, setReactOpen] = useState(false)
   const [reactFull, setReactFull] = useState(false)
   const [place, setPlace] = useState<'top' | 'bottom'>('bottom')
@@ -170,7 +175,11 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
     if (!row || !list) return
     setPlace(row.getBoundingClientRect().top - list.getBoundingClientRect().top > 320 ? 'top' : 'bottom')
   }
-  const openMenu = () => { choosePlace(); setReactOpen(false); setMenuOpen(true) }
+  const openMenu = () => {
+    setReactOpen(false)
+    if (!phoneLayout()) { const el = rootRef.current?.querySelector<HTMLElement>('[data-testid="message-more"]') ?? rootRef.current; if (el) setFloatAt(el); return }
+    choosePlace(); setMenuOpen(true)
+  }
   const openReact = () => { choosePlace(); setMenuOpen(false); setReactFull(false); setReactOpen(true) }
 
   const startEdit = () => { setMenuOpen(false); setEditText(msg.body); setEditing(true) }
@@ -243,6 +252,8 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
     if (!hasActions || !rootRef.current?.contains(target)) return
     if (target.closest?.('a,input,textarea,audio,video,[contenteditable="true"],.nx-chip')) return
     e.preventDefault()
+    // Desktop: the menu opens where you clicked and always stays fully on screen. Phones keep the bottom sheet.
+    if (!phoneLayout()) { setReactOpen(false); setMenuOpen(false); setFloatAt({ x: e.clientX, y: e.clientY }); return }
     openMenu()
   }
 
@@ -484,7 +495,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
       </div>
 
       {hasActions && (
-        <div className="nx-actions ds-glass" role="toolbar" aria-label="Message actions" data-testid="message-actions" data-open={menuOpen || reactOpen ? '' : undefined}>
+        <div className="nx-actions ds-glass" role="toolbar" aria-label="Message actions" data-testid="message-actions" data-open={menuOpen || reactOpen || floatAt ? '' : undefined}>
           {!readOnly && (
             <Popover placement={placement} open={reactOpen} onOpenChange={(o) => { if (o) choosePlace(); setReactOpen(o); if (o) setReactFull(false) }}
               trigger={(p) => <IconButton label="React" size="sm" data-testid="message-react" {...p}><Icon name="smile" size={16} /></IconButton>}>
@@ -508,31 +519,53 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           {!readOnly && !mine && <span ref={reportRef} style={{ display: 'inline-flex' }}><ReportMessageButton conversationId={conv.id} messageId={msg.id} /></span>}
           {canChange && <IconButton label="Edit" size="sm" data-testid="message-edit" onClick={startEdit}><Icon name="edit" size={16} /></IconButton>}
           {canChange && <IconButton label="Delete" size="sm" data-testid="message-delete" onClick={() => setConfirm('delete')}><Icon name="trash" size={16} /></IconButton>}
-          <Popover placement={placement} role="menu" open={menuOpen} onOpenChange={(o) => { if (o) choosePlace(); setMenuOpen(o) }}
-            trigger={(p) => <IconButton label="More actions" size="sm" data-testid="message-more" {...p}><Icon name="more" size={16} /></IconButton>}>
-            <div className="nx-pop">
-              {showQuick && (
-                <div className="nx-quick" role="group" aria-label="Quick reactions">
-                  {quickReactions().map((e) => (
-                    <button key={e} type="button" data-testid="quick-react" aria-label={`React ${e}`} onClick={() => { recordEmojiUse(e); toggleReaction(e) }}>{e}</button>
+          {phoneLayout() ? (
+            <Popover placement={placement} role="menu" open={menuOpen} onOpenChange={(o) => { if (o) choosePlace(); setMenuOpen(o) }}
+              trigger={(p) => <IconButton label="More actions" size="sm" data-testid="message-more" {...p}><Icon name="more" size={16} /></IconButton>}>
+              <div className="nx-pop">
+                {showQuick && (
+                  <div className="nx-quick" role="group" aria-label="Quick reactions">
+                    {quickReactions().map((e) => (
+                      <button key={e} type="button" data-testid="quick-react" aria-label={`React ${e}`} onClick={() => { recordEmojiUse(e); toggleReaction(e) }}>{e}</button>
+                    ))}
+                  </div>
+                )}
+                <div className="ds-menu">
+                  {visible.map((it, i) => (
+                    <div key={it.id} style={{ display: 'contents' }}>
+                      {(it.id === 'delete' || it.id === 'purge') && i > 0 && <div className="ds-menu-sep" role="separator" />}
+                      <button type="button" role="menuitem" data-testid={`msg-action-${it.id}`} className={cx('ds-menu-item', it.danger && 'ds-menu-item--danger')} onClick={() => runAction(it.id)}>
+                        {it.icon}{it.label}
+                      </button>
+                    </div>
                   ))}
                 </div>
-              )}
-              <div className="ds-menu">
-                {visible.map((it, i) => (
-                  <div key={it.id} style={{ display: 'contents' }}>
-                    {(it.id === 'delete' || it.id === 'purge') && i > 0 && <div className="ds-menu-sep" role="separator" />}
-                    <button type="button" role="menuitem" data-testid={`msg-action-${it.id}`} className={cx('ds-menu-item', it.danger && 'ds-menu-item--danger')} onClick={() => runAction(it.id)}>
-                      {it.icon}{it.label}
-                    </button>
-                  </div>
-                ))}
               </div>
-            </div>
-          </Popover>
+            </Popover>
+          ) : (
+            <IconButton label="More actions" size="sm" data-testid="message-more" aria-haspopup="menu" aria-expanded={!!floatAt}
+              onClick={(e) => { const el = e.currentTarget; setReactOpen(false); setFloatAt((a) => (a ? null : el)) }}>
+              <Icon name="more" size={16} />
+            </IconButton>
+          )}
         </div>
       )}
 
+      {!ghost && floatAt && (
+        <FloatMenu anchor={floatAt} label="Message actions" onClose={() => setFloatAt(null)}
+          header={showQuick ? (
+            <div className="nx-quick" role="group" aria-label="Quick reactions">
+              {quickReactions().map((e) => (
+                <button key={e} type="button" data-testid="quick-react" aria-label={`React ${e}`} onClick={() => { setFloatAt(null); recordEmojiUse(e); toggleReaction(e) }}>{e}</button>
+              ))}
+            </div>
+          ) : undefined}
+          items={visible.flatMap((it, i): MenuItemDef[] => [
+            ...((it.id === 'delete' || it.id === 'purge') && i > 0 ? [{ id: `sep-${it.id}`, label: '', separator: true }] : []),
+            { id: it.id, label: it.label, icon: it.icon, danger: it.danger, testid: `msg-action-${it.id}`, onSelect: () => runAction(it.id) },
+          ])}
+        />
+      )}
       {!ghost && forwardOpen && !readOnly && <ForwardDialog messageId={msg.id} onClose={() => setForwardOpen(false)} />}
       {!ghost && reactorsOpen && <ReactorsDialog msg={msg} conv={conv} me={me} onClose={() => setReactorsOpen(false)} />}
       {!ghost && lightboxOpen && msg.attachment && <Lightbox conversationId={conv.id} messageId={msg.id} onClose={() => setLightboxOpen(false)} />}

@@ -23,7 +23,7 @@ export interface MenuItemDef {
  * A menu in a portal, positioned from an anchor element or a point (right click). Uses the ds menu look
  * (ds-popover / ds-menu-item), but can carry data-testids, and is never clipped by a scrolling list.
  */
-export function FloatMenu({ anchor, onClose, label, items, children }: { anchor: Anchor; onClose: () => void; label: string; items?: MenuItemDef[]; children?: ReactNode }) {
+export function FloatMenu({ anchor, onClose, label, items, children, header }: { anchor: Anchor; onClose: () => void; label: string; items?: MenuItemDef[]; children?: ReactNode; header?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
 
@@ -31,23 +31,23 @@ export function FloatMenu({ anchor, onClose, label, items, children }: { anchor:
     const el = ref.current
     if (!el) return
     const w = el.offsetWidth
-    const h = el.offsetHeight
     const vw = window.innerWidth
     const vh = window.innerHeight
+    const h = Math.min(el.scrollHeight, vh - 16) // a menu taller than the window scrolls inside itself
     let x: number
     let y: number
     if (anchor instanceof HTMLElement) {
       const r = anchor.getBoundingClientRect()
       x = r.right - w
       y = r.bottom + 8
-      if (y + h > vh - 8) y = Math.max(8, r.top - h - 8)
+      if (y + h > vh - 8) y = r.top - h - 8 >= 8 ? r.top - h - 8 : Math.max(8, vh - h - 8)
     } else {
       x = anchor.x
       y = anchor.y
       if (y + h > vh - 8) y = Math.max(8, vh - h - 8)
     }
     x = Math.max(8, Math.min(x, vw - w - 8))
-    setStyle({ position: 'fixed', top: y, left: x })
+    setStyle({ position: 'fixed', top: y, left: x, maxHeight: vh - 16, overflowY: 'auto' })
   }, [anchor, items?.length])
 
   useLayoutEffect(() => {
@@ -79,6 +79,7 @@ export function FloatMenu({ anchor, onClose, label, items, children }: { anchor:
 
   return createPortal(
     <div ref={ref} className="ds-root nx-floatmenu ds-popover ds-glass" style={style} role="menu" aria-label={label} onKeyDown={onKey}>
+      {header}
       {items && (
         <div className="ds-menu">
           {items.filter((it) => !it.hidden).map((it) =>

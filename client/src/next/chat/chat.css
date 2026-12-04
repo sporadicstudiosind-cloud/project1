@@ -234,3 +234,33 @@
    reversed layout already keeps your place, and the code handles the one case it doesn't (new message while scrolled up). */
 .nx-list { display: flex; flex-direction: column-reverse; overflow-anchor: none; -webkit-overflow-scrolling: touch; }
 .nx-list-inner { flex: none; min-width: 0; }
+
+/* Hover actions sit in the empty space beside the bubble (right of their messages, left of mine), vertically centred,
+   instead of over the message text or the message above. */
+@media (hover: hover) and (min-width: 601px) {
+  .nx-msg--them .nx-actions { left: auto; right: var(--ds-space-2); }
+  .nx-msg--me .nx-actions { right: auto; left: var(--ds-space-2); }
+  .nx-actions { top: 50%; transform: translateY(-50%) scale(0.96); }
+  .nx-actions[data-open], .nx-msg:hover > .nx-actions, .nx-msg:focus-within > .nx-actions { transform: translateY(-50%); }
+}
+
+/* Bubble tails: the last bubble of a run (or a lone one) gets a small curved tail on the sender's side. */
+.ds-bubble { position: relative; }
+.ds-bubble--me:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media) { border-bottom-right-radius: 4px; }
+.ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media) { border-bottom-left-radius: 4px; }
+.ds-bubble--me:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after,
+.ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after {
+  content: ''; position: absolute; bottom: 0; width: 12px; height: 14px; pointer-events: none;
+}
+.ds-bubble--me:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after {
+  right: -6px; background: color-mix(in srgb, var(--ds-bubble-me) 80%, var(--ds-accent-2));
+  -webkit-mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px); mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
+}
+.ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after {
+  left: -6px; background: var(--ds-bubble-them);
+  -webkit-mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px); mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px);
+}
+/* In melted groups the colour comes from the background layer; the crisp text layer draws no tail. */
+.ds-bubble-layer--fg .ds-bubble::after { display: none !important; }
+/* room for the tail beside my bubbles at the list edge */
+.nx-msg--me .nx-col { margin-right: 8px; }
