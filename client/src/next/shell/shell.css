@@ -205,3 +205,10 @@
   .nx-dock-wrap { display: none; }
   .nx-pane { padding-bottom: env(safe-area-inset-bottom); }
 }
+/* Mobile drawer: clip to its width so the user bar (settings gear), folder tabs and header actions fit on screen. */
+@media (max-width: 767px) {
+  .nx-nav.is-drawer { overflow: hidden; box-shadow: var(--ds-shadow-3); }
+  .nx-nav.is-drawer .nx-sidebar { min-width: 0; max-width: calc(100% - var(--nx-rail)); overflow: hidden; background: var(--ds-surface); }
+  .nx-nav.is-drawer .nx-folders { overflow-x: auto; scrollbar-width: none; }
+  .nx-nav.is-drawer .nx-folder { flex: 0 0 auto; padding: 0 10px; }
+}

@@ -26,6 +26,13 @@ for (const [name, opts] of [
     const state = await setup.storageState(); await setup.close();
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
     const pg = await ctx.newPage(); await pg.goto('/');
+    if (name === 'phone') {
+      await pg.waitForTimeout(1500);
+      await pg.locator('.nx-topbar button').first().click().catch(() => {});
+      await pg.waitForTimeout(600);
+      await pg.screenshot({ path: 'docs/screenshots/1.5-app/phone-drawer.png' });
+      await pg.locator('.nx-scrim').click({ position: { x: 380, y: 400 } }).catch(() => {});
+    }
     await pg.waitForTimeout(2500);
     const out = `docs/screenshots/1.5-app/${name}`;
     await pg.screenshot({ path: `${out}-home.png` });
