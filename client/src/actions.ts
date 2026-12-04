@@ -19,9 +19,10 @@ import { setLatestAnnouncementId } from './announce' // ---- announcements ----
 
 const PAGE_SIZE = 50
 /** ---- spectate ---- the conversation is the one being watched read-only (not a member; see spectate.ts). */
-const isSpectating = (id: number) => store.getState().spectate?.conversation.id === id && !store.getState().conversations[id]
+const isSpectating = (id: number) => store.getState().spectate?.conversation.id === id && (!store.getState().conversations[id] || viewAsActive())
 
 async function refreshConversations(): Promise<void> {
+  if (viewAsActive()) return // view-as shows the target's list; a resync must not swap the admin's own list back in
   const { conversations } = await api.listConversations()
   store.dispatch({ type: 'conversations', list: conversations })
   // Initial load, resync and reconnect all pass through here: mark what we just received as delivered.

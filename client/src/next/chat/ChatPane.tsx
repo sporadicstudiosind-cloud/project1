@@ -11,6 +11,7 @@ import type { Conversation, Member, Message } from '../../types'
 import { UserLink } from '../../components/UserLink'
 import { SeenByStack } from '../../components/SeenByStack'
 import { fetchSeen } from '../shell/folders'
+import { viewAsActive } from '../../viewAs'
 import { BlockedNotice } from '../../components/ChatMenu'
 import { ConnectionBanner } from '../../components/chat/ConnectionBanner'
 import { RepliesSheetHost } from '../../components/chat/RepliesSheet'
@@ -88,7 +89,8 @@ function HistorySkeleton() {
 export function ChatPane({ conversationId }: { conversationId: string | number }) {
   const id = Number(conversationId)
   const state = useAppState()
-  const spectating = state.spectate?.conversation.id === id && !state.conversations[id]
+  // In view-as the target's chats are in the store too, but they must still open read-only through spectate.
+  const spectating = state.spectate?.conversation.id === id && (!state.conversations[id] || viewAsActive())
   const conv: Conversation | undefined = state.conversations[id] ?? (state.spectate?.conversation.id === id ? state.spectate.conversation : undefined)
   const me = state.me
 

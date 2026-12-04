@@ -5,7 +5,7 @@ import { actions } from '../actions'
 import { useFlagBadge } from '../modstate'
 import { getEffectsPref } from '../motion'
 import { SPECTATE_EVENT, startSpectate, stopSpectate, type SpectateRequest } from '../spectate'
-import { startViewAs, VIEW_AS_EVENT } from '../viewAs'
+import { VIEW_AS_EVENT } from '../viewAs'
 import { errorMessage } from '../api'
 import { toast } from '../ui'
 import type { Dialog, Me } from '../types'
@@ -119,12 +119,8 @@ export default function NextApp({ me }: { me: Me }) {
       setDialog(null); setNavOpen(false)
       startSpectate(d.conversationId, d.reason).catch((err) => toast.error(errorMessage(err)))
     }
-    const onViewAs = (e: Event) => {
-      const id = (e as CustomEvent<number>).detail
-      if (!id) return
-      setDialog(null)
-      startViewAs(id).catch((err) => toast.error(errorMessage(err)))
-    }
+    // View-as is started by App (always mounted); here it only closes the 1.5 dialog.
+    const onViewAs = () => { setDialog(null) }
     window.addEventListener(SPECTATE_EVENT, onSpectate)
     window.addEventListener(VIEW_AS_EVENT, onViewAs)
     return () => { window.removeEventListener(SPECTATE_EVENT, onSpectate); window.removeEventListener(VIEW_AS_EVENT, onViewAs) }
