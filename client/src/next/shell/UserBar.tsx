@@ -41,7 +41,7 @@ export function UserBar({ me, onSettings, onNotifs }: Props) {
   return (
     <div className="nx-userbar ds-glass" data-testid="me-card">
       <button type="button" className="nx-userbar-avatar" aria-label="Set your status" aria-haspopup="menu" aria-expanded={menu !== null} data-testid="status-picker" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m ? null : el)) }}>
-        <Avatar name={me.displayName} src={me.avatarUrl ?? undefined} size="md" status={st} />
+        <Avatar name={me.displayName} src={me.avatarUrl ?? undefined} size="md" status={st} color={me.avatarColor} effect={(me as { pfpEffect?: string }).pfpEffect} />
       </button>
       <span className="nx-userbar-text">
         <UserLink userId={me.id} name={me.displayName} variant="name" as="span" testid="me-avatar-profile" className="nx-userbar-name">

@@ -184,3 +184,21 @@ Lead picks 4–6 from this list.
   - Bring back admin quick search, the unsaved-changes guard on every tab, the Overview AI-moderation status card and the 1.4 trend charts.
   - Mount UiHosts only once between the shell and AdminApp.
 - Chat follow-ups: reskin the reused 1.4 pickers and dialogs (emoji, GIF, lightbox, forward, reactors, poll card, etc.) with ds; add copy, link, forward and bookmark icons to ds; mount a single ToastProvider and UiHosts in the shell.
+
+## Owner feedback round (Dec 2026) — status
+Done:
+- One sidebar (rail removed); SillyChat logo morphs into Home on hover; admin button at the top of the sidebar; real cog for settings.
+- Floating dock removed; every chat action lives in the attached Liquid Glass gradient top bar.
+- Home is a feed: "New for you" (unread, @you tag) and "Recent" cards, greeting, quick starts.
+- Circle avatars everywhere; livelier gradient monograms; owner-grantable pfp effects (glow, rainbow, fire, ice, gold, pulse): migration 0042, POST /admin/x/users/:id/pfp-effect, picker in the admin user drawer.
+- Outlines/iridescent rims replaced by gradients (glass, composer, sheets, settings).
+- Admin opens full screen, dropping from the top.
+- Chat info / settings sheets widened to 520px.
+- Composer autofocuses on desktop (not touch, to avoid popping the keyboard).
+- Scroll-up fix: first measurement of a unit above the viewport now compensates for the estimate.
+- Settings now use the 1.5 ThemePicker (Mode, Graphics Lite/Full/MAX, 25 themes, ULTRA effects).
+- ULTRA is an effect layered over any colour theme (per device, gated by the ULTRA unlock); legacy 'ultra' id shows its scene on OG colours.
+- MAX graphics persists across reloads and adds visible extras (flowing top bar, shimmering bubbles, breathing monograms, drifting hero).
+- ULTRA perf on phones: cached colours (no per-frame getComputedStyle), lower canvas resolution, 30fps, no canvas realloc on toolbar resize.
+- Server catalog gained mint, citrus, cocoa (free) so every 1.5 theme saves.
+Still open: unlock toasts, per-chat theme picker restyle, resting-screen wiring, admin quick search, Node backend pfp_effect mirror.

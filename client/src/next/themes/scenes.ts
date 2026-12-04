@@ -18,7 +18,15 @@ let pendingType = 0, pendingSend = 0
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 
+let colCache: Cols | null = null
+/** Theme colours change rarely; reading computed style every frame forces a style recalc (janky scroll on iOS). */
+export function invalidateSceneColors(): void { colCache = null }
 function cols(): Cols {
+  if (colCache) return colCache
+  colCache = readCols()
+  return colCache
+}
+function readCols(): Cols {
   const s = getComputedStyle(document.documentElement)
   const g = (n: string) => s.getPropertyValue(n).trim() || '#888'
   return { bg: g('--ds-bg'), a: g('--ds-accent'), b: g('--ds-accent-2'), c: g('--ds-accent-3'), g1: g('--ds-bg-glow-1'), g2: g('--ds-bg-glow-2') }
@@ -167,16 +175,21 @@ function ensureHost(): HTMLDivElement {
 
 function removeHost() { host?.remove(); host = null; canvas = null }
 
+const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 function size(): { w: number; h: number; dpr: number } {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
-  return { w: Math.ceil(innerWidth * dpr * 0.6), h: Math.ceil(innerHeight * dpr * 0.6), dpr }
+  // Phones: lower internal resolution (the scene is blurry by design) and size to the large viewport so the
+  // iOS URL bar showing/hiding does not resize the canvas mid-scroll.
+  const k = coarse() ? 0.4 : 0.6
+  const h = Math.max(innerHeight, (window.screen?.height ?? 0))
+  return { w: Math.ceil(innerWidth * dpr * k), h: Math.ceil((coarse() ? h : innerHeight) * dpr * k), dpr }
 }
 
 function tick(now: number) {
   if (!running || !canvas) return
   running.raf = requestAnimationFrame(tick)
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
-  if (now - last < 1000 / 40) return // ~40fps cap: scenes are soft, no need for more
+  if (now - last < 1000 / (coarse() ? 30 : 40)) return // fps cap: scenes are soft, no need for more
   last = now
   const c = canvas.getContext('2d'); if (!c) return
   energy = Math.max(0, energy - dt * 0.5)
@@ -221,6 +234,12 @@ export function initScenes(): void {
   window.addEventListener('pointermove', (e) => { px = e.clientX / innerWidth; py = e.clientY / innerHeight }, { passive: true })
   document.addEventListener('visibilitychange', syncScene)
   window.addEventListener('sillychat:motion', syncScene)
-  window.addEventListener('resize', () => { if (canvas) { const s = size(); canvas.width = s.w; canvas.height = s.h } })
+  window.addEventListener('resize', () => {
+    if (!canvas) return
+    const s = size()
+    // Ignore small height-only changes (mobile toolbars); reallocating the canvas clears it and stutters scrolling.
+    if (s.w === canvas.width && Math.abs(s.h - canvas.height) < s.h * 0.25) return
+    canvas.width = s.w; canvas.height = s.h
+  }, { passive: true })
   if (typeof matchMedia === 'function') matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', syncScene)
 }

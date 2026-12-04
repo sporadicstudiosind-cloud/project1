@@ -9,6 +9,8 @@ import { ProfileSection } from '../../components/settings/ProfileSection'
 import { SETTINGS_TABS, type SettingsTab } from '../../components/settings/tabs'
 import type { Conversation, Me } from '../../types'
 import { Button, Sheet } from '../../ds'
+import { ThemePicker } from '../themes'
+import { useServerMeta } from '../../components/shell/meta'
 import '../../components/settings/settings.css'
 import '../../notifcenter.css'
 
@@ -66,6 +68,7 @@ export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: 
 /** Settings: the five 1.4 tabs and their sections, in a ds Sheet. Sections stay mounted so edits survive tab switches. */
 export function SettingsSheet({ me, tab: initial, onClose }: { me: Me; tab: SettingsTab; onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>(initial)
+  const meta = useServerMeta()
   useEffect(() => setTab(initial), [initial])
   return (
     <Sheet open onClose={onClose} title="Settings">
@@ -82,7 +85,7 @@ export function SettingsSheet({ me, tab: initial, onClose }: { me: Me; tab: Sett
           <div role="tabpanel" id="settings-account-panel" aria-labelledby="settings-account-tab" hidden={tab !== 'account'}><AccountSection me={me} onClose={onClose} /></div>
           <div role="tabpanel" id="settings-privacy-panel" aria-labelledby="settings-privacy-tab" hidden={tab !== 'privacy'}><PrivacySection me={me} /></div>
           <div role="tabpanel" id="settings-notifications-panel" aria-labelledby="settings-notifications-tab" hidden={tab !== 'notifications'}><NotificationsSection /></div>
-          <div role="tabpanel" id="settings-appearance-panel" aria-labelledby="settings-appearance-tab" hidden={tab !== 'appearance'}><AppearanceSection me={me} /></div>
+          <div role="tabpanel" id="settings-appearance-panel" aria-labelledby="settings-appearance-tab" hidden={tab !== 'appearance'}><AppearanceSection me={me} themes={<ThemePicker me={me} defaultTheme={meta.defaultTheme ?? undefined} onSaved={(u) => actions.applyUser(u)} />} /></div>
         </div>
       </div>
     </Sheet>

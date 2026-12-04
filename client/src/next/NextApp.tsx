@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { otherMember, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
+import { actions } from '../actions'
+import { useFlagBadge } from '../modstate'
 import { getEffectsPref } from '../motion'
 import { stopSpectate } from '../spectate'
 import type { Dialog, Me } from '../types'
@@ -13,8 +15,6 @@ import { AnnouncementBanner } from '../components/moderation/AnnouncementBanner'
 import { ViewAsBanner } from '../components/ViewAsBanner'
 import { hasConsoleSections } from '../components/admin/AdminConsole'
 import { can } from '../components/admin/access'
-import { WelcomePanel } from '../components/shell/WelcomePanel'
-import { useServerMeta } from '../components/shell/meta'
 import { NewDmDialog } from '../components/NewDmDialog'
 import { NewGroupDialog } from '../components/NewGroupDialog'
 import { DiscoverDialog } from '../components/DiscoverDialog'
@@ -22,17 +22,16 @@ import { SearchModal } from '../components/SearchModal'
 import { SavedDialog } from '../components/SavedDialog'
 import { GroupSettings } from '../components/GroupSettings'
 import { AnnouncementsDialog } from '../components/announce/AnnouncementsDialog'
-import { Sheet, ToastProvider, applyGlassLevel, detectGlassLevel } from '../ds'
+import { ToastProvider, applyGlassLevel, detectGlassLevel } from '../ds'
 import { ChatPane } from './chat/ChatPane'
-import { ChatDock } from './shell/ChatDock'
 import { ChatInfoSheet } from './shell/ChatInfoSheet'
 import { useCollapsed, setCollapsed, useIsMobile } from './shell/hooks'
-import { Rail } from './shell/Rail'
 import { NotificationsSheet, PinnedSheet, SettingsSheet } from './shell/Sheets'
 import { NextSidebar } from './shell/Sidebar'
 import { TopBar } from './shell/TopBar'
+import { HomeFeed } from './shell/HomeFeed'
 import { UserBar } from './shell/UserBar'
-import { useApplyTheme, storedThemeId } from './themes'
+import { useApplyTheme, storedThemeId, loadThemeState, themeGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
 import './shell/shell.css'
 
 // The admin app is another agent's file; accept a default or a named export.
@@ -50,15 +49,15 @@ type NextDialog = Dialog | { kind: 'pinned' } | { kind: 'notifs' }
 function motionTier(me: Me): 'lite' | 'full' | 'max' {
   const v = (me as unknown as { motion?: string }).motion
   let stored: string | null = null
-  try { stored = localStorage.getItem('sc-motion') } catch { /* ignore */ }
-  const pick = v ?? stored
+  try { stored = localStorage.getItem('sillychat-next-motion') ?? localStorage.getItem('sc-motion') } catch { /* ignore */ }
+  const pick = stored ?? v
   if (pick === 'lite' || pick === 'full' || pick === 'max') return pick
   return getEffectsPref() === 'lite' ? 'lite' : 'full'
 }
 
 export default function NextApp({ me }: { me: Me }) {
   const state = useAppState()
-  const meta = useServerMeta()
+  const flags = useFlagBadge()
   const mobile = useIsMobile()
   const collapsedPref = useCollapsed()
   const collapsed = collapsedPref && !mobile
@@ -80,6 +79,14 @@ export default function NextApp({ me }: { me: Me }) {
     document.documentElement.dataset.motion = tier
     applyGlassLevel(detectGlassLevel())
   }, [tier])
+
+  // Drop ULTRA / MAX left on this device after an unlock was taken away.
+  useEffect(() => {
+    loadThemeState().then((s) => {
+      if (storedUltra() !== 'off' && !themeGate(s, 'ultra').unlocked) applyUltra('off')
+      if (document.documentElement.dataset.motion === 'max' && !maxGate(s).unlocked) applyMotion('full')
+    }, () => undefined)
+  }, [])
 
   const openSettings = useCallback((t?: SettingsTab) => setSettings((p) => ({ tab: t ?? 'profile', seq: (p?.seq ?? 0) + 1 })), [])
   useSettingsEvents(openSettings)
@@ -124,18 +131,10 @@ export default function NextApp({ me }: { me: Me }) {
         <div className="nx-shell">
           {mobile && navOpen && <div className="nx-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />}
           <div className={`nx-nav${mobile ? ' is-drawer' : ''}${navOpen ? ' is-open' : ''}`}>
-            <Rail
-              tab={tab}
-              activeChat={!!active}
-              onTab={setTab}
-              onDiscover={() => { setDialog({ kind: 'discover' }); setNavOpen(false) }}
-              showAdmin={showAdmin}
-              adminBadge={can(me, 'review_flags')}
-              onAdmin={() => { setDialog({ kind: 'admin' }); setNavOpen(false) }}
-              onPick={() => undefined}
-            />
             <div className="nx-sidebar" data-collapsed={collapsed ? '' : undefined} inert={collapsed}>
-              <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => setNavOpen(false)} />
+              <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => setNavOpen(false)}
+                onHome={() => { void actions.openConversation(null); setNavOpen(false) }} homeActive={!active}
+                showAdmin={showAdmin} adminCount={can(me, 'review_flags') ? flags : 0} onAdmin={() => { setDialog({ kind: 'admin' }); setNavOpen(false) }} />
               <UserBar me={me} onSettings={(t) => openSettings(t)} onNotifs={() => setDialog({ kind: 'notifs' })} />
             </div>
           </div>
@@ -153,24 +152,17 @@ export default function NextApp({ me }: { me: Me }) {
                 onSearch={() => setDialog({ kind: 'search' })}
                 onPinned={() => setDialog({ kind: 'pinned' })}
                 onExitSpectate={stopSpectate}
+                blocked={blocked}
+                staff={staff}
+                onDialog={onDialog}
               />
               <div className="nx-pane">
                 {active ? (
                   <ChatPane key={active.id} conversationId={active.id} />
                 ) : (
-                  <WelcomePanel
-                    appName={meta.appName}
-                    welcomeMessage={meta.welcomeMessage}
-                    onNewDm={() => setDialog({ kind: 'newDm' })}
-                    onNewGroup={() => setDialog({ kind: 'newGroup' })}
-                    onSwitcher={() => setDialog({ kind: 'search' })}
-                    onShortcuts={() => undefined}
-                  />
+                  <HomeFeed me={me} onDialog={(kind) => setDialog({ kind })} />
                 )}
               </div>
-              {active && !spectateConv && (
-                <ChatDock conv={active} meId={me.id} blocked={blocked} staff={staff} onDialog={onDialog} onPinned={() => setDialog({ kind: 'pinned' })} />
-              )}
             </div>
           </main>
         </div>
@@ -182,11 +174,9 @@ export default function NextApp({ me }: { me: Me }) {
         <NotificationsSheet open={dialog?.kind === 'notifs'} onClose={close} />
         {dialog?.kind === 'pinned' && active && <PinnedSheet conv={active} onClose={close} />}
         {dialog?.kind === 'admin' && (
-          <Sheet open onClose={close} title="Admin">
-            <Suspense fallback={<p className="nx-muted-text">Loading admin…</p>}>
-              <AdminApp me={me} onClose={close} initialUserId={dialog.userId} />
-            </Suspense>
-          </Sheet>
+          <Suspense fallback={<div className="nx-admin-loading nx-muted-text" role="status">Loading admin…</div>}>
+            <AdminApp me={me} onClose={close} initialUserId={dialog.userId} />
+          </Suspense>
         )}
         {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
         {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}

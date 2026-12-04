@@ -4,8 +4,8 @@ import { api, errorMessage } from '../../api'
 import { useResolvedTheme, useThemeSetting, type ThemeSetting } from '../../theme'
 import type { ThemeInfo, ThemeState } from '../../palette'
 import type { Me } from '../../types'
-import { applyMotion, storedMotion } from './apply'
-import { DEFAULT_THEME_ID, REGULAR_THEMES, ULTRA_THEMES, type ThemeDef } from './data'
+import { applyMotion, applyUltra, storedMotion, storedUltra, type UltraFx } from './apply'
+import { DEFAULT_THEME_ID, REGULAR_THEMES, ULTRA_GATE_ID, ULTRA_THEMES, themeDef, type ThemeDef } from './data'
 import { maxGate, themeGate, useApplyTheme, useThemeState } from './state'
 import { previewTokens } from './tokens'
 import './themes.css'
@@ -23,8 +23,9 @@ export interface ThemePickerProps {
 
 const MODES: { id: ThemeSetting; label: string }[] = [{ id: 'system', label: 'System' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]
 
-function Preview({ def, scheme, live }: { def: ThemeDef; scheme: Scheme; live: boolean }) {
-  const style = useMemo(() => previewTokens(def.id, scheme) as CSSProperties, [def.id, scheme])
+function Preview({ def, scheme, live, colorId }: { def: ThemeDef; scheme: Scheme; live: boolean; colorId?: string }) {
+  const cid = colorId ?? def.id
+  const style = useMemo(() => previewTokens(cid, scheme) as CSSProperties, [cid, scheme])
   return (
     <div className={`tp-preview${def.kind === 'ultra' ? ` tp-scene tp-scene--${def.scene}` : ''}${live ? ' is-live' : ''}`} style={style} aria-hidden="true">
       <i className="tp-glow tp-glow--1" /><i className="tp-glow tp-glow--2" />
@@ -76,10 +77,31 @@ function Card({ def, scheme, live, gate, active, busy, onPick }: {
   )
 }
 
+function EffectCard({ def, colorId, scheme, live, locked, active, onPick }: {
+  def: ThemeDef | null; colorId: string; scheme: Scheme; live: boolean; locked: boolean; active: boolean; onPick: () => void
+}) {
+  const base = themeDef(colorId)
+  return (
+    <li className="tp-item">
+      <button type="button" className={`tp-card${active ? ' is-active' : ''}${locked ? ' is-locked' : ''}`} data-testid={`ultra-${def?.scene ?? 'off'}`}
+        aria-pressed={active} disabled={locked} onClick={onPick}>
+        <Preview def={def ?? base} colorId={colorId} scheme={scheme} live={live} />
+        <span className="tp-name">
+          {def ? def.name : 'Off'}
+          {def && <span className="tp-tag">ULTRA</span>}
+          {locked && <span className="tp-lock" aria-label="Locked"><Icon name="lock" size={14} /></span>}
+          {active && <span className="tp-check" aria-label="In use"><Icon name="check" size={14} /></span>}
+        </span>
+        <span className="tp-blurb">{def ? def.blurb : 'Just your theme, no live scene.'}</span>
+      </button>
+    </li>
+  )
+}
+
 const MOTION_COPY: Record<MotionTier, string> = {
   lite: 'Minimal motion and solid surfaces. Easiest on battery and slow devices.',
   full: 'Smooth motion and adaptive glass.',
-  max: 'Animations everywhere, the glassiest look, and live ULTRA scenes at full tilt.',
+  max: 'MAX graphics: animations everywhere, the glassiest look, shimmering bubbles and ULTRA scenes at full tilt.',
 }
 
 export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo }: ThemePickerProps) {
@@ -95,6 +117,16 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
   useApplyTheme(activeId)
 
   const max = maxGate(state)
+  const ultraGate = themeGate(state, ULTRA_GATE_ID)
+  const [fx, setFx] = useState<UltraFx>(storedUltra)
+  useEffect(() => { if (state && fx !== 'off' && !ultraGate.unlocked) { applyUltra('off'); setFx('off') } }, [state, fx, ultraGate.unlocked])
+  // Colours always come from a regular theme; a legacy ULTRA theme id shows as OG.
+  const colorId = themeDef(activeId).kind === 'ultra' ? DEFAULT_THEME_ID : activeId
+  const pickFx = (v: UltraFx) => {
+    if (v !== 'off' && !ultraGate.unlocked) return
+    applyUltra(v); setFx(v)
+    if (themeDef(activeId).kind === 'ultra') void pick(DEFAULT_THEME_ID)
+  }
   // A MAX setting left over from a grant that was removed drops back to Full once the server has answered.
   useEffect(() => { if (state && tier === 'max' && !max.unlocked) { applyMotion('full'); setTier('full') } }, [state, tier, max.unlocked])
   const live = tier !== 'lite'
@@ -110,7 +142,7 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
 
   const grid = (list: ThemeDef[]) => (
     <ul className="tp-grid">
-      {list.map((d) => <Card key={d.id} def={d} scheme={scheme} live={live} gate={themeGate(state, d.id)} active={activeId === d.id} busy={busy} onPick={() => void pick(d.id)} />)}
+      {list.map((d) => <Card key={d.id} def={d} scheme={scheme} live={live} gate={themeGate(state, d.id)} active={colorId === d.id} busy={busy} onPick={() => void pick(d.id)} />)}
     </ul>
   )
 
@@ -122,8 +154,8 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
           <Tabs aria-label="Colour mode" tabs={MODES.map((m) => ({ id: m.id, label: m.label }))} value={mode} onChange={(v) => setMode(v as ThemeSetting)} />
         </div>
         <div className="tp-ctl" data-testid="motion-tier">
-          <div className="tp-ctl-head"><strong>Motion</strong><span>{MOTION_COPY[tier]}</span></div>
-          <div className="tp-tiers" role="radiogroup" aria-label="Motion tier">
+          <div className="tp-ctl-head"><strong>Graphics</strong><span>{MOTION_COPY[tier]}</span></div>
+          <div className="tp-tiers" role="radiogroup" aria-label="Graphics level">
             {(['lite', 'full', 'max'] as MotionTier[]).map((t) => {
               const locked = t === 'max' && !max.unlocked
               return (
@@ -146,8 +178,15 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
       <h3 className="tp-h">Themes <small>{REGULAR_THEMES.length} to choose from, each with light and dark</small></h3>
       {grid(REGULAR_THEMES)}
 
-      <h3 className="tp-h">ULTRA <small>Live scenes that react when you type and send. {live ? '' : 'Switch motion to Full or MAX to see them move.'}</small></h3>
-      {grid(ULTRA_THEMES)}
+      <h3 className="tp-h">ULTRA effects <small>A live scene layered over any theme above, in that theme's colours. It reacts when you type and send. {live ? '' : 'Switch Graphics to Full or MAX to see it move.'}</small></h3>
+      {!ultraGate.unlocked && state && <p className="tp-unlock">ULTRA unlocks when you earn every achievement, or when staff gift it to you.</p>}
+      <ul className="tp-grid" data-testid="ultra-effects">
+        <EffectCard def={null} colorId={colorId} scheme={scheme} live={live} locked={false} active={fx === 'off' && themeDef(activeId).kind !== 'ultra'} onPick={() => pickFx('off')} />
+        {ULTRA_THEMES.map((d) => (
+          <EffectCard key={d.id} def={d} colorId={colorId} scheme={scheme} live={live} locked={!ultraGate.unlocked}
+            active={fx === d.scene || (themeDef(activeId).kind === 'ultra' && themeDef(activeId).scene === d.scene)} onPick={() => pickFx(d.scene!)} />
+        ))}
+      </ul>
     </div>
   )
 }

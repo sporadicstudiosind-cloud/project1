@@ -28,7 +28,8 @@ const ROLE_COPY: Record<UserRole, string> = {
   user: 'They lose access to the admin console at once.',
 }
 const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
-type Detail = AdminUser & { nextAccess?: boolean }
+type Detail = AdminUser & { nextAccess?: boolean; pfpEffect?: string | null }
+const PFP_FX = ['glow', 'rainbow', 'fire', 'ice', 'gold', 'pulse'] as const
 
 export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; onClose: () => void }) {
   const detail = useLoad(() => adminApi.user(userId), [userId])
@@ -46,6 +47,7 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   const [showAlts, setShowAlts] = useState(false)
   const [showTimeline, setShowTimeline] = useState(false)
   const [nextAccess, setNextAccess] = useState<boolean | null>(null)
+  const [fx, setFx] = useState<string | null | undefined>(undefined)
 
   useEffect(() => { if (user) { setName(user.displayName); setHandle(user.username); setNextAccess(user.nextAccess ?? null) } }, [user?.id, user?.displayName, user?.username]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,6 +100,10 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
     const r = await run(() => adminApi.deleteUser(userId, a.reason || undefined), 'Account deleted')
     if (r !== undefined) onClose()
   }
+  const setEffect = async (e: string | null) => {
+    const r = await run(() => xApi.setPfpEffect(userId, e), e ? `Gave ${e} effect` : 'Effect removed')
+    if (r !== undefined) setFx(e)
+  }
   const toggleNext = async (on: boolean) => {
     const r = await run(() => xApi.setNextAccess(userId, on), on ? 'Next access is on' : 'Next access is off')
     if (r !== undefined) setNextAccess(on)
@@ -115,7 +121,7 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
     <div className="adm-drawer-body" data-testid="admin-user-drawer">
       {node}
       <div className="adm-user-head">
-        <Avatar name={user.displayName} src={user.avatarUrl ?? undefined} size="xl" />
+        <Avatar name={user.displayName} src={user.avatarUrl ?? undefined} size="xl" color={user.avatarColor} effect={(fx !== undefined ? fx : user.pfpEffect) ?? undefined} />
         <div className="adm-grow">
           <strong style={{ fontSize: 'var(--ds-text-xl)' }}>{user.displayName}<VerifiedTick verified={user.verified} /></strong>
           <div className="adm-sub">@{user.username} · joined {ago(user.createdAt)}</div>
@@ -137,6 +143,21 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
       {me.role === 'owner' && (
         <div className="adm-section">
           <Switch checked={!!nextAccess} disabled={busy} onChange={(on) => void toggleNext(on)} label="Next access: let this person try SillyChat Next" />
+          <div className="adm-fx" data-testid="admin-pfp-effect">
+            <span className="adm-sub">Profile picture effect</span>
+            <div className="adm-fx-row">
+              {[null, ...PFP_FX].map((e) => {
+                const cur = fx !== undefined ? fx : (user.pfpEffect ?? null)
+                return (
+                  <button key={e ?? 'none'} type="button" className={`adm-fx-opt${cur === e ? ' is-on' : ''}`} disabled={busy} aria-pressed={cur === e}
+                    data-testid={`admin-pfp-fx-${e ?? 'none'}`} onClick={() => void setEffect(e)}>
+                    <Avatar size="sm" name={user.displayName} src={user.avatarUrl ?? undefined} color={user.avatarColor} effect={e ?? undefined} />
+                    <span>{e ?? 'None'}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
       )}
 

@@ -56,6 +56,21 @@ r.post('/users/:id/next-access', async (c) => {
   return c.json({ user: toPublicUser(u, on, { reveal: true }) });
 });
 
+// ---------- profile picture effects (owner only) ----------
+export const PFP_EFFECTS = ['glow', 'rainbow', 'fire', 'ice', 'gold', 'pulse'] as const;
+r.post('/users/:id/pfp-effect', async (c) => {
+  const me = c.get('user');
+  if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
+  const { effect } = await body(c, z.strictObject({ effect: z.enum(PFP_EFFECTS).nullable() }));
+  const id = idParam(c, 'id');
+  const res = await c.env.DB.prepare('UPDATE users SET pfp_effect = ? WHERE id = ?').bind(effect, id).run();
+  if (!res.meta.changes) throw new HttpError(404, 'User not found');
+  await audit(c.env, me.id, effect ? 'user.pfp_effect_on' : 'user.pfp_effect_off', 'user', id, effect ? { effect } : {});
+  const [u, on] = await Promise.all([userRow(c.env.DB, id), online(c)]);
+  later(c, (async () => emitToUser(c.env, id, 'account:updated', toMe(u!, on, await permissionsFor(c.env, u!))))());
+  return c.json({ user: toPublicUser(u, on, { reveal: true }) });
+});
+
 // ---------- sanctions ----------
 const KIND_PERM: Record<SanctionKind, string> = { warn: 'issue_warnings', mute: 'mute_users', ban: 'ban_users', limit: 'suspend_users' };
 const sanctionSchema = z.strictObject({

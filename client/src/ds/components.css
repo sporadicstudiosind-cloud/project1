@@ -283,7 +283,7 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
   line-height: var(--ds-leading-normal); overflow-wrap: anywhere; box-shadow: var(--ds-shadow-1);
   animation: ds-pop var(--ds-dur-base) var(--ds-ease-spring);
 }
-.ds-bubble--me { background: linear-gradient(160deg, #f0457f 0%, var(--ds-bubble-me) 50%, #c0209a 130%); color: var(--ds-bubble-me-text); transform-origin: bottom right; }
+.ds-bubble--me { background: linear-gradient(160deg, color-mix(in srgb, var(--ds-bubble-me) 78%, #fff) 0%, var(--ds-bubble-me) 50%, color-mix(in srgb, var(--ds-bubble-me) 65%, var(--ds-accent-2)) 130%); color: var(--ds-bubble-me-text); transform-origin: bottom right; }
 .ds-bubble--them { background: var(--ds-bubble-them); color: var(--ds-bubble-them-text); transform-origin: bottom left; }
 /* Grouped corners: the side facing the avatar edge tightens inside a run. */
 .ds-bubble--me.ds-bubble--first { border-bottom-right-radius: var(--t); }
@@ -332,42 +332,22 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 .ds-heading--md { font-weight: 700; }
 
 /* ---------- Squircles (superellipse corners where supported; plain radius otherwise) ---------- */
-.ds-avatar { border-radius: 34%; }
+.ds-avatar { border-radius: 50%; }
 .ds-avatar img { border-radius: inherit; }
 .ds-dock { border-radius: 30px; }
 .ds-dock-item { border-radius: 18px; }
 @supports (corner-shape: squircle) {
   .ds-glass, .ds-glass::before, .ds-glass::after, .ds-dialog, .ds-popover, .ds-toast, .ds-sheet, .ds-dock, .ds-dock-item,
-  .ds-avatar, .ds-avatar img, .ds-bubble, .ds-input, .ds-menu-item, .ds-skeleton, .ds-btn, .ds-iconbtn, .ds-tablist, .ds-tab { corner-shape: squircle; }
+  .ds-bubble, .ds-input, .ds-menu-item, .ds-skeleton, .ds-btn, .ds-iconbtn, .ds-tablist, .ds-tab { corner-shape: squircle; }
   .ds-glass { border-radius: calc(var(--ds-r, 24px) * 1.25); }
 }
 .ds-dialog { --ds-r: 28px; } .ds-popover { --ds-r: 20px; } .ds-toast { --ds-r: 20px; } .ds-dock { --ds-r: 24px; }
 .ds-card { --ds-r: 24px; border-radius: var(--ds-r); padding: var(--ds-space-5); }
-.ds-avatar--sm, .ds-avatar--md { border-radius: 32%; }
 
-/* ---------- Iridescent rim ---------- */
-.ds-glass::before, .ds-glass::after { content: none; }
-[data-glass="full"] .ds-glass::before, [data-glass="reduced"] .ds-glass::before,
-[data-glass="full"] .ds-glass::after, [data-glass="reduced"] .ds-glass::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-}
-[data-glass="full"] .ds-glass::before, [data-glass="reduced"] .ds-glass::before {
-  background: conic-gradient(from 210deg at 50% 50%, var(--ds-accent), var(--ds-accent-2), var(--ds-accent-3), var(--ds-accent));
-  opacity: 0.6;
-}
-[data-glass="full"] .ds-glass::after, [data-glass="reduced"] .ds-glass::after {
-  background: conic-gradient(from 30deg at 50% 50%, var(--ds-accent-3), var(--ds-accent), var(--ds-accent-2), var(--ds-accent-3));
-  opacity: 0;
-}
-/* max: the rim's hue slowly travels, a cross-fade between two phases (opacity only). */
-[data-motion="max"][data-glass="full"] .ds-glass::before { animation: ds-rim-a 5s ease-in-out infinite alternate; }
-[data-motion="max"][data-glass="full"] .ds-glass::after { animation: ds-rim-b 5s ease-in-out infinite alternate; }
-@keyframes ds-rim-a { from { opacity: 0.8; } to { opacity: 0.1; } }
-@keyframes ds-rim-b { from { opacity: 0.1; } to { opacity: 0.8; } }
-@media (prefers-reduced-motion: reduce) { .ds-glass::before, .ds-glass::after { animation: none !important; } }
-[data-motion="lite"] .ds-glass::before, [data-motion="lite"] .ds-glass::after { content: none !important; }
+
+/* ---------- No outline rims: glass gets a soft gradient wash instead ---------- */
+.ds-glass::before, .ds-glass::after { content: none !important; }
+.ds-glass { background-image: linear-gradient(160deg, color-mix(in srgb, var(--ds-accent) 7%, transparent), transparent 55%, color-mix(in srgb, var(--ds-accent-3) 6%, transparent)); }
 
 /* ---------- Jelly on bubbles ---------- */
 .ds-bubble { transition: transform var(--ds-dur-base) var(--ds-ease-jelly); }
@@ -426,3 +406,25 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
   100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.1); }
 }
 @media (prefers-reduced-motion: reduce) { .ds-sparkles { display: none !important; } }
+
+/* Avatars: circles. Monogram uses the user's own colour (like 1.4) with a soft gloss so it feels alive. */
+.ds-avatar { border-radius: 50% !important; corner-shape: round; }
+.ds-avatar > span[aria-hidden] { text-shadow: 0 1px 2px rgba(0,0,0,.18); letter-spacing: .01em; }
+.ds-avatar--mono { background-image: radial-gradient(120% 90% at 30% 15%, rgba(255,255,255,.38), transparent 55%), linear-gradient(145deg, var(--av-a), var(--av-b)) !important; }
+.ds-avatar--mono:hover > span[aria-hidden] { animation: ds-mono-bop 420ms var(--ds-ease-spring); }
+@keyframes ds-mono-bop { 30% { transform: scale(1.18) rotate(-6deg); } 60% { transform: scale(.94) rotate(3deg); } }
+[data-motion="lite"] .ds-avatar--mono:hover > span[aria-hidden] { animation: none; }
+/* Grantable profile-picture effects */
+.ds-avatar[data-fx]::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; z-index: -1; }
+.ds-avatar[data-fx="glow"] { box-shadow: 0 0 0 2px var(--ds-surface), 0 0 14px 3px color-mix(in srgb, var(--ds-accent) 70%, transparent); }
+.ds-avatar[data-fx="rainbow"]::after { background: conic-gradient(#ff5f6d, #ffc371, #47e891, #22d3ee, #7b5cff, #ff5f6d); animation: ds-fx-spin 3s linear infinite; }
+.ds-avatar[data-fx="fire"]::after { background: conic-gradient(from 180deg, #ff3d00, #ffb300, #ff6d00, #ff3d00); filter: blur(1.5px); animation: ds-fx-flicker 1.2s ease-in-out infinite alternate; }
+.ds-avatar[data-fx="ice"]::after { background: conic-gradient(#e0f7ff, #7dd3fc, #38bdf8, #e0f7ff); animation: ds-fx-spin 6s linear infinite; }
+.ds-avatar[data-fx="gold"]::after { background: conic-gradient(#fde68a, #f59e0b, #fff7d6, #d97706, #fde68a); animation: ds-fx-spin 4s linear infinite; }
+.ds-avatar[data-fx="pulse"] { animation: ds-fx-pulse 1.8s ease-in-out infinite; }
+.ds-avatar[data-fx] { isolation: isolate; }
+@keyframes ds-fx-spin { to { transform: rotate(360deg); } }
+@keyframes ds-fx-flicker { from { opacity: .75; transform: scale(1); } to { opacity: 1; transform: scale(1.06); } }
+@keyframes ds-fx-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ds-accent) 35%, transparent); } }
+[data-motion="lite"] .ds-avatar[data-fx]::after, [data-motion="lite"] .ds-avatar[data-fx] { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ds-avatar[data-fx]::after, .ds-avatar[data-fx] { animation: none; } }

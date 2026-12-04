@@ -1,6 +1,7 @@
 export { ThemePicker } from './ThemePicker'
 export type { ThemePickerProps } from './ThemePicker'
-export { applyTheme, applyMotion, initAppearance, storedMotion, storedThemeId } from './apply'
+export { applyTheme, applyMotion, applyUltra, initAppearance, storedMotion, storedThemeId, storedUltra } from './apply'
+export type { UltraFx } from './apply'
 export { THEMES, REGULAR_THEMES, ULTRA_THEMES, DEFAULT_THEME_ID, themeDef } from './data'
 export { tokensFor, previewTokens } from './tokens'
 export { useThemeState, useApplyTheme, themeGate, maxGate, loadThemeState } from './state'

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { actions } from '../../actions'
 import { errorMessage } from '../../api'
 import { setConversationPrefs } from '../../featureActions'
@@ -6,46 +6,38 @@ import { openPanel, togglePanel, usePanelState } from '../../components/panel/pa
 import { markConversationRead } from '../../components/sidebar/sidebarActions'
 import type { Conversation, Dialog } from '../../types'
 import { toast } from '../../ui'
-import { Dock, Icon, type DockItem } from '../../ds'
+import { Badge, Icon, IconButton } from '../../ds'
 import { ConvMenuFloat, openChatTheme } from './convActions'
-import { useDockTestIds } from './hooks'
 import { BookmarkGlyph, InfoGlyph } from './icons'
 
+interface Props { conv: Conversation; meId: number; blocked: boolean; staff: boolean; mobile: boolean; onDialog: (d: Dialog) => void; onPinned: () => void }
+
 /**
- * The floating dock. It holds every 1.4 chat-toolbar action: details panel, mute, group settings and the chat menu
- * (pin, mark read, notifications, archive, theme, details, block, leave), plus search, saved and pinned messages.
- * Labels expand on hover or focus (ds Dock). The rarer actions live in the "More" menu and the info panel.
+ * Chat actions, in the top bar (the old floating dock is gone). Every 1.4 chat-toolbar action is here or in "More":
+ * search, pinned, saved, mute, pin chat, mark read, chat theme, group settings, details panel, chat menu.
+ * Phones keep search, pinned, details and More; the rest fold into More.
  */
-export function ChatDock({ conv, meId, blocked, staff, onDialog, onPinned }: { conv: Conversation; meId: number; blocked: boolean; staff: boolean; onDialog: (d: Dialog) => void; onPinned: () => void }) {
+export function ChatActions({ conv, meId, blocked, staff, mobile, onDialog, onPinned }: Props) {
   const panel = usePanelState()
-  const wrap = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const isGroup = conv.type === 'group' && !conv.isGlobal
   const pins = (conv.pinnedMessages ?? []).filter((m) => !m.deleted).length
   const fail = (e: unknown) => toast.error(errorMessage(e))
-
-  const { items, ids } = useMemo(() => {
-    const list: { id: string; testid?: string; item: DockItem }[] = [
-      { id: 'info', testid: 'panel-toggle', item: { id: 'info', label: panel.open ? 'Hide details' : 'Chat details', icon: <InfoGlyph size={22} />, onSelect: () => togglePanel() } },
-      { id: 'search', testid: 'dock-search', item: { id: 'search', label: 'Search', icon: <Icon name="search" size={22} />, onSelect: () => onDialog({ kind: 'search' }) } },
-      { id: 'pins', testid: 'dock-pinned', item: { id: 'pins', label: 'Pinned', icon: <Icon name="pin" size={22} />, badge: pins > 0 ? pins : undefined, onSelect: onPinned } },
-      { id: 'saved', testid: 'dock-saved', item: { id: 'saved', label: 'Saved', icon: <BookmarkGlyph size={22} />, onSelect: () => onDialog({ kind: 'saved' }) } },
-      { id: 'mute', testid: 'mute-toggle', item: { id: 'mute', label: conv.muted ? 'Unmute' : 'Mute', icon: <Icon name={conv.muted ? 'ban' : 'bell'} size={22} />, onSelect: () => void actions.setMuted(conv.id, !conv.muted).catch(fail) } },
-      ...(!conv.isGlobal ? [{ id: 'pin', testid: 'dock-pin-chat', item: { id: 'pin', label: conv.pinned ? 'Unpin chat' : 'Pin chat', icon: <Icon name="star" size={22} />, onSelect: () => void setConversationPrefs(conv.id, { pinned: !conv.pinned }).catch(fail) } }] : []),
-      ...(conv.unreadCount > 0 && conv.lastMessage ? [{ id: 'read', testid: 'dock-mark-read', item: { id: 'read', label: 'Mark read', icon: <Icon name="check" size={22} />, onSelect: () => void markConversationRead(conv).catch(fail) } }] : []),
-      ...(!conv.isGlobal || staff ? [{ id: 'theme', testid: 'dock-theme', item: { id: 'theme', label: 'Chat theme', icon: <Icon name="palette" size={22} />, onSelect: openChatTheme } }] : []),
-      ...(isGroup ? [{ id: 'group', testid: 'group-settings-button', item: { id: 'group', label: 'Group settings', icon: <Icon name="settings" size={22} />, onSelect: () => onDialog({ kind: 'group', conversationId: conv.id }) } }] : []),
-      { id: 'more', testid: 'chat-menu', item: { id: 'more', label: 'More', icon: <Icon name="more" size={22} />, onSelect: () => setMenu((m) => (m ? null : wrap.current?.querySelector<HTMLElement>('[data-testid="chat-menu"]') ?? null)) } },
-    ]
-    return { items: list.map((l) => l.item), ids: list.map((l) => l.testid ?? '') }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conv, panel.open, pins, isGroup, staff])
-
-  useDockTestIds(wrap, ids, ids.join(','))
-
+  const b = (testid: string, label: string, icon: ReactNode, onClick: () => void, extra?: ReactNode, on?: boolean) => (
+    <IconButton key={testid} label={label} data-testid={testid} className={`nx-act${on ? ' is-on' : ''}`} onClick={onClick}>{icon}{extra}</IconButton>
+  )
   return (
-    <div className="nx-dock-wrap" ref={wrap}>
-      <Dock items={items} activeId={panel.open ? 'info' : undefined} aria-label="Chat tools" />
+    <div className="nx-top-actions">
+      {b('chat-search', 'Search messages', <Icon name="search" size={20} />, () => onDialog({ kind: 'search' }))}
+      {b('pinned-count', pins > 0 ? `Pinned messages, ${pins}` : 'Pinned messages', <Icon name="pin" size={20} />, onPinned, pins > 0 && <span className="nx-pin-badge"><Badge kind="soft">{pins}</Badge></span>)}
+      {!mobile && b('dock-saved', 'Saved messages', <BookmarkGlyph size={20} />, () => onDialog({ kind: 'saved' }))}
+      {!mobile && b('mute-toggle', conv.muted ? 'Unmute' : 'Mute', <Icon name={conv.muted ? 'ban' : 'bell'} size={20} />, () => void actions.setMuted(conv.id, !conv.muted).catch(fail), undefined, conv.muted)}
+      {!mobile && !conv.isGlobal && b('dock-pin-chat', conv.pinned ? 'Unpin chat' : 'Pin chat', <Icon name="star" size={20} />, () => void setConversationPrefs(conv.id, { pinned: !conv.pinned }).catch(fail), undefined, conv.pinned)}
+      {!mobile && conv.unreadCount > 0 && conv.lastMessage && b('dock-mark-read', 'Mark read', <Icon name="check" size={20} />, () => void markConversationRead(conv).catch(fail))}
+      {!mobile && (!conv.isGlobal || staff) && b('dock-theme', 'Chat theme', <Icon name="palette" size={20} />, openChatTheme)}
+      {!mobile && isGroup && b('group-settings-button', 'Group settings', <Icon name="users" size={20} />, () => onDialog({ kind: 'group', conversationId: conv.id }))}
+      {b('panel-toggle', panel.open ? 'Hide details' : 'Chat details', <InfoGlyph size={20} />, () => togglePanel(), undefined, panel.open)}
+      <IconButton label="More" data-testid="chat-menu" className="nx-act" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m ? null : el)) }}><Icon name="more" size={20} /></IconButton>
       {menu && <ConvMenuFloat anchor={menu} onClose={() => setMenu(null)} conv={conv} meId={meId} blocked={blocked} staff={staff} variant="header" onDetails={() => openPanel('info')} />}
     </div>
   )

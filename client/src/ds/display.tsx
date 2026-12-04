@@ -50,13 +50,18 @@ export function Skeleton({ width, height, circle, text, className }: SkeletonPro
 
 /* ---------------- Avatar (squircle) ---------------- */
 export type AvatarStatus = 'online' | 'away' | 'dnd' | 'offline'
-export interface AvatarProps { name: string; src?: string; size?: 'sm' | 'md' | 'lg' | 'xl'; status?: AvatarStatus; className?: string }
-export function Avatar({ name, src, size = 'md', status, className }: AvatarProps) {
+export interface AvatarProps { name: string; src?: string; size?: 'sm' | 'md' | 'lg' | 'xl'; status?: AvatarStatus; className?: string; /** user's avatar colour for the monogram */ color?: string; /** granted profile-picture effect */ effect?: string }
+function hueOf(t: string): number { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360 }
+export function Avatar({ name, src, size = 'md', status, className, color, effect }: AvatarProps) {
   const [broken, setBroken] = useState(false)
   const initials = name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('') || '?'
+  const photo = !!src && !broken
+  const h = hueOf(name)
+  const a = color || `hsl(${h} 72% 58%)`
+  const style = photo ? undefined : ({ '--av-a': a, '--av-b': color ? `color-mix(in srgb, ${color} 70%, #000)` : `hsl(${(h + 40) % 360} 70% 46%)` } as CSSProperties)
   return (
-    <span className={cx('ds-avatar', size !== 'md' && `ds-avatar--${size}`, className)} role="img" aria-label={status ? `${name}, ${status}` : name}>
-      {src && !broken ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span aria-hidden="true">{initials}</span>}
+    <span className={cx('ds-avatar', size !== 'md' && `ds-avatar--${size}`, !photo && 'ds-avatar--mono', className)} style={style} data-fx={effect || undefined} role="img" aria-label={status ? `${name}, ${status}` : name}>
+      {photo ? <img src={src} alt="" onError={() => setBroken(true)} /> : <span aria-hidden="true">{initials}</span>}
       {status && <span className={cx('ds-status', `ds-status--${status}`)} aria-hidden="true" />}
     </span>
   )

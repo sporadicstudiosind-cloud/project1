@@ -17,6 +17,7 @@ import { ConvMenuFloat } from './convActions'
 import { FloatMenu, type Anchor, type MenuItemDef } from './FloatMenu'
 import { setCollapsed, setPinOrder, usePinOrder } from './hooks'
 import { BellOffGlyph, GripGlyph, MegaphoneGlyph } from './icons'
+import { Logo } from '../screens/Logo'
 
 const TAB_LABEL: Record<SidebarTab, string> = { all: 'All', unread: 'Unread', dms: 'DMs', groups: 'Groups' }
 const EMPTY_TAB_TEXT: Record<SidebarTab, string> = {
@@ -111,10 +112,10 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
           <span className="nx-row-avatar">
             {other ? (
               <UserLink userId={other.id} name={other.displayName} variant="avatar" as="span" testid="conv-avatar-profile">
-                <Avatar name={avatar.name} src={avatar.url ?? undefined} size="md" status={status} />
+                <Avatar name={avatar.name} src={avatar.url ?? undefined} size="md" status={status} color={avatar.color} />
               </UserLink>
             ) : (
-              <Avatar name={avatar.name} src={avatar.url ?? undefined} size="md" />
+              <Avatar name={avatar.name} src={avatar.url ?? undefined} size="md" color={avatar.color} />
             )}
           </span>
           <span className="nx-row-body">
@@ -165,9 +166,14 @@ interface SidebarProps {
   onTab: (t: SidebarTab) => void
   onDialog: (d: Dialog) => void
   onOpened: () => void
+  onHome: () => void
+  homeActive: boolean
+  showAdmin: boolean
+  adminCount: number
+  onAdmin: () => void
 }
 
-export function NextSidebar({ me, tab, onTab, onDialog, onOpened }: SidebarProps) {
+export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeActive, showAdmin, adminCount, onAdmin }: SidebarProps) {
   const state = useAppState()
   const pinOrder = usePinOrder()
   const announceUnread = useAnnounceUnread(me.id)
@@ -306,8 +312,23 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened }: SidebarProps
   return (
     <aside className="nx-sidebar-inner" aria-label="Conversations">
       <div className="nx-sb-head">
-        <div className="nx-brand"><span className="nx-brand-mark" aria-hidden="true">S</span><span>SillyChat</span></div>
+        <button type="button" className={`nx-brand${homeActive ? ' is-home' : ''}`} aria-label="Home" aria-pressed={homeActive} data-testid="rail-home" onClick={onHome}>
+          <span className="nx-brand-logo" aria-hidden="true">
+            <span className="nx-brand-face nx-brand-face--logo"><Logo size={30} /></span>
+            <span className="nx-brand-face nx-brand-face--home"><Icon name="home" size={18} /></span>
+          </span>
+          <span className="nx-brand-words" aria-hidden="true">
+            <span className="nx-brand-word nx-brand-word--name">SillyChat</span>
+            <span className="nx-brand-word nx-brand-word--home">Home</span>
+          </span>
+        </button>
         <div className="nx-sb-actions">
+          {showAdmin && (
+            <IconButton label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} size="sm" data-testid="admin-button" className="nx-admin-btn" onClick={onAdmin}>
+              <Icon name="shield" size={18} />
+              {adminCount > 0 && <span className="nx-admin-badge" data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</span>}
+            </IconButton>
+          )}
           <IconButton
             label={announceUnread ? 'Announcements (new)' : 'Announcements'}
             size="sm"

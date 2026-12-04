@@ -248,7 +248,7 @@ function Item(p: ItemProps) {
       style={{ borderColor: p.active ? 'var(--ds-accent)' : undefined }} onClick={(e) => { if (!(e.target as HTMLElement).closest('button,a,input,select,textarea,label')) p.onFocus() }}>
       <div className="adm-row">
         <input type="checkbox" className="adm-check" data-testid="admin-flag-select" checked={p.selected} onChange={p.onPick} aria-label={u ? `Select items from @${u.username}` : 'Select item'} />
-        {u && <Avatar name={u.displayName} src={u.avatarUrl ?? undefined} />}
+        {u && <Avatar name={u.displayName} src={u.avatarUrl ?? undefined} color={u.avatarColor} />}
         <div className="adm-grow"><strong>{u ? u.displayName : 'Deleted account'}</strong><div className="adm-sub">{u ? `@${u.username}${u.strikes ? ` · ${plural(u.strikes, 'strike')}` : ''}` : ''}</div></div>
         {p.grouped && multi && <span data-testid="admin-queue-group-count"><Chip>{plural(g.count, 'flag')}</Chip></span>}
         <Chip tone={tone(g.maxSeverity)}>{g.maxSeverity}</Chip>

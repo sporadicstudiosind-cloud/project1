@@ -147,6 +147,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const roRef = useRef<ResizeObserver | null>(null)
   const rafRef = useRef(0)
   const scrollRaf = useRef(0)
+  const unitsRef = useRef<Unit[]>([])
 
   // ---- geometry ----
   // Offsets are recomputed every render (cheap O(n)); measured heights live in a ref.
@@ -159,6 +160,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   })()
   offsetsRef.current = exact
   keyIndexRef.current = new Map(units.map((u, i) => [u.key, i]))
+  unitsRef.current = units
   const total = exact[units.length]
   const maxTop = Math.max(0, total - viewH)
   const top = Math.min(scrollTop, maxTop)
@@ -192,14 +194,16 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
         const key = (e.target as HTMLElement).dataset.ukey
         if (!key) continue
         const h = (e.target as HTMLElement).offsetHeight
-        const prev = heights.current.get(key) ?? 0
-        if (Math.abs(h - prev) < 0.5) continue
         const idx = keyIndexRef.current.get(key)
-        const had = heights.current.has(key)
+        const u = idx !== undefined ? unitsRef.current[idx] : undefined
+        // First measurement replaces the estimate the layout used, so compare against that.
+        const prev = heights.current.get(key) ?? (u ? estimate(u) : 0)
         heights.current.set(key, h)
+        if (Math.abs(h - prev) < 0.5) continue
         changed = true
-        // Keep the viewport still when a unit above it changes size (images loading, edits).
-        if (el && had && idx !== undefined && !stickRef.current && offsetsRef.current[idx] + prev <= el.scrollTop) el.scrollTop += h - prev
+        // Keep the viewport still when a unit above it changes size (first paint while scrolling up,
+        // images loading, edits). Without this, estimate errors shove the list back down.
+        if (el && idx !== undefined && !stickRef.current && offsetsRef.current[idx] + prev <= el.scrollTop + 1) el.scrollTop += h - prev
       }
       if (changed) bump()
     })

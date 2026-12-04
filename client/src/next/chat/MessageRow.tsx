@@ -399,7 +399,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
         <div className="nx-gutter">
           {first ? (
             <UserLink userId={msg.userId} name={author.displayName} variant="avatar" testid="message-author-avatar">
-              <Avatar name={author.displayName} src={author.avatarUrl ?? undefined} size="sm" status={author.online ? presenceState(author) : undefined} />
+              <Avatar name={author.displayName} src={author.avatarUrl ?? undefined} size="sm" status={author.online ? presenceState(author) : undefined} color={author.avatarColor} effect={(author as { pfpEffect?: string }).pfpEffect} />
             </UserLink>
           ) : (
             <Tooltip text={fullTime(msg.createdAt)}><time className="nx-gutter-time" dateTime={new Date(msg.createdAt).toISOString()}>{formatTime(msg.createdAt)}</time></Tooltip>

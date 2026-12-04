@@ -48,7 +48,7 @@ for (const [device, opts, scheme] of [
     await target.getByTestId('message-reply').click().catch(async () => { await target.getByTestId('message-more').click(); await bob.getByTestId('msg-action-reply').click(); });
     await sendMessage(bob, 'yes, a reply to the cat message');
     const t2 = bob.getByTestId('message-item').filter({ hasText: 'hey!' }).first();
-    await t2.hover(); await t2.getByTestId('message-react').click(); await bob.getByTestId('quick-react').first().click();
+    await t2.hover(); await t2.getByTestId('message-react').click(); await bob.getByTestId('reaction-option').first().click();
     await bob.waitForTimeout(800);
     await bctx.close();
     await page0.evaluate(() => localStorage.setItem('sc-next', '1'));
@@ -58,6 +58,7 @@ for (const [device, opts, scheme] of [
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/');
     await pg.waitForTimeout(2500);
     await shot(pg, `${name}-home`); await overflow(pg, `${name} home`);
+    await pg.getByTestId('home-feed').waitFor();
 
     // open drawer on phone: home view of conversation list
     if (phone) {
@@ -67,6 +68,12 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('conversation-item').first().click();
     await pg.waitForTimeout(1500);
     await shot(pg, `${name}-chat`); await overflow(pg, 'chat');
+    const sc = await pg.getByTestId('message-list').evaluate(async (el) => {
+      const before = el.scrollTop; el.scrollTop = 0; await new Promise((r) => setTimeout(r, 600));
+      return { before, after: el.scrollTop, focused: document.activeElement?.tagName };
+    });
+    console.log(`SCROLL ${name}: ${JSON.stringify(sc)}`);
+    await pg.getByTestId('message-list').evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
     // chat info
     await pg.getByTestId('chat-header-title').click();
@@ -108,10 +115,9 @@ for (const [device, opts, scheme] of [
     }
 
     // pickers
-    if (phone && (await pg.getByTestId('composer-more').isVisible().catch(() => false))) await pg.getByTestId('composer-more').click();
     await pg.getByTestId('emoji-button').click(); await shot(pg, `${name}-emoji-picker`); await overflow(pg, 'emoji'); await closeOverlay(pg);
-    if (phone && !(await pg.getByTestId('gif-button').isVisible().catch(() => false))) await pg.getByTestId('composer-more').click().catch(() => {});
-    await pg.getByTestId('gif-button').click(); await shot(pg, `${name}-gif-picker`); await overflow(pg, 'gif'); await closeOverlay(pg);
+    if (await pg.getByTestId('gif-button').count()) { await pg.getByTestId('gif-button').click(); await shot(pg, `${name}-gif-picker`); await overflow(pg, 'gif'); await closeOverlay(pg); } else console.log('NOTE: GIF button absent (no KLIPY key in test backend)');
+    if (phone) { await pg.getByTestId('composer-more').click(); await shot(pg, `${name}-composer-extras`); }
     await ctx.close();
   });
 

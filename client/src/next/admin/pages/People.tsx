@@ -116,7 +116,7 @@ export function People({ me, onOpenUser }: { me: Me; onOpenUser: (id: number) =>
             return (
               <div key={u.id} role="listitem" className="adm-item adm-item--click" data-testid="admin-user-row" onClick={(e) => { if (!(e.target as HTMLElement).closest('input,button,label,[role=switch]')) onOpenUser(u.id) }}>
                 <input type="checkbox" className="adm-check" data-testid="admin-user-select" checked={checked.has(u.id)} disabled={!selectable(u)} onChange={() => toggle(u.id)} aria-label={`Select ${u.displayName}`} />
-                <Avatar name={u.displayName} src={u.avatarUrl ?? undefined} />
+                <Avatar name={u.displayName} src={u.avatarUrl ?? undefined} color={u.avatarColor} effect={(u as { pfpEffect?: string }).pfpEffect} />
                 <div className="adm-item-main">
                   <strong>
                     <button type="button" onClick={() => onOpenUser(u.id)} style={{ all: 'unset', cursor: 'pointer', fontWeight: 'var(--ds-weight-bold)' }}>{u.displayName}</button>

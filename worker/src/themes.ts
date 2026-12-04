@@ -27,6 +27,10 @@ export const THEMES: { id: string; name: string; req: Req | null; achievement?: 
   { id: 'midnight', name: 'Midnight Ink', req: { stat: 'messages', count: 250, label: 'Send 250 messages' }, achievement: { title: 'Ink Slinger', emoji: '🖋️' } },
   { id: 'golden', name: 'Golden Hour', req: { stat: 'days', count: 60, label: 'Be a member for 60 days' }, achievement: { title: 'Long Shadows', emoji: '🌅' } },
   { id: 'deepsea', name: 'Deep Sea', req: { stat: 'messages', count: 2500, label: 'Send 2500 messages' }, achievement: { title: 'Abyssal Orator', emoji: '🐙' } },
+  // 1.5 additions (free).
+  { id: 'mint', name: 'Mint', req: null },
+  { id: 'citrus', name: 'Citrus', req: null },
+  { id: 'cocoa', name: 'Cocoa', req: null },
   // count = number of other achievements (themes with a stat req). Keep in sync; server/test/ultra-theme.test.js checks it.
   { id: 'ultra', name: 'ULTRA', req: { stat: 'all', count: 17, label: 'Unlock every other achievement' }, achievement: { title: 'Ascended', emoji: '💎' } },
 ];

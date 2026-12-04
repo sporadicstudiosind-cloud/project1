@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { currentTheme, setThemeSetting } from '../../theme'
 import { ThemeGallery } from './ThemeGallery'
 import { ChatBackgroundPicker } from './ChatBackgroundPicker'
@@ -53,7 +53,8 @@ const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ]
 
-export function AppearanceSection({ me }: { me?: Me }) {
+/** `themes`: 1.5 passes its own picker (mode, graphics level, themes, ULTRA effects) in place of the 1.4 controls. */
+export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode }) {
   const [theme, setTheme] = useState<ThemeChoice>(storedThemeChoice)
   const [density, setDensityState] = useState<Density>(getDensity)
   const [fontSize, setFontSizeState] = useState<FontSize>(getFontSize)
@@ -93,6 +94,7 @@ export function AppearanceSection({ me }: { me?: Me }) {
       <h3 className="settings-h">Appearance</h3>
       {me && <NextBetaToggle me={me} />}
 
+      {themes ?? (<>
       <fieldset className="settings-fieldset">
         <legend className="label">Mode</legend>
         <div className="segmented" role="radiogroup" aria-label="Light or dark mode">
@@ -117,6 +119,7 @@ export function AppearanceSection({ me }: { me?: Me }) {
       </fieldset>
 
       {me && <ThemeGallery me={me} />}
+      </>)}
 
       <ChatBackgroundPicker />
 
@@ -159,7 +162,7 @@ export function AppearanceSection({ me }: { me?: Me }) {
         </div>
       </fieldset>
 
-      <EffectsSetting />
+      {!themes && <EffectsSetting />}
 
       <div className="settings-block">
         <label className="toggle-row">
