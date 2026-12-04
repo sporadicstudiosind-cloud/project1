@@ -428,7 +428,8 @@ const prefsSchema = z.object({
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
   notify: z.enum(['all', 'mentions', 'none']).optional(),
-}).refine((v) => v.pinned !== undefined || v.archived !== undefined || v.notify !== undefined, { message: 'pinned, archived or notify is required' });
+  folderId: z.number().int().positive().nullable().optional(),
+}).refine((v) => v.pinned !== undefined || v.archived !== undefined || v.notify !== undefined || v.folderId !== undefined, { message: 'pinned, archived, notify or folderId is required' });
 
 r.patch('/api/conversations/:id/prefs', requireAuth, async (c) => {
   const input = await body(c, prefsSchema);
@@ -436,6 +437,8 @@ r.patch('/api/conversations/:id/prefs', requireAuth, async (c) => {
   const convId = parseId(c, 'id');
   const me = c.get('user').id;
   await requireMember(c, convId);
+  if (input.folderId != null && !(await first(env.DB, 'SELECT id FROM chat_folders WHERE id = ? AND user_id = ?', input.folderId, me))) throw new HttpError(404, 'Folder not found');
+  if (input.folderId !== undefined) await run(env.DB, 'UPDATE conversation_members SET folder_id = ? WHERE conversation_id = ? AND user_id = ?', input.folderId, convId, me);
   // notify is the source of truth; muted mirrors it (muted = notify 'none').
   await run(env.DB, `UPDATE conversation_members SET pinned = COALESCE(?, pinned), archived = COALESCE(?, archived),
       notify = COALESCE(?, notify), muted = COALESCE(?, muted) WHERE conversation_id = ? AND user_id = ?`,
@@ -447,6 +450,80 @@ r.patch('/api/conversations/:id/prefs', requireAuth, async (c) => {
   const conversation = await serializeConversation(env, convId, me, await online(c));
   await emitToUsers(env, [me], 'conversation:updated', conversation);
   return c.json({ conversation });
+});
+
+// ============================================================ CHAT FOLDERS (sidebar categories, private per user)
+
+const FOLDER_MAX = 20;
+const folderName = z.string().trim().min(1).max(32).refine((v) => !/\p{Cc}/u.test(v), 'name: no control characters');
+const serFolder = (f: any) => ({ id: f.id, name: f.name, position: f.position, collapsed: !!f.collapsed });
+const listFolders = async (env: AppEnv['Bindings'], me: number) =>
+  (await all<any>(env.DB, 'SELECT * FROM chat_folders WHERE user_id = ? ORDER BY position, id', me)).map(serFolder);
+
+r.get('/api/folders', requireAuth, async (c) => c.json({ folders: await listFolders(c.env, c.get('user').id) }));
+
+r.post('/api/folders', requireAuth, async (c) => {
+  const me = c.get('user').id;
+  const input = await body(c, z.object({ name: folderName }));
+  const n = (await first<{ n: number; p: number | null }>(c.env.DB, 'SELECT COUNT(*) AS n, MAX(position) AS p FROM chat_folders WHERE user_id = ?', me))!;
+  if (n.n >= FOLDER_MAX) throw new HttpError(400, `You can have up to ${FOLDER_MAX} categories`);
+  await run(c.env.DB, 'INSERT INTO chat_folders (user_id, name, position, created_at) VALUES (?, ?, ?, ?)', me, input.name, (n.p ?? -1) + 1, now());
+  const folders = await listFolders(c.env, me);
+  later(c, emitToUsers(c.env, [me], 'folders:updated', { folders }));
+  return c.json({ folders });
+});
+
+r.patch('/api/folders/:fid', requireAuth, async (c) => {
+  const me = c.get('user').id;
+  const fid = parseId(c, 'fid');
+  const input = await body(c, z.object({ name: folderName.optional(), collapsed: z.boolean().optional() }));
+  await run(c.env.DB, 'UPDATE chat_folders SET name = COALESCE(?, name), collapsed = COALESCE(?, collapsed) WHERE id = ? AND user_id = ?',
+    input.name ?? null, input.collapsed === undefined ? null : input.collapsed ? 1 : 0, fid, me);
+  const folders = await listFolders(c.env, me);
+  later(c, emitToUsers(c.env, [me], 'folders:updated', { folders }));
+  return c.json({ folders });
+});
+
+r.put('/api/folders/order', requireAuth, async (c) => {
+  const me = c.get('user').id;
+  const input = await body(c, z.object({ ids: z.array(z.number().int().positive()).max(FOLDER_MAX) }));
+  if (input.ids.length) await batch(c.env.DB, input.ids.map((id, i) => stmt(c.env.DB, 'UPDATE chat_folders SET position = ? WHERE id = ? AND user_id = ?', i, id, me)));
+  const folders = await listFolders(c.env, me);
+  later(c, emitToUsers(c.env, [me], 'folders:updated', { folders }));
+  return c.json({ folders });
+});
+
+r.delete('/api/folders/:fid', requireAuth, async (c) => {
+  const me = c.get('user').id;
+  const fid = parseId(c, 'fid');
+  // Chats in it go back to the main list.
+  await batch(c.env.DB, [
+    stmt(c.env.DB, 'UPDATE conversation_members SET folder_id = NULL WHERE user_id = ? AND folder_id = ?', me, fid),
+    stmt(c.env.DB, 'DELETE FROM chat_folders WHERE id = ? AND user_id = ?', fid, me),
+  ]);
+  const folders = await listFolders(c.env, me);
+  later(c, emitToUsers(c.env, [me], 'folders:updated', { folders }));
+  return c.json({ folders });
+});
+
+// ============================================================ SEEN BY (big channels: who has read up to a message)
+// DMs and groups carry every member's read position; #general carries no member list, so it asks here.
+// Same privacy as everywhere: hidden if I turned read receipts off, and people who turned theirs off are never counted.
+r.get('/api/conversations/:id/seen', requireAuth, async (c) => {
+  const user = c.get('user');
+  const convId = parseId(c, 'id');
+  await requireMember(c, convId);
+  const mid = Number(c.req.query('messageId'));
+  if (!Number.isInteger(mid) || mid <= 0) throw new HttpError(400, 'messageId: required');
+  if (user.read_receipts === 0) return c.json({ count: 0, users: [], hidden: true });
+  const where = `FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+    WHERE cm.conversation_id = ? AND cm.last_read_message_id >= ? AND cm.user_id != ? AND u.read_receipts != 0 AND u.banned_at IS NULL`;
+  const [cnt, rows] = await Promise.all([
+    first<{ n: number }>(c.env.DB, `SELECT COUNT(*) AS n ${where}`, convId, mid, user.id),
+    all<any>(c.env.DB, `SELECT u.*, ${crCol('u')} ${where} ORDER BY cm.last_read_message_id ASC LIMIT 12`, convId, mid, user.id),
+  ]);
+  const presence = await online(c);
+  return c.json({ count: cnt?.n ?? 0, users: rows.map((u) => toPublicUser(u, presence)).filter(Boolean) });
 });
 
 export default r;

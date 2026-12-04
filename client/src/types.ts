@@ -337,6 +337,8 @@ export interface Message {
 export interface Conversation {
   pinned: boolean
   archived: boolean
+  /** My sidebar category for this chat (private to me); null = none. */
+  folderId?: number | null
   /** Up to 3 pinned messages, oldest pin first. */
   pinnedMessages: Message[]
 }

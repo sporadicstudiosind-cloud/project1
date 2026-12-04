@@ -470,3 +470,24 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 
 
 .nx-home-welcome { margin: 6px 0 0; color: var(--ds-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; }
+
+/* ---- chat categories + quick pin ---- */
+.nx-row-pin { opacity: 0; transition: opacity var(--ds-dur-fast); }
+.nx-row:hover .nx-row-pin, .nx-row:focus-within .nx-row-pin, .nx-row-pin.is-on:hover { opacity: 1; }
+.nx-row-pin.is-on { color: var(--ds-accent); }
+@media (hover: none) { .nx-row-pin { display: none; } }
+.nx-folder { margin-top: var(--ds-space-1); border-radius: var(--ds-radius-2); transition: background var(--ds-dur-fast); }
+.nx-folder.is-drop, .nx-section.is-drop { background: color-mix(in srgb, var(--ds-accent) 12%, transparent); outline: 2px dashed color-mix(in srgb, var(--ds-accent) 55%, transparent); outline-offset: -2px; border-radius: var(--ds-radius-2); }
+.nx-folder-head { display: flex; align-items: center; gap: 2px; padding-right: var(--ds-space-1); }
+.nx-folder-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-1); background: none; border: 0; cursor: pointer; color: var(--ds-text-muted); font: inherit; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: var(--ds-weight-bold); text-align: left; }
+.nx-folder-toggle:hover { color: var(--ds-text); }
+.nx-folder-toggle svg { transition: transform var(--ds-dur-fast); flex: none; }
+.nx-folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-folder-n { font-weight: var(--ds-weight-regular, 400); opacity: .7; }
+.nx-folder-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ds-accent); flex: none; }
+.nx-folder-menu { opacity: 0; transition: opacity var(--ds-dur-fast); }
+.nx-folder-head:hover .nx-folder-menu, .nx-folder-menu:focus-visible, .nx-folder-menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .nx-folder-menu { opacity: .7; } }
+.nx-folder-empty { padding: 2px var(--ds-space-3) var(--ds-space-2) 30px; font-size: 12px; color: var(--ds-text-muted); }
+.nx-folder-add { display: flex; align-items: center; gap: 6px; margin: var(--ds-space-2) var(--ds-space-3); padding: 4px 8px; border-radius: var(--ds-radius-2); background: none; border: 1px dashed var(--ds-border); color: var(--ds-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.nx-folder-add:hover { color: var(--ds-text); border-color: var(--ds-text-muted); }

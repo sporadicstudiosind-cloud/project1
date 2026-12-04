@@ -7,9 +7,10 @@ import { useAppState } from '../../hooks'
 import { errorMessage } from '../../api'
 import { store } from '../../store'
 import { useSelection } from '../../selection'
-import type { Conversation, Message } from '../../types'
+import type { Conversation, Member, Message } from '../../types'
 import { UserLink } from '../../components/UserLink'
 import { SeenByStack } from '../../components/SeenByStack'
+import { fetchSeen } from '../shell/folders'
 import { BlockedNotice } from '../../components/ChatMenu'
 import { ConnectionBanner } from '../../components/chat/ConnectionBanner'
 import { RepliesSheetHost } from '../../components/chat/RepliesSheet'
@@ -120,7 +121,20 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const units = useMemo(() => buildUnits(items, unreadId, unreadCount), [items, unreadId, unreadCount])
   const byId = useMemo(() => new Map(items.map((m) => [m.id, m])), [items])
   const lastOwnId = items.findLast((m) => m.userId === me.id)?.id
-  const seenBy = lastOwnId === undefined ? [] : conv.members.filter((m) => m.id !== me.id && m.lastReadMessageId >= lastOwnId)
+  const memberSeen = lastOwnId === undefined ? [] : conv.members.filter((m) => m.id !== me.id && m.lastReadMessageId >= lastOwnId)
+  // #general has no member list in its payload: ask the server who has read my latest message (refreshes every 15s).
+  const big = conv.globalKind === 'general'
+  const [bigSeen, setBigSeen] = useState<{ id?: number; users: Member[]; count: number }>({ users: [], count: 0 })
+  useEffect(() => {
+    if (!big || lastOwnId === undefined || lastOwnId < 0) return
+    let dead = false
+    const load = () => { if (document.visibilityState === 'visible') void fetchSeen(conv.id, lastOwnId).then((r) => { if (!dead) setBigSeen({ id: lastOwnId, users: r.users as Member[], count: r.count }) }).catch(() => {}) }
+    load()
+    const t = window.setInterval(load, 15_000)
+    return () => { dead = true; window.clearInterval(t) }
+  }, [big, conv.id, lastOwnId])
+  const seenBy = big ? (bigSeen.id === lastOwnId ? bigSeen.users : []) : memberSeen
+  const seenTotal = big && bigSeen.id === lastOwnId ? bigSeen.count : undefined
 
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('new')
@@ -304,7 +318,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     return (
       <div className="nx-cluster">
         <div className="nx-stack">{out}</div>
-        {lastOwnId !== undefined && u.msgs.some((m) => m.id === lastOwnId) && seenBy.length > 0 && <SeenByStack members={seenBy} />}
+        {lastOwnId !== undefined && u.msgs.some((m) => m.id === lastOwnId) && seenBy.length > 0 && <SeenByStack members={seenBy} total={seenTotal} />}
       </div>
     )
   }

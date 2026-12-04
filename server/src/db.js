@@ -498,3 +498,18 @@ CREATE INDEX IF NOT EXISTS idx_device_bans_user ON device_bans(user_id);`);
   addCol('users', cols, 'name_locked', 'name_locked INTEGER NOT NULL DEFAULT 0');
   db.exec('CREATE INDEX IF NOT EXISTS idx_users_name_held ON users(name_held_at) WHERE name_held_at IS NOT NULL');
 }
+
+// ---- chat folders ---- same as worker/migrations/0044_chat_folders.sql (idempotent): per-user sidebar categories.
+db.exec(`CREATE TABLE IF NOT EXISTS chat_folders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  collapsed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_folders_user ON chat_folders(user_id, position);`);
+{
+  const cols = db.prepare('PRAGMA table_info(conversation_members)').all().map((c) => c.name);
+  addCol('conversation_members', cols, 'folder_id', 'folder_id INTEGER');
+}

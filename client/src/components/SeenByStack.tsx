@@ -5,11 +5,12 @@ import { UserLink } from './UserLink'
 const MAX_SHOWN = 5
 
 /** Compact "seen by" avatar stack shown under my last message; up to 5 avatars then "+n". */
-export function SeenByStack({ members }: { members: Member[] }) {
+export function SeenByStack({ members, total }: { members: Member[]; total?: number }) {
   if (members.length === 0) return null
   const shown = members.slice(0, MAX_SHOWN)
-  const extra = members.length - shown.length
-  const names = members.map((m) => m.displayName).join(', ')
+  const count = Math.max(total ?? 0, members.length)
+  const extra = count - shown.length
+  const names = members.map((m) => m.displayName).join(', ') + (count > members.length ? ` and ${count - members.length} more` : '')
   return (
     <div className="seen-by" data-testid="seen-by" role="group" aria-label={`Seen by ${names}`} title={`Seen by ${names}`}>
       <span className="seen-stack">

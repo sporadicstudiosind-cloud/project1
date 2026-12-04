@@ -188,7 +188,7 @@ export function serializeConversation(convId, viewerId) {
   const last = db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1').get(convId);
   const unread = me ? db.prepare(`SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL AND kind = 'user'`)
     .get(convId, me.last_read_message_id, viewerId).n : 0;
-  const mine = db.prepare('SELECT notify, pinned, archived FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, viewerId);
+  const mine = db.prepare('SELECT notify, pinned, archived, folder_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, viewerId);
   const notify = mine?.notify ?? 'all';
   const viewer = db.prepare('SELECT id, role, read_receipts FROM users WHERE id = ?').get(viewerId);
   // WhatsApp semantics: if I disabled read receipts I can't see others'; others who disabled theirs report 0.
@@ -203,7 +203,7 @@ export function serializeConversation(convId, viewerId) {
     })),
     lastMessage: last ? serializeMessageRow(last, viewer) : null, unreadCount: unread,
     notify, muted: notify === 'none', myRole: me?.role ?? null,
-    pinned: !!mine?.pinned, archived: !!mine?.archived,
+    pinned: !!mine?.pinned, archived: !!mine?.archived, folderId: mine?.folder_id ?? null,
     pinnedMessages: db.prepare('SELECT * FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC LIMIT 3')
       .all(convId).map((pm) => serializeMessageRow(pm, viewer)),
   };

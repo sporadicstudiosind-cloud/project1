@@ -225,7 +225,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
   const [convs, members, lasts, unread, pinnedRows, viewerRow] = await Promise.all([
     all<any>(db, `SELECT * FROM conversations WHERE id IN ${L}`, J),
     all<any>(db, `SELECT u.*, ${crCol('u')}, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
-        cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived, cm.nickname
+        cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived, cm.nickname, cm.folder_id
       FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L}
         AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),
     // One index seek per conversation (the GROUP BY form read every message of every conversation).
@@ -263,7 +263,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
       unreadCount: me ? unreadBy.get(id) ?? 0 : 0,
       notify: me?.notify ?? 'all', muted: (me?.notify ?? 'all') === 'none', slowModeSeconds: c.slow_mode_seconds ?? 0,
       myRole: me?.member_role ?? null,
-      pinned: !!me?.conv_pinned, archived: !!me?.archived,
+      pinned: !!me?.conv_pinned, archived: !!me?.archived, folderId: me?.folder_id ?? null,
       pinnedMessages: (pinnedBy.get(id) ?? []).slice(0, 3).map((pm) => msgMap.get(pm.id)).filter(Boolean),
     };
   });
@@ -278,7 +278,7 @@ export async function perMemberConversations(env: Env, convId: number, memberIds
   if (!memberIds.length) return out;
   const base = await serializeConversation(env, convId, memberIds[0], online);
   if (!base) return out;
-  const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.notify, cm.pinned, cm.archived, u.read_receipts, u.role AS user_role,
+  const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.notify, cm.pinned, cm.archived, cm.folder_id, u.read_receipts, u.role AS user_role,
       (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
          AND m.user_id != cm.user_id AND m.deleted_at IS NULL AND m.kind = 'user') AS unread
     FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
@@ -289,7 +289,7 @@ export async function perMemberConversations(env: Env, convId: number, memberIds
     const showReads = p.read_receipts !== 0;
     out[p.user_id] = {
       ...base,
-      unreadCount: p.unread, notify: p.notify ?? 'all', muted: (p.notify ?? 'all') === 'none', pinned: !!p.pinned, archived: !!p.archived, myRole: p.role,
+      unreadCount: p.unread, notify: p.notify ?? 'all', muted: (p.notify ?? 'all') === 'none', pinned: !!p.pinned, archived: !!p.archived, folderId: p.folder_id ?? null, myRole: p.role,
       members: base.members.map((m: any) => {
         const raw = readsRaw.get(m.id);
         const visible = m.id === p.user_id || (showReads && raw?.rr !== 0);

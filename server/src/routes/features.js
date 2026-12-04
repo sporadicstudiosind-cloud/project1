@@ -427,8 +427,9 @@ const prefsSchema = z.object({
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
   notify: z.enum(['all', 'mentions', 'none']).optional(),
-}).refine((v) => v.pinned !== undefined || v.archived !== undefined || v.notify !== undefined,
-  { message: 'pinned, archived or notify is required' });
+  folderId: z.number().int().positive().nullable().optional(),
+}).refine((v) => v.pinned !== undefined || v.archived !== undefined || v.notify !== undefined || v.folderId !== undefined,
+  { message: 'pinned, archived, notify or folderId is required' });
 
 // notify and muted are kept in sync: muted = (notify === 'none').
 const setPrefs = db.prepare(`UPDATE conversation_members SET
@@ -440,7 +441,9 @@ router.patch('/api/conversations/:id/prefs', requireAuth, validate(prefsSchema),
   const convId = parseId(req.params.id);
   const me = req.user.id;
   requireMember(convId, me);
-  const { pinned, archived, notify } = req.body;
+  const { pinned, archived, notify, folderId } = req.body;
+  if (folderId != null && !db.prepare('SELECT id FROM chat_folders WHERE id = ? AND user_id = ?').get(folderId, me)) throw new HttpError(404, 'Folder not found');
+  if (folderId !== undefined) db.prepare('UPDATE conversation_members SET folder_id = ? WHERE conversation_id = ? AND user_id = ?').run(folderId, convId, me);
   setPrefs.run(
     pinned === undefined ? null : (pinned ? 1 : 0),
     archived === undefined ? null : (archived ? 1 : 0),
@@ -452,6 +455,65 @@ router.patch('/api/conversations/:id/prefs', requireAuth, validate(prefsSchema),
   const i = io(req);
   if (i) emitToUser(i, me, 'conversation:updated', conversation);
   res.json({ conversation });
+});
+
+// ============================================================ CHAT FOLDERS (sidebar categories, private per user)
+const FOLDER_MAX = 20;
+const folderName = z.string().trim().min(1).max(32).refine((v) => !/\p{Cc}/u.test(v), 'name: no control characters');
+const listFolders = (me) => db.prepare('SELECT * FROM chat_folders WHERE user_id = ? ORDER BY position, id').all(me)
+  .map((f) => ({ id: f.id, name: f.name, position: f.position, collapsed: !!f.collapsed }));
+const sendFolders = (req, res) => {
+  const folders = listFolders(req.user.id);
+  const i = io(req);
+  if (i) emitToUser(i, req.user.id, 'folders:updated', { folders });
+  res.json({ folders });
+};
+
+router.get('/api/folders', requireAuth, (req, res) => res.json({ folders: listFolders(req.user.id) }));
+
+router.post('/api/folders', requireAuth, validate(z.object({ name: folderName })), (req, res) => {
+  const me = req.user.id;
+  const n = db.prepare('SELECT COUNT(*) AS n, MAX(position) AS p FROM chat_folders WHERE user_id = ?').get(me);
+  if (n.n >= FOLDER_MAX) throw new HttpError(400, `You can have up to ${FOLDER_MAX} categories`);
+  db.prepare('INSERT INTO chat_folders (user_id, name, position, created_at) VALUES (?, ?, ?, ?)').run(me, req.body.name, (n.p ?? -1) + 1, now());
+  sendFolders(req, res);
+});
+
+router.put('/api/folders/order', requireAuth, validate(z.object({ ids: z.array(z.number().int().positive()).max(FOLDER_MAX) })), (req, res) => {
+  const set = db.prepare('UPDATE chat_folders SET position = ? WHERE id = ? AND user_id = ?');
+  tx(() => req.body.ids.forEach((id, i) => set.run(i, id, req.user.id)));
+  sendFolders(req, res);
+});
+
+router.patch('/api/folders/:fid', requireAuth, validate(z.object({ name: folderName.optional(), collapsed: z.boolean().optional() })), (req, res) => {
+  const { name, collapsed } = req.body;
+  db.prepare('UPDATE chat_folders SET name = COALESCE(?, name), collapsed = COALESCE(?, collapsed) WHERE id = ? AND user_id = ?')
+    .run(name ?? null, collapsed === undefined ? null : collapsed ? 1 : 0, parseId(req.params.fid), req.user.id);
+  sendFolders(req, res);
+});
+
+router.delete('/api/folders/:fid', requireAuth, (req, res) => {
+  const fid = parseId(req.params.fid);
+  tx(() => {
+    db.prepare('UPDATE conversation_members SET folder_id = NULL WHERE user_id = ? AND folder_id = ?').run(req.user.id, fid);
+    db.prepare('DELETE FROM chat_folders WHERE id = ? AND user_id = ?').run(fid, req.user.id);
+  });
+  sendFolders(req, res);
+});
+
+// ============================================================ SEEN BY (big channels; same privacy rules as read receipts)
+router.get('/api/conversations/:id/seen', requireAuth, (req, res) => {
+  const convId = parseId(req.params.id);
+  const me = req.user.id;
+  requireMember(convId, me);
+  const mid = Number(req.query.messageId);
+  if (!Number.isInteger(mid) || mid <= 0) throw new HttpError(400, 'messageId: required');
+  if (req.user.read_receipts === 0) return res.json({ count: 0, users: [], hidden: true });
+  const where = `FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+    WHERE cm.conversation_id = ? AND cm.last_read_message_id >= ? AND cm.user_id != ? AND u.read_receipts != 0 AND u.banned_at IS NULL`;
+  const count = db.prepare(`SELECT COUNT(*) AS n ${where}`).get(convId, mid, me).n;
+  const users = db.prepare(`SELECT u.* ${where} ORDER BY cm.last_read_message_id ASC LIMIT 12`).all(convId, mid, me).map((u) => toPublicUser(u)).filter(Boolean);
+  res.json({ count, users });
 });
 
 export default router;

@@ -68,7 +68,7 @@ export async function forwardMessage(messageId: number, conversationIds: number[
 /** Pin or archive a conversation for me. Optimistic, reverted if the server refuses. */
 export async function setConversationPrefs(
   conversationId: number,
-  prefs: { pinned?: boolean; archived?: boolean },
+  prefs: { pinned?: boolean; archived?: boolean; folderId?: number | null },
 ): Promise<void> {
   const prev: Conversation | undefined = store.getState().conversations[conversationId]
   if (!prev) return

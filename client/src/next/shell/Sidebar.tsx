@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement } from 'react'
 import { actions } from '../../actions'
 import { errorMessage } from '../../api'
 import { convAvatar, convTitle, nameIn, otherMember, presenceState, previewParts, sortConversations, tabMatches, NOTIFY_LABEL, notifyLevel, SIDEBAR_TABS, type SidebarTab } from '../../conv'
@@ -18,6 +18,8 @@ import { FloatMenu, type Anchor, type MenuItemDef } from './FloatMenu'
 import { setCollapsed, setPinOrder, usePinOrder } from './hooks'
 import { BellOffGlyph, GripGlyph, MegaphoneGlyph } from './icons'
 import { Logo } from '../screens/Logo'
+import { promptDialog, confirmDialog } from '../../ui/dialog'
+import { createFolder, deleteFolder, moveFolder, renameFolder, toggleFolder, useFolders, type ChatFolder } from './folders'
 
 const TAB_LABEL: Record<SidebarTab, string> = { all: 'All', unread: 'Unread', dms: 'DMs', groups: 'Groups' }
 const EMPTY_TAB_TEXT: Record<SidebarTab, string> = {
@@ -49,11 +51,12 @@ interface RowProps {
   onDrop: () => void
   onDragEnd: () => void
   onMove?: (dir: -1 | 1) => void
+  folderItems: MenuItemDef[]
   onOpen: () => void
 }
 
 /** One conversation. The main button opens the chat; the "..." button is a sibling control. */
-function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggable, dragging, onDragStart, onDragOverRow, onDrop, onDragEnd, onMove, onOpen }: RowProps) {
+function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggable, dragging, onDragStart, onDragOverRow, onDrop, onDragEnd, onMove, folderItems, onOpen }: RowProps) {
   const [menu, setMenu] = useState<Anchor | null>(null)
   const mainRef = useRef<HTMLButtonElement>(null)
   const title = convTitle(conv, me.id)
@@ -80,6 +83,7 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
     { id: 'up', label: 'Move up', icon: <Icon name="chevron-down" size={16} style={{ transform: 'rotate(180deg)' }} />, testid: 'conv-move-up', onSelect: () => onMove(-1) },
     { id: 'down', label: 'Move down', icon: <Icon name="chevron-down" size={16} />, testid: 'conv-move-down', onSelect: () => onMove(1) },
   ] : []
+  extra.push(...folderItems)
 
   return (
     <li
@@ -141,6 +145,18 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
             </span>
           </span>
         </button>
+        {!conv.isGlobal && (
+          <IconButton
+            label={conv.pinned ? 'Unpin' : 'Pin to top'}
+            size="sm"
+            className={`nx-row-pin${conv.pinned ? ' is-on' : ''}`}
+            data-testid="conv-quick-pin"
+            aria-pressed={conv.pinned}
+            onClick={(e) => { e.stopPropagation(); void setConversationPrefs(conv.id, { pinned: !conv.pinned }).catch((err) => toast.error(errorMessage(err))) }}
+          >
+            <Icon name="pin" size={15} />
+          </IconButton>
+        )}
         <IconButton
           label="Conversation options"
           size="sm"
@@ -157,6 +173,49 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
         <ConvMenuFloat anchor={menu} onClose={() => { setMenu(null); mainRef.current?.focus() }} conv={conv} meId={me.id} blocked={blocked} staff={staff} variant="row" extra={extra} />
       )}
     </li>
+  )
+}
+
+/** A category header (tap to fold) and its chats. Drop a chat on the header to file it here. */
+function FolderBlock({ folder, rows, first, last, dropping, dropProps, render, filtering }: {
+  folder: ChatFolder; rows: Conversation[]; first: boolean; last: boolean; dropping: boolean; filtering: boolean
+  dropProps: { onDragOver: (e: DragEvent) => void; onDragLeave: () => void; onDrop: (e: DragEvent) => void }
+  render: (c: Conversation) => ReactElement
+}) {
+  const [menu, setMenu] = useState<Anchor | null>(null)
+  if (filtering && rows.length === 0) return null
+  const unread = rows.reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
+  const open = !folder.collapsed || filtering
+  const fail = (err: unknown) => toast.error(errorMessage(err))
+  const items: MenuItemDef[] = [
+    { id: 'rename', label: 'Rename', icon: <Icon name="edit" size={16} />, testid: 'folder-rename', onSelect: () => void (async () => {
+      const name = (await promptDialog({ title: 'Rename category', label: 'Category name', initial: folder.name, maxLength: 32, testid: 'folder-name-input' }))?.trim()
+      if (name && name !== folder.name) await renameFolder(folder.id, name).catch(fail)
+    })() },
+    { id: 'up', label: 'Move up', icon: <Icon name="chevron-down" size={16} style={{ transform: 'rotate(180deg)' }} />, testid: 'folder-up', hidden: first, onSelect: () => moveFolder(folder.id, -1) },
+    { id: 'down', label: 'Move down', icon: <Icon name="chevron-down" size={16} />, testid: 'folder-down', hidden: last, onSelect: () => moveFolder(folder.id, 1) },
+    { id: 's', label: '', separator: true },
+    { id: 'del', label: 'Delete category', icon: <Icon name="trash" size={16} />, danger: true, testid: 'folder-delete', onSelect: () => void (async () => {
+      if (await confirmDialog({ title: `Delete "${folder.name}"?`, body: 'Its chats go back to your main list. Nothing else is deleted.', confirmLabel: 'Delete', danger: true })) await deleteFolder(folder.id).catch(fail)
+    })() },
+  ]
+  return (
+    <div className={`nx-folder${dropping ? ' is-drop' : ''}`} data-testid="folder" data-folder-id={folder.id}>
+      <div className="nx-folder-head" {...dropProps}>
+        <button type="button" className="nx-folder-toggle" aria-expanded={open} data-testid="folder-toggle" onClick={() => toggleFolder(folder.id)}>
+          <Icon name="chevron-right" size={13} style={{ transform: open ? 'rotate(90deg)' : undefined }} />
+          <span className="nx-folder-name">{folder.name}</span>
+          <span className="nx-folder-n">{rows.length}</span>
+          {!open && unread > 0 && <span className="nx-folder-dot" aria-label={`${unread} unread`} />}
+        </button>
+        <IconButton label={`${folder.name} options`} size="sm" className="nx-folder-menu" data-testid="folder-menu" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m ? null : el)) }}>
+          <Icon name="more" size={15} />
+        </IconButton>
+        {menu && <FloatMenu anchor={menu} label={`${folder.name} options`} items={items} onClose={() => setMenu(null)} />}
+      </div>
+      {open && rows.length > 0 && <ul className="nx-ul" aria-label={folder.name}>{rows.map(render)}</ul>}
+      {open && rows.length === 0 && <div className="nx-folder-empty">Drag chats here, or use a chat's ⋯ menu.</div>}
+    </div>
   )
 }
 
@@ -216,8 +275,13 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   // Pinned rows follow the hand-made order (unknown ones by recency); the rest stay by recency.
   const regular = all.filter((c) => !c.archived && matches(c) && inTab(c))
   const rank = (id: number) => { const i = pinOrder.indexOf(id); return i < 0 ? Infinity : i }
+  const folders = useFolders()
+  const folderIds = new Set(folders.map((f) => f.id))
+  const folderOf = (c: Conversation) => (c.folderId != null && folderIds.has(c.folderId) ? c.folderId : null)
   const pinned = regular.filter((c) => c.pinned).sort((a, b) => rank(a.id) - rank(b.id))
-  const others = regular.filter((c) => !c.pinned)
+  const others = regular.filter((c) => !c.pinned && folderOf(c) === null)
+  const inFolder = (f: ChatFolder) => regular.filter((c) => !c.pinned && folderOf(c) === f.id)
+  const [dropFolder, setDropFolder] = useState<number | null>(null)
   const archivedCount = all.filter((c) => c.archived).length
   const archivedRows = showArchived ? all.filter((c) => c.archived && matches(c) && inTab(c)) : []
 
@@ -230,7 +294,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const typingFor = (c: Conversation) =>
     Object.entries(state.typing[c.id] ?? {}).map(([uid, t]) => nameIn(c, Number(uid), t.displayName)).filter(Boolean)
 
-  useFlip(listRef, '.nx-row-li', [...pinned, ...others, ...archivedRows].map((c) => c.id).join(','))
+  useFlip(listRef, '.nx-row-li', [...pinned, ...folders.flatMap((f) => (f.collapsed ? [] : inFolder(f))), ...others, ...archivedRows].map((c) => c.id).join(','))
 
   // "/" focuses the filter (as in 1.4) unless typing or a dialog is open.
   useEffect(() => {
@@ -281,6 +345,32 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   }
   const canDrag = !q && pinned.length > 1
 
+  const fail = (err: unknown) => toast.error(errorMessage(err))
+  const fileInto = (c: Conversation, folderId: number | null) => void setConversationPrefs(c.id, { folderId }).catch(fail)
+  const newFolder = async (then?: Conversation) => {
+    const name = (await promptDialog({ title: 'New category', label: 'Category name', placeholder: 'e.g. Friends, School, Projects', maxLength: 32, testid: 'folder-name-input' }))?.trim()
+    if (!name) return
+    try {
+      const list = await createFolder(name)
+      if (then) { const f = list.reduce<ChatFolder | undefined>((a, x) => (x.name === name && (!a || x.id > a.id) ? x : a), undefined); if (f) fileInto(then, f.id) }
+    } catch (err) { fail(err) }
+  }
+  const folderItemsFor = (c: Conversation): MenuItemDef[] => {
+    const cur = folderOf(c)
+    return [
+      { id: 'fsep', label: '', separator: true },
+      ...folders.filter((f) => f.id !== cur).map((f): MenuItemDef => ({ id: `f${f.id}`, label: `Move to ${f.name}`, icon: <Icon name="chevron-right" size={16} />, testid: 'conv-move-folder', onSelect: () => fileInto(c, f.id) })),
+      ...(cur !== null ? [{ id: 'funfile', label: 'Remove from category', icon: <Icon name="close" size={16} />, testid: 'conv-unfile', onSelect: () => fileInto(c, null) }] : []),
+      { id: 'fnew', label: 'New category…', icon: <Icon name="plus" size={16} />, testid: 'conv-new-folder', onSelect: () => void newFolder(c) },
+    ]
+  }
+  const draggingConv = dragId !== null ? all.find((c) => c.id === dragId) : undefined
+  const dropProps = (folderId: number | null) => ({
+    onDragOver: (e: DragEvent) => { if (draggingConv) { e.preventDefault(); setDropFolder(folderId ?? 0) } },
+    onDragLeave: () => setDropFolder(null),
+    onDrop: (e: DragEvent) => { e.preventDefault(); if (draggingConv) { if (draggingConv.pinned) void setConversationPrefs(draggingConv.id, { pinned: false, folderId }).catch(fail); else fileInto(draggingConv, folderId) } setDropFolder(null); setDragId(null) },
+  })
+
   const row = (c: Conversation, isPinned: boolean) => {
     const other = c.type === 'dm' ? otherMember(c, me.id) : undefined
     return (
@@ -293,20 +383,21 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
         typingNames={typingFor(c)}
         blocked={other ? state.blockedIds.includes(other.id) : false}
         staff={staff}
-        draggable={isPinned && canDrag}
+        draggable={!q && !coarsePointer() && (isPinned ? canDrag || folders.length > 0 : folders.length > 0)}
         dragging={dragId === c.id}
         onDragStart={() => setDragId(c.id)}
         onDragOverRow={(e) => { if (dragId !== null && isPinned) e.preventDefault() }}
         onDrop={() => { if (dragId !== null && isPinned) reorder(dragId, c.id); setDragId(null) }}
         onDragEnd={() => setDragId(null)}
         onMove={isPinned && canDrag ? (dir) => move(c.id, dir) : undefined}
+        folderItems={folderItemsFor(c)}
         onOpen={onOpened}
       />
     )
   }
 
   const emptyText = all.length === 0 ? EMPTY_TAB_TEXT.all : q ? `Nothing matches "${filter.trim()}".` : EMPTY_TAB_TEXT[tab]
-  const none = pinned.length === 0 && others.length === 0 && archivedRows.length === 0
+  const none = pinned.length === 0 && others.length === 0 && archivedRows.length === 0 && folders.every((f) => inFolder(f).length === 0)
 
   const newItems: MenuItemDef[] = [
     { id: 'dm', label: 'New direct message', icon: <Icon name="chat" size={16} />, testid: 'new-dm-button', onSelect: () => onDialog({ kind: 'newDm' }) },
@@ -405,7 +496,11 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
       <div className="nx-list" ref={listRef} onKeyDown={onListKey}>
         {pinned.length > 0 && <div className="nx-section">Pinned</div>}
         {pinned.length > 0 && <ul className="nx-ul" aria-label="Pinned conversations">{pinned.map((c) => row(c, true))}</ul>}
-        {others.length > 0 && pinned.length > 0 && <div className="nx-section">Chats</div>}
+        {folders.map((f) => (
+          <FolderBlock key={f.id} folder={f} rows={inFolder(f)} first={folders[0].id === f.id} last={folders[folders.length - 1].id === f.id}
+            dropping={dropFolder === f.id} dropProps={dropProps(f.id)} render={(c) => row(c, false)} filtering={!!q || tab !== 'all'} />
+        ))}
+        {others.length > 0 && (pinned.length > 0 || folders.length > 0) && <div className={`nx-section${dropFolder === 0 ? ' is-drop' : ''}`} {...dropProps(null)}>Chats</div>}
         {others.length > 0 && <ul className="nx-ul" aria-label="Conversations">{others.map((c) => row(c, false))}</ul>}
         {none && (
           <div className="nx-empty">
@@ -413,6 +508,11 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             <div className="nx-empty-body">{emptyText}</div>
             {all.length === 0 && <button type="button" className="ds-btn ds-btn--primary ds-btn--sm" onClick={() => onDialog({ kind: 'newDm' })}>New direct message</button>}
           </div>
+        )}
+        {!q && all.length > 0 && (
+          <button type="button" className="nx-folder-add" data-testid="folder-new" onClick={() => void newFolder()}>
+            <Icon name="plus" size={14} /> New category
+          </button>
         )}
         {archivedCount > 0 && (
           <button type="button" className="nx-archived-toggle" data-testid="archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
