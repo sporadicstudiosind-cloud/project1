@@ -41,7 +41,7 @@ const AdminApp = lazy(() =>
     return { default: (mod.default ?? mod.AdminApp) as React.ComponentType<AdminProps> }
   }),
 )
-interface AdminProps { me: Me; onClose: () => void; initialUserId?: number }
+interface AdminProps { me: Me; onClose: () => void; initialUserId?: number; initialTab?: string }
 
 type NextDialog = Dialog | { kind: 'pinned' } | { kind: 'notifs' }
 
@@ -164,7 +164,11 @@ export default function NextApp({ me }: { me: Me }) {
                 {active ? (
                   <ChatPane key={active.id} conversationId={active.id} />
                 ) : (
-                  <HomeFeed me={me} onDialog={(kind) => setDialog({ kind })} />
+                  <HomeFeed me={me} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
+                    if (a.kind === 'settings') openSettings(a.tab)
+                    else if (a.kind === 'admin') setDialog({ kind: 'admin', tab: a.tab })
+                    else setDialog({ kind: a.kind })
+                  }} />
                 )}
               </div>
             </div>
@@ -179,7 +183,7 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'pinned' && active && <PinnedSheet conv={active} onClose={close} />}
         {dialog?.kind === 'admin' && (
           <Suspense fallback={<div className="nx-admin-loading nx-muted-text" role="status">Loading admin…</div>}>
-            <AdminApp me={me} onClose={close} initialUserId={dialog.userId} />
+            <AdminApp me={me} onClose={close} initialUserId={dialog.userId} initialTab={dialog.tab} />
           </Suspense>
         )}
         {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}

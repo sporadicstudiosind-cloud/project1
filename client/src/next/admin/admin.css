@@ -106,3 +106,11 @@
 .adm-nav-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ds-text); font: inherit; }
 .adm-nav-search:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-accent) 45%, transparent); }
 .adm-nav-none { padding: 8px 12px; }
+
+/* Phones: the close button sits top-right beside the page title (it was wrapping onto its own line). */
+@media (max-width: 860px) {
+  .adm-page-head { flex-wrap: nowrap; align-items: flex-start; }
+  .adm-page-head > div:first-child { flex: 1; min-width: 0; }
+  .adm-only-narrow { flex: none; margin: -4px -6px 0 0; }
+  .adm-nav-search { flex: 0 0 150px; margin: 0 4px 0 0; }
+}

@@ -107,7 +107,7 @@ export type Dialog =
   | { kind: 'settings' }
   | { kind: 'search' }
   | { kind: 'group'; conversationId: number }
-  | { kind: 'admin'; /** Opens the Users section with this person's drawer. */ userId?: number }
+  | { kind: 'admin'; /** Opens the Users section with this person's drawer. */ userId?: number; /** 1.5: open on this admin section. */ tab?: string }
   | { kind: 'discover' }
   | { kind: 'saved' }
   | { kind: 'announcements' } // ---- announcements ----
@@ -440,6 +440,8 @@ export interface AccountPrefs {
   /** 1.5 graphics level and ULTRA effect. */
   motion?: 'lite' | 'full' | 'max'
   ultra?: 'off' | 'liquid' | 'aurora' | 'particles' | 'parallax'
+  /** 1.5 Home quick buttons (widget ids, in order). */
+  homeWidgets?: string[]
 }
 
 export interface PublicUser {

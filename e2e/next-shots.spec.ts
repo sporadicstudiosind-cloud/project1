@@ -62,6 +62,10 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('rail-home').click();
     await pg.getByTestId('home-feed').waitFor({ timeout: 10_000 });
     await shot(pg, `${name}-home-feed`); await overflow(pg, `${name} home feed`);
+    await pg.getByTestId('home-customize').click(); await pg.waitForTimeout(500);
+    await shot(pg, `${name}-home-customize`);
+    await pg.getByTestId('home-opt-saved').click(); await pg.getByTestId('home-customize').click(); await pg.waitForTimeout(800);
+    await pg.getByTestId('home-saved').waitFor({ timeout: 5000 });
     console.log(`HOME ${name}: ${JSON.stringify(await pg.getByTestId('home-feed').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, hero: (el.querySelector('.nx-home-hero') as HTMLElement).offsetHeight })))}`);
 
     // open drawer on phone: home view of conversation list
@@ -135,6 +139,7 @@ for (const [device, opts, scheme] of [
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
     if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
+    await shot(pg, `${name}-admin-home`);
     if (phone) { await pg.getByTestId('sb-dock').click({ position: { x: 20, y: 20 } }); await pg.waitForTimeout(400); }
     else { await pg.getByTestId('sb-dock').hover(); await pg.waitForTimeout(500); }
     await shot(pg, `${name}-sidebar-dock`);

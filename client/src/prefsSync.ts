@@ -7,7 +7,7 @@ import {
 import { queuePrefsSync, setPrefsSyncEnabled, withoutPrefsSync } from './prefsQueue'
 import type { AccountPrefs } from './types'
 
-function local(): Required<Omit<AccountPrefs, 'motion' | 'ultra'>> {
+function local(): Required<Omit<AccountPrefs, 'motion' | 'ultra' | 'homeWidgets'>> {
   return {
     mode: getThemeSetting(), chatBg: getChatBg(), density: getDensity(), fontSize: getFontSize(), reduceMotion: getReduceMotionPref(),
   }

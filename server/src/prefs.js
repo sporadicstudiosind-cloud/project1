@@ -14,6 +14,7 @@ export const prefsSchema = z.object({
   // 1.5: graphics level and ULTRA effect follow the account across devices.
   motion: z.enum(['lite', 'full', 'max']),
   ultra: z.enum(['off', 'liquid', 'aurora', 'particles', 'parallax']),
+  homeWidgets: z.array(z.string().regex(/^[a-z][a-zA-Z]{1,23}$/)).max(16), // 1.5 Home quick buttons, in order
 }).partial().strict();
 
 /** Stored JSON -> a clean object containing only valid whitelisted keys ({} when unset or corrupt). */

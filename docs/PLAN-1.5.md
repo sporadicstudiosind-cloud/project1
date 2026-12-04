@@ -32,11 +32,7 @@ Builders: Sonnet subagents at low effort, coordinated by one lead session.
 **Themes**
 - About 25 regular themes, each with light and dark variants, more polished than 1.4's 22.
 - **ULTRA** themes are proper, immersive themes: live scenes (particles, aurora, liquid glass, parallax) that react to typing and sending. They need all achievements or an owner grant.
-- **At the 1.5 launch:**
-  - Everyone's theme resets to the default (the "OG" one).
-  - All theme and MAX grants are removed, with no backup.
-  - Unlocks earned through achievements are kept.
-  - New accounts start on the default theme.
+- **At the 1.5 launch:** no reset (owner, Dec 2026). Everyone keeps their theme, grants and unlocks. New accounts start on the default theme.
 
 **Screens**
 - **Login:** an animated glass card over bubbly gradient blobs, with chat-style onboarding for sign-up.
@@ -170,7 +166,7 @@ Lead picks 4–6 from this list.
   - Add a `max` grant entry. parseGranted must accept it.
   - Update server/test/ultra-theme.test.js, which asserts that ultra is last and that 17 achievements exist.
   - Hold this until launch so 1.4's gallery doesn't show themes it can't render. Alternatively, filter by next_access in GET /themes.
-- Launch reset (owner-approved, no backup): `UPDATE users SET theme=NULL, granted_themes=NULL;` and set the default_theme setting to `bubblegum`.
+- ~~Launch reset~~ dropped by the owner (Dec 2026): themes and grants are kept at launch.
 - Embed client/public/next/resting.html as /next/resting.html. In the client, handle 503 {resting:true} and the realtime `site:lockdown` event by showing the Resting screen.
 - Set the CF_API_TOKEN secret, or reuse the admin-set cf_analytics_token, for the usage meter.
 - RolesTab and access.ts: list the 10 new permission keys.

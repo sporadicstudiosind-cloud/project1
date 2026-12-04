@@ -107,12 +107,14 @@ export interface AdminAppProps {
   onClose: () => void
   /** Deep link from a profile card: open the People drawer on this person. */
   initialUserId?: number
+  /** Open on this section (e.g. 'users', 'moderation') when the viewer can see it. */
+  initialTab?: string
 }
 
-export default function AdminApp({ me, onClose, initialUserId }: AdminAppProps) {
+export default function AdminApp({ me, onClose, initialUserId, initialTab }: AdminAppProps) {
   const tabs = useMemo(() => TABS.filter((t) => t.visible(me)), [me])
   const keys = tabs.map((t) => t.key).join(',')
-  const [tab, setTab] = useState<AdminKey>(() => tabs[0]?.key ?? 'dashboard')
+  const [tab, setTab] = useState<AdminKey>(() => (tabs.find((t) => t.key === initialTab)?.key ?? tabs[0]?.key ?? 'dashboard'))
   const [drawerUser, setDrawerUser] = useState<number | null>(initialUserId ?? null)
   const [focusConv, setFocusConv] = useState<number | null>(null)
   const [openFlags, setOpenFlags] = useState<number | null>(null)
