@@ -166,6 +166,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const lastKey = items.length ? (items.at(-1)!.clientId ?? String(items.at(-1)!.id)) : undefined
   const lastKeyRef = useRef<string | undefined>(undefined)
   const innerRef = useRef<HTMLDivElement>(null)
+  const innerHRef = useRef(0)
   const latestId = conv.lastMessage?.id
   const latestIsMine = conv.lastMessage?.userId === me.id
 
@@ -204,12 +205,15 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
       lastKeyRef.current = lastKey
       const inner = innerRef.current
       const calm = document.querySelector('[data-motion="lite"]') || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
-      if (prevKey !== undefined && lastUserId === me.id && grew > 0 && grew < el.clientHeight && inner && !calm) {
+      // Measure the thread itself: in a short chat the scroll height does not change, but the content still does.
+      const added = inner ? inner.offsetHeight - innerHRef.current : 0
+      if (prevKey !== undefined && lastUserId === me.id && added > 0 && added < el.clientHeight && inner && !calm) {
         if (el.scrollTop !== 0) toBottom()
-        inner.animate([{ transform: `translateY(${grew}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.22,.9,.3,1.04)' })
+        inner.animate([{ transform: `translateY(${added}px)` }, { transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.22,.9,.3,1.04)' })
       }
     }
     heightRef.current = el.scrollHeight
+    innerHRef.current = innerRef.current?.offsetHeight ?? 0
   })
 
   useLayoutEffect(() => {

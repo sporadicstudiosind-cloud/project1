@@ -287,3 +287,9 @@
 .nx-replyto--them .nx-replyto-line { margin-left: 18px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 10px; }
 .nx-replyto--me .nx-replyto-line { margin-right: 18px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 10px; }
 .nx-msg--ghost .nx-replyto { visibility: hidden; }
+/* "Checking…" (AI moderation in progress) is a tiny clock beside the bubble: no layout change when it clears. */
+.nx-checking { position: absolute; bottom: 4px; left: -18px; display: inline-flex; color: var(--ds-text-muted); opacity: .75; pointer-events: auto; }
+.nx-msg--them .nx-checking { left: auto; right: -18px; }
+/* Tail takes the bubble's own (often translucent, themed) colour; outlined bubbles drop it rather than look broken. */
+.ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after { background: inherit; }
+.nx-msg--mentioned .ds-bubble::after, .nx-msg--selected .ds-bubble::after, .nx-msg--failed .ds-bubble::after { display: none; }

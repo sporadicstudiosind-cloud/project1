@@ -338,7 +338,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
       ) : (
         <>
           {msg.moderation?.hidden && <span className="nx-hidden-tag" data-testid={t('hidden-tag')}>{isAdmin ? 'Hidden' : 'Hidden from others by moderation'}</span>}
-          {msg.moderation?.status === 'pending' && mine && <span className="nx-edited" data-testid={t('moderation-pending')}>Checking…</span>}
+          {msg.moderation?.status === 'pending' && mine && <span className="nx-checking" data-testid={t('moderation-pending')} title="Checking…" aria-label="Checking…"><Icon name="clock" size={11} /></span>}
           {msg.body && !msg.poll && (
             <div className={cx('nx-body', fxCard && `nx-fx nx-fx-${fxCard}`)} data-testid={t('message-body')} data-command={fxCard}>
               {msg.command === 'shrug' ? msg.body : renderMarkdown(msg.body, me.username, conv.id)}
