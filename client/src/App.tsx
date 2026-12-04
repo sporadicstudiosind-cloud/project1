@@ -5,7 +5,18 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNo
 
 // 1.5: lazy so 1.4 users download none of it.
 const NextApp = lazy(() => import('./next/NextApp'))
-const nextOn = (user: Me) => (user as any).nextAccess === true || (() => { try { return localStorage.getItem('sc-next') === '1' } catch { return false } })()
+// 1.5 opt-in. ?next=0 always switches back to 1.4 on this device (escape hatch); ?next=1 turns it on, owner only.
+const nextLocal = (): string | null => { try { return localStorage.getItem('sc-next') } catch { return null } }
+const nextOn = (user: Me) => {
+  try {
+    const q = new URLSearchParams(location.search).get('next')
+    if (q === '0') localStorage.setItem('sc-next', '0')
+    if (q === '1' && user.role === 'owner') localStorage.setItem('sc-next', '1')
+  } catch { /* storage blocked */ }
+  const local = nextLocal()
+  if (local === '0') return false
+  return (user as any).nextAccess === true || local === '1'
+}
 import './App.css'
 import { actions } from './actions'
 import { UiHosts } from './ui'
