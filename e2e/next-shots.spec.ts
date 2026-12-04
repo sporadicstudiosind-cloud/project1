@@ -76,8 +76,11 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('conversation-item').first().click();
     await pg.waitForTimeout(1500);
     await shot(pg, `${name}-chat`); await overflow(pg, 'chat');
+    // Regression: with MY message newest, scrolling up used to snap back to the bottom on every re-render.
+    await sendMessage(pg, 'my message is the newest one'); await pg.waitForTimeout(800);
     const sc = await pg.getByTestId('message-list').evaluate(async (el) => {
-      const before = el.scrollTop; el.scrollTop = 0; await new Promise((r) => setTimeout(r, 600));
+      const before = el.scrollTop; el.scrollTop = 0; await new Promise((r) => setTimeout(r, 300));
+      el.scrollTop = 5; await new Promise((r) => setTimeout(r, 300)); el.scrollTop = 0; await new Promise((r) => setTimeout(r, 600));
       return { before, after: el.scrollTop, focused: document.activeElement?.tagName };
     });
     console.log(`SCROLL ${name}: ${JSON.stringify(sc)}`);

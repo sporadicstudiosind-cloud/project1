@@ -153,6 +153,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const rafRef = useRef(0)
   const scrollRaf = useRef(0)
   const unitsRef = useRef<Unit[]>([])
+  const lastSeenIdRef = useRef<number | undefined>(undefined)
 
   // ---- geometry ----
   // Offsets are recomputed every render (cheap O(n)); measured heights live in a ref.
@@ -274,7 +275,10 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
       requestAnimationFrame(() => { scrollToBottom(); setReady(true) })
       return
     }
-    const ownNewest = lastUserId !== undefined && lastUserId === me.id
+    // Only a *new* message of mine pulls the list down. (This used to fire on every render whenever the newest
+    // message was mine, so any re-render while scrolling up snapped back to the bottom.)
+    const ownNewest = lastUserId !== undefined && lastUserId === me.id && lastId !== undefined && lastId !== lastSeenIdRef.current
+    lastSeenIdRef.current = lastId
     if (stickRef.current || ownNewest || bottomOnNextRef.current) {
       bottomOnNextRef.current = false
       stickRef.current = true
