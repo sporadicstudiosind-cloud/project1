@@ -12,7 +12,7 @@ test('categories, quick pin, general seen-by', async ({ browser }) => {
   await pg.evaluate(async (admin) => {
     const u = await (await fetch(`/api/users/search?q=${admin}`, { credentials: 'include' })).json();
     const id = (u.users ?? u)[0].id;
-    await fetch('/api/conversations', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'dm', memberIds: [id] }) });
+    await fetch('/api/conversations', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'dm', userId: id }) });
   }, ADMIN_USERNAME);
   await pg.goto('/'); await pg.waitForTimeout(1500);
   const row = pg.getByTestId('conversation-item').first();
