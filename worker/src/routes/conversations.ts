@@ -79,20 +79,59 @@ const readSchema = z.object({ messageId: z.coerce.number().int().min(0) });
 const muteSchema = z.object({ muted: z.boolean() });
 
 /** GET /search/messages. Exported so messages.ts can hand the search URL (which its :id route also matches) to it. */
+/**
+ * Message search. Plain words go to full-text search; these filters narrow it (and work on their own too):
+ *   from:@handle   has:image|gif|file|voice|video|link   before:YYYY-MM-DD   after:YYYY-MM-DD   (on:YYYY-MM-DD)
+ * Only conversations the viewer belongs to are searched.
+ */
 export async function searchMessagesHandler(c: Ctx) {
   const { q } = query(c, searchQuery);
-  const tokens = String(q)
-    .replace(/"/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 20);
-  if (tokens.length === 0) return c.json({ results: [] });
-  const match = tokens.map((t) => `"${t}"*`).join(' ');
-  const rows = await all<any>(c.env.DB, `SELECT m.* FROM messages_fts
-      JOIN messages m ON m.id = messages_fts.rowid
-      JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-      WHERE messages_fts MATCH ? AND m.deleted_at IS NULL AND m.hidden_at IS NULL
-      ORDER BY m.id DESC LIMIT 50`, c.get('user').id, match);
+  const words: string[] = [];
+  const where: string[] = ['m.deleted_at IS NULL', 'm.hidden_at IS NULL', "m.kind = 'user'"];
+  const params: unknown[] = [];
+  let filtered = false;
+  const day = (v: string) => { const t = Date.parse(`${v}T00:00:00Z`); return Number.isFinite(t) ? t : null; };
+  for (const raw of String(q).replace(/"/g, ' ').split(/\s+/).filter(Boolean).slice(0, 24)) {
+    const m = /^(from|has|before|after|on):(.+)$/i.exec(raw);
+    if (!m) { words.push(raw); continue; }
+    const [, key, val] = [m[0], m[1].toLowerCase(), m[2]];
+    if (key === 'from') {
+      const u = await first<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE username = ? COLLATE NOCASE', val.replace(/^@/, ''));
+      if (!u) return c.json({ results: [] });
+      where.push('m.user_id = ?'); params.push(u.id); filtered = true;
+    } else if (key === 'has') {
+      const v = val.toLowerCase();
+      const cond: Record<string, string> = {
+        image: "m.attachment_type LIKE 'image/%' AND m.attachment_url NOT LIKE 'https://static.klipy.com/%'",
+        gif: "m.attachment_url LIKE 'https://static.klipy.com/%'",
+        file: 'm.attachment_url IS NOT NULL',
+        voice: "m.attachment_type LIKE 'audio/%'",
+        video: "m.attachment_type LIKE 'video/%'",
+        link: "(m.body LIKE '%http://%' OR m.body LIKE '%https://%')",
+      };
+      if (!cond[v]) { words.push(raw); continue; }
+      where.push(`(${cond[v]})`); filtered = true;
+    } else {
+      const t = day(val);
+      if (t == null) { words.push(raw); continue; }
+      if (key === 'before') { where.push('m.created_at < ?'); params.push(t); }
+      else if (key === 'after') { where.push('m.created_at >= ?'); params.push(t + 86_400_000); }
+      else { where.push('m.created_at >= ? AND m.created_at < ?'); params.push(t, t + 86_400_000); }
+      filtered = true;
+    }
+  }
+  if (!words.length && !filtered) return c.json({ results: [] });
+  const me = c.get('user').id;
+  const rows = words.length
+    ? await all<any>(c.env.DB, `SELECT m.* FROM messages_fts
+        JOIN messages m ON m.id = messages_fts.rowid
+        JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+        WHERE messages_fts MATCH ? AND ${where.join(' AND ')}
+        ORDER BY m.id DESC LIMIT 50`, me, words.slice(0, 20).map((t) => `"${t}"*`).join(' '), ...params)
+    : await all<any>(c.env.DB, `SELECT m.* FROM messages m
+        JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+        WHERE ${where.join(' AND ')}
+        ORDER BY m.id DESC LIMIT 50`, me, ...params);
   return c.json({ results: await serializeMessages(c.env, rows, null, await online(c)) });
 }
 r.get('/search/messages', searchMessagesHandler);

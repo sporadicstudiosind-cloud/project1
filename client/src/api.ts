@@ -220,6 +220,9 @@ export const api = {
     req<{ message: Message }>('POST', `/conversations/${id}/messages/${messageId}/reactions`, {
       emoji,
     }),
+  /** Jump to date: the first message on or after `date` (ms) in a conversation, else its newest. */
+  messageAt: (conversationId: number, date: number) =>
+    req<{ id: number | null }>('GET', `/conversations/${conversationId}/messages/at?date=${Math.max(0, Math.floor(date))}`),
   searchMessages: (q: string) =>
     req<{ results: Message[] }>('GET', `/conversations/search/messages?q=${encodeURIComponent(q)}`),
 

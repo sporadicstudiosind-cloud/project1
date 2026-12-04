@@ -176,3 +176,4 @@ html[data-next-theme] .ctp-default { min-height: 74px; background: color-mix(in 
 html[data-next-theme] .ctp-tile.is-locked { opacity: .5; filter: saturate(.6); }
 html[data-next-theme] .sp-section-title { font-family: var(--ds-font-display); font-size: var(--ds-text-md); letter-spacing: -0.01em; text-transform: none; color: var(--ds-text); }
 @media (prefers-reduced-motion: reduce) { html[data-next-theme] .ctp-tile { transition: none; } }
+

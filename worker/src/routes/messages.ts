@@ -176,6 +176,18 @@ const reactionSchema = z.object({
 });
 const reportSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
+// --- jump to date --- GET ?date=<ms>: the first message sent on or after that moment (else the newest), as an id
+// the client can open with ?around=. One indexed lookup (idx_messages_conv_time).
+const atQuery = z.object({ date: z.coerce.number().int().nonnegative() });
+r.get('/at', async (c) => {
+  const { date } = query(c, atQuery);
+  const { convId } = await ctx(c);
+  const hit = await first<{ id: number }>(c.env.DB,
+    'SELECT id FROM messages WHERE conversation_id = ? AND created_at >= ? AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1', convId, date)
+    ?? await first<{ id: number }>(c.env.DB, 'SELECT id FROM messages WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1', convId);
+  return c.json({ id: hit?.id ?? null });
+});
+
 // --- list (paginated, ascending in response) ---
 // ?around=<id> centers a window on a message; ?after=<id> returns the newer page; ?before=<id> the older page (default: latest).
 r.get('/', async (c) => {

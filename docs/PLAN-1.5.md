@@ -198,3 +198,11 @@ Done:
 - ULTRA perf on phones: cached colours (no per-frame getComputedStyle), lower canvas resolution, 30fps, no canvas realloc on toolbar resize.
 - Server catalog gained mint, citrus, cocoa (free) so every 1.5 theme saves.
 Still open: unlock toasts, per-chat theme picker restyle, resting-screen wiring, admin quick search, Node backend pfp_effect mirror.
+
+## Status update (Dec 4 2026)
+- **Parity items closed:** unlock toasts, per-chat theme picker restyle (it was always reachable through the info sheet's 1.4 tab), admin unsaved-changes guard, AI status card, trend charts on the admin Home, one toast/dialog host, `?screen=` dev-only, 1.5 sign-up e2e. Node backend pfp mirror: not needed (production is Workers only).
+- **Admin reorg:** 5 pages (Home · People & roles · Safety · Site & look · Logs & usage) with plain-language tab names; every 1.4 admin tab and picker is reskinned through `next/legacy-skin.css`.
+- **Phone scroll:** the touch chat list is bottom-anchored (`column-reverse`), so loading older messages no longer fights the finger; swipe-to-reply is passive `pan-y`; ULTRA pauses while scrolling. Not yet checked on real iOS Safari.
+- **Sidebar dock:** sits in its own slot and expands downward only, so it never covers the logo.
+- **Phase 6 (DB diet):** 10-minute caches on admin analytics, 30-minute cache on theme unlocks, 10 s maintenance memo, suggestion-box vote gate. Top 30 queries ≈ 2.8M rows/day. Held back: `has_poll` migration (`docs/pending/HAS_POLL.md`, ≈280K rows/day saved) — needs the owner's go-ahead to apply to the live D1. Next candidates: member lists (~300K+110K), presence (~166K), settings (~144K), unread (~118K).
+- **Phase 7 shipped:** search filters (`from:@name`, `has:image|gif|file|voice|video|link`, `before:/after:/on:` dates, with filter chips) and Jump to date (chat menu → pick a day).

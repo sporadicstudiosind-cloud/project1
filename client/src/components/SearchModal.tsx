@@ -44,6 +44,17 @@ function snippetAround(body: string, query: string): string {
   return `${start > 0 ? '…' : ''}${body.slice(start, end)}${end < body.length ? '…' : ''}`
 }
 
+const iso = (d: Date) => d.toISOString().slice(0, 10)
+const SEARCH_FILTERS = [
+  { id: 'from', label: 'From someone', token: 'from:@', hint: 'from:@username' },
+  { id: 'image', label: 'Images', token: 'has:image', hint: 'Messages with a photo' },
+  { id: 'gif', label: 'GIFs', token: 'has:gif', hint: 'Messages with a GIF' },
+  { id: 'link', label: 'Links', token: 'has:link', hint: 'Messages with a link' },
+  { id: 'file', label: 'Files', token: 'has:file', hint: 'Any attachment' },
+  { id: 'voice', label: 'Voice', token: 'has:voice', hint: 'Voice messages' },
+  { id: 'week', label: 'This week', token: `after:${iso(new Date(Date.now() - 8 * 86400000))}`, hint: 'Sent in the last 7 days' },
+]
+
 export function SearchModal({ me, onClose }: { me: Me; onClose: () => void }) {
   const state = useAppState()
   const [query, setQuery] = useState('')
@@ -142,7 +153,15 @@ export function SearchModal({ me, onClose }: { me: Me; onClose: () => void }) {
           {openError}
         </div>
       )}
-      {!terms && <p className="muted-text">Type to search every message you can see.</p>}
+      <div className="search-filters" role="group" aria-label="Search filters">
+        {SEARCH_FILTERS.map((f) => (
+          <button key={f.token} type="button" className="search-filter" data-testid={`search-filter-${f.id}`} title={f.hint}
+            onClick={() => setQuery((q) => (q.includes(f.token) ? q : `${q.trim()} ${f.token}`.trim() + (f.token.endsWith(':') ? '' : ' ')))}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {!terms && <p className="muted-text">Type to search every message you can see. Filters: from:@name, has:image, has:gif, has:link, has:file, has:voice, before:2026-12-01, after:2026-11-01, on:2026-12-03.</p>}
       {terms && !loading && results.length === 0 && !error && <p className="muted-text">No messages found.</p>}
       {loading && <p className="muted-text">Searching...</p>}
       {results.length > 0 && <p className="search-hint">Use the arrow keys to choose, Enter to open.</p>}

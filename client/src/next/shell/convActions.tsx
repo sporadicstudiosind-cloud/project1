@@ -5,7 +5,7 @@ import { NOTIFY_LABEL, notifyLevel, otherMember } from '../../conv'
 import { setConversationPrefs } from '../../featureActions'
 import { store } from '../../store'
 import type { Conversation, NotifyLevel } from '../../types'
-import { confirmDialog, toast } from '../../ui'
+import { confirmDialog, promptDialog, toast } from '../../ui'
 import { openChatTheme, toggleBlockUser } from '../../components/ConvMenu'
 import { markConversationRead, setNotifyLevel } from '../../components/sidebar/sidebarActions'
 import { Icon } from '../../ds'
@@ -30,6 +30,21 @@ export async function leaveGroup(conv: Conversation, meId: number): Promise<void
 }
 
 export { openChatTheme }
+
+/** Jump to date: pick a day, open the chat at the first message sent that day (or after it). */
+export async function jumpToDate(conv: Conversation): Promise<void> {
+  const today = new Date()
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const v = await promptDialog({ title: 'Jump to date', label: 'Show messages from', inputType: 'date', max: iso(today), initial: iso(today), confirmLabel: 'Go', testid: 'jump-date-input' })
+  if (!v) return
+  const [y, m, d] = v.split('-').map(Number)
+  if (!y || !m || !d) return
+  try {
+    const r = await api.messageAt(conv.id, new Date(y, m - 1, d).getTime()) // local midnight of that day
+    if (r.id == null) { toast.info('Nothing in this chat yet.'); return }
+    await actions.jumpTo(conv.id, r.id)
+  } catch (e) { toast.error(errorMessage(e)) }
+}
 
 interface Ctx {
   conv: Conversation
@@ -56,6 +71,7 @@ export function mainItems(c: Ctx, goNotify: () => void): MenuItemDef[] {
     { id: 'archive', label: general ? (conv.archived ? 'Show #general' : 'Hide #general') : conv.archived ? 'Unarchive' : 'Archive', icon: <ArchiveGlyph size={16} />, testid: general ? 'conv-hide-general' : 'conv-archive', hidden: !!conv.isGlobal && !general, onSelect: () => void setConversationPrefs(conv.id, { archived: !conv.archived }).catch(fail) },
     { id: 's1', label: '', separator: true },
     { id: 'theme', label: 'Chat theme', icon: <Icon name="sparkle" size={16} />, testid: 'conv-theme', hidden: !canTheme, onSelect: openChatTheme },
+    { id: 'jumpdate', label: 'Jump to date…', icon: <Icon name="clock" size={16} />, testid: 'conv-jump-date', hidden: c.variant !== 'header' || !conv.lastMessage, onSelect: () => void jumpToDate(conv) },
     { id: 'details', label: 'Chat details', icon: <InfoGlyph size={16} />, testid: 'conv-details', hidden: c.variant !== 'header', onSelect: () => c.onDetails?.() },
     { id: 's2', label: '', separator: true },
     { id: 'block', label: c.blocked ? 'Unblock' : 'Block user', icon: <Icon name="ban" size={16} />, danger: true, testid: 'block-user', hidden: !other, onSelect: () => other && void toggleBlockUser(other, c.blocked) },

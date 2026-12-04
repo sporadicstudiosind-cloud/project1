@@ -1704,3 +1704,9 @@ input[type='time'].input, input[type='date'].input, input[type='datetime-local']
 }
 .viewas-banner .viewas-handle { opacity: .8; }
 .viewas-banner .btn { background: rgb(255 255 255 / .18); color: #fff; border-color: transparent; }
+
+/* Search filter chips (1.4 SearchModal, used by 1.5) */
+.search-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.search-filter { border: 0; border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  color: var(--ds-text, var(--text-1)); background: color-mix(in srgb, var(--ds-accent, var(--accent-solid)) 10%, var(--ds-surface-2, var(--surface-inset))); }
+.search-filter:hover { background: color-mix(in srgb, var(--ds-accent, var(--accent-solid)) 18%, var(--ds-surface-2, var(--surface-inset))); }

@@ -22,6 +22,10 @@ export interface PromptOptions {
   /** data-testid for the text field. */
   testid?: string
   maxLength?: number
+  /** Input type for the single-line field (e.g. 'date'). Default 'text'. */
+  inputType?: 'text' | 'date'
+  /** Upper bound for a date field (YYYY-MM-DD). */
+  max?: string
   confirmLabel?: string
   cancelLabel?: string
 }
@@ -147,7 +151,8 @@ function PromptView({ req }: { req: PromptRequest }) {
           <input
             id={fieldId}
             className="input"
-            type="text"
+            type={req.opts.inputType ?? 'text'}
+            max={req.opts.max}
             data-autofocus="true"
             data-testid={testid}
             maxLength={maxLength}
