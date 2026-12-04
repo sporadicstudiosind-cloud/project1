@@ -62,6 +62,7 @@ const PAGES: PageDef[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'people', label: 'People & roles', icon: 'users' },
   { id: 'safety', label: 'Safety', icon: 'flag' },
+  { id: 'chats', label: 'All chats', icon: 'chat' },
   { id: 'site', label: 'Site & look', icon: 'palette' },
   { id: 'logs', label: 'Logs & usage', icon: 'clock' },
 ]
@@ -84,7 +85,7 @@ const TABS: TabDef[] = [
   { key: 'moderation', label: 'Reports inbox', page: 'safety', hint: 'Reports, flags, hidden messages and name approvals', visible: (m) => can(m, 'review_flags'), render: (c) => <Reports me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} onOpenChat={c.hasKey('conversations') ? c.openChat : undefined} /> },
   { key: 'rules', label: 'Filters & strikes', page: 'safety', hint: 'Word filters, blocklist, strikes and automatic penalties, @handle changes', visible: (m) => can(m, 'manage_blocklist') || can(m, 'manage_settings'), render: (c) => (<>{SETTINGS('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}{E(<SevereFilterAdmin me={c.me} />)}{gap}{E(<SpamFilterAdmin me={c.me} />)}{gap}{E(<BlocklistTab />)}</>)}</>) },
   { key: 'ai', label: 'AI moderation', page: 'safety', hint: 'Providers, keys, scan mode and image scanning', visible: (m) => can(m, 'manage_ai'), render: SETTINGS('ai') },
-  { key: 'conversations', label: 'Look up a chat', page: 'safety', hint: 'Read any chat transcript or watch it live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
+  { key: 'conversations', label: 'All conversations', page: 'chats', hint: 'Every DM and group on the site: filter, read a transcript or watch live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
   { key: 'site', label: 'Emergency switches', page: 'site', hint: 'Lock the site, switch single features off, database budget', visible: (m) => can(m, 'manage_settings'), render: (c) => <SitePage me={c.me} go={c.go} hasKey={c.hasKey} onDirtyChange={c.setDirty} /> },
   { key: 'announce', label: 'Announcements', page: 'site', hint: 'Banners, pop-ups and the login notice', visible: (m) => can(m, 'broadcast') || can(m, 'manage_settings'), render: (c) => (<><AnnouncePage />{gap}{can(c.me, 'broadcast') && E(<AnnouncementsAdmin />)}{can(c.me, 'manage_settings') && (<>{gap}{SETTINGS('announce')(c)}</>)}</>) },
   { key: 'signups', label: 'Who can join', page: 'site', hint: 'Sign-up rules and invite codes', visible: (m) => can(m, 'manage_invites'), render: (c) => (<>{SETTINGS('signups')(c)}{gap}{E(<InvitesTab />)}</>) },
