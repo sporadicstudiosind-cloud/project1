@@ -157,6 +157,13 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('admin-user-row').first().click();
     await pg.getByTestId('admin-user-drawer').waitFor();
     await shot(pg, `${name}-admin-user-drawer`); await overflow(pg, 'admin drawer');
+    await pg.keyboard.press('Escape'); await pg.waitForTimeout(300);
+    for (const id of ['roles', 'site', 'usage', 'chats']) {
+      const b = pg.getByTestId(`admin-page-${id}`);
+      if (!(await b.count())) continue;
+      await b.first().click().catch(() => {}); await pg.waitForTimeout(1200);
+      await shot(pg, `${name}-admin-legacy-${id}`); await overflow(pg, `admin ${id}`);
+    }
     await ctx.close();
   });
 }

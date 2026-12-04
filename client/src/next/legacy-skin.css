@@ -1,0 +1,153 @@
+/* 1.4 → 1.5 skin.
+   The old admin tabs, pickers and dialogs still render 1.4 markup (.btn, .input, .modal, .admin-panel …).
+   Inside 1.5 (html[data-next-theme]) their colour tokens are bridged onto the ds tokens, so they follow the
+   chosen 1.5 theme, and the main controls get the 1.5 shapes: pill buttons, soft filled fields, no hard outlines.
+   Only loaded by NextApp; 1.4 itself is untouched. */
+
+html[data-next-theme]:root {
+  --bg: var(--ds-bg);
+  --surface: var(--ds-surface);
+  --surface-hover: color-mix(in srgb, var(--ds-accent) 8%, var(--ds-surface-2));
+  --surface-active: color-mix(in srgb, var(--ds-accent) 14%, var(--ds-surface-2));
+  --surface-inset: var(--ds-surface-2);
+  --field-bg: color-mix(in srgb, var(--ds-accent) 5%, var(--ds-surface-2));
+  --border: color-mix(in srgb, var(--ds-text) 9%, transparent);
+  --border-strong: color-mix(in srgb, var(--ds-text) 16%, transparent);
+  --text: var(--ds-text);
+  --text-1: var(--ds-text);
+  --text-2: var(--ds-text-muted);
+  --text-3: var(--ds-text-muted);
+  --text-4: color-mix(in srgb, var(--ds-text-muted) 75%, transparent);
+  --text-muted: var(--ds-text-muted);
+  --text-faint: color-mix(in srgb, var(--ds-text-muted) 75%, transparent);
+  --accent: var(--ds-accent);
+  --accent-solid: var(--ds-accent);
+  --accent-hover: var(--ds-accent-hover);
+  --accent-text: var(--ds-accent-text);
+  --accent-tint: var(--ds-accent-tint);
+  --accent-contrast: var(--ds-accent-contrast);
+  --on-solid: var(--ds-accent-contrast);
+  --focus-ring: var(--ds-focus);
+  --danger: var(--ds-danger);
+  --danger-solid: var(--ds-danger);
+  --danger-text: var(--ds-danger);
+  --success-text: var(--ds-success);
+  --warning-text: var(--ds-warn);
+  --bubble-other: var(--ds-bubble-them);
+  --scrim: var(--ds-scrim);
+  --shadow-1: var(--ds-shadow-1);
+  --shadow-2: var(--ds-shadow-2);
+  --shadow-3: var(--ds-shadow-3);
+  --font: var(--ds-font);
+  --font-display: var(--ds-font-display);
+}
+
+/* ── Buttons ─────────────────────────────────────────────── */
+html[data-next-theme] .btn {
+  border: 0;
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--ds-text);
+  background: color-mix(in srgb, var(--ds-accent) 9%, var(--ds-surface-2));
+  box-shadow: none;
+  transition: transform var(--ds-dur-base) var(--ds-ease-spring), background var(--ds-dur-fast) var(--ds-ease-standard);
+}
+html[data-next-theme] .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-accent) 16%, var(--ds-surface-2)); transform: translateY(-1px); }
+html[data-next-theme] .btn:active:not(:disabled) { transform: scale(0.97); }
+html[data-next-theme] .btn.primary { background: var(--ds-accent-grad); color: var(--ds-accent-contrast); box-shadow: 0 6px 18px -8px var(--ds-accent); }
+html[data-next-theme] .btn.primary:hover:not(:disabled) { background: var(--ds-accent-grad-hover, var(--ds-accent-grad)); }
+html[data-next-theme] .btn.danger { color: var(--ds-danger); background: var(--ds-danger-tint); }
+html[data-next-theme] .btn.primary.danger { color: #fff; background: var(--ds-danger); box-shadow: 0 6px 18px -8px var(--ds-danger); }
+html[data-next-theme] .btn.ghost { background: transparent; }
+html[data-next-theme] .btn.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-accent) 10%, transparent); }
+html[data-next-theme] .btn:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+
+/* ── Fields ──────────────────────────────────────────────── */
+html[data-next-theme] :is(.input, .an-field input, .an-field select, .mq-select, .sy-field input, .sy-field select) {
+  border: 0;
+  border-radius: 14px;
+  color: var(--ds-text);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-text) 7%, transparent);
+  transition: box-shadow var(--ds-dur-fast) var(--ds-ease-standard);
+}
+html[data-next-theme] :is(.input, .an-field input, .an-field select, .mq-select):focus,
+html[data-next-theme] :is(.input, .an-field input, .an-field select, .mq-select):focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-accent) 55%, transparent);
+}
+html[data-next-theme] .label { font-weight: 700; color: var(--ds-text); }
+html[data-next-theme] :is(.help-text, .field-hint, .muted-text) { color: var(--ds-text-muted); }
+html[data-next-theme] :is(input[type='checkbox'], input[type='radio'], input[type='range']) { accent-color: var(--ds-accent); }
+
+/* ── Admin panels, tables, chips ─────────────────────────── */
+.adm-embed { border: 0; background: transparent; padding: 0; }
+html[data-next-theme] :is(.admin-panel, .settings-section, .stat-card, .perm-fieldset, .an-section, .drawer-section) {
+  border: 0;
+  border-radius: var(--ds-radius-3);
+  background: color-mix(in srgb, var(--ds-surface) 88%, transparent);
+  box-shadow: var(--ds-shadow-1), inset 0 1px 0 var(--ds-inner-highlight, transparent);
+}
+html[data-next-theme] .admin-panel h3,
+html[data-next-theme] .panel-head h3,
+html[data-next-theme] .feat-section-title { font-family: var(--ds-font-display); letter-spacing: -0.01em; }
+html[data-next-theme] :is(.admin-table, .an-table) { border-collapse: separate; border-spacing: 0; }
+html[data-next-theme] :is(.admin-table, .an-table) :is(th, td) { border-color: color-mix(in srgb, var(--ds-text) 7%, transparent); }
+html[data-next-theme] :is(.admin-table, .an-table) th { color: var(--ds-text-muted); font-size: var(--ds-text-xs); text-transform: uppercase; letter-spacing: 0.04em; }
+html[data-next-theme] :is(.admin-table, .an-table) tbody tr:hover td { background: color-mix(in srgb, var(--ds-accent) 6%, transparent); }
+html[data-next-theme] :is(.table-wrap, .an-table-wrap) { border: 0; border-radius: var(--ds-radius-2); background: color-mix(in srgb, var(--ds-surface-2) 60%, transparent); }
+html[data-next-theme] :is(.status-chip, .an-chip, .ux2-tag, .hidden-tag) { border: 0; border-radius: 999px; font-weight: 700; background: color-mix(in srgb, var(--ds-accent) 12%, var(--ds-surface-2)); color: var(--ds-text); }
+html[data-next-theme] .status-chip.ok { background: var(--ds-success-tint); color: var(--ds-success); }
+html[data-next-theme] .status-chip.suspended { background: var(--ds-danger-tint); color: var(--ds-danger); }
+html[data-next-theme] .stat-value { font-family: var(--ds-font-display); background: var(--ds-accent-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html[data-next-theme] :is(.toggle-row, .perm-row) { border-radius: 14px; }
+html[data-next-theme] .perm-row:hover { background: color-mix(in srgb, var(--ds-accent) 6%, transparent); }
+html[data-next-theme] .an-tiles > * { border: 0; border-radius: var(--ds-radius-2); background: color-mix(in srgb, var(--ds-surface-2) 70%, transparent); }
+
+/* ── Dialogs ─────────────────────────────────────────────── */
+html[data-next-theme] .modal-backdrop { background: var(--ds-scrim); backdrop-filter: blur(6px) saturate(1.1); -webkit-backdrop-filter: blur(6px) saturate(1.1); }
+html[data-next-theme] :is(.modal, .ui-dialog) {
+  border: 0;
+  border-radius: 26px;
+  color: var(--ds-text);
+  background: color-mix(in srgb, var(--ds-surface) 92%, transparent);
+  box-shadow: var(--ds-shadow-3), inset 0 1px 0 var(--ds-glass-edge-top, transparent);
+  backdrop-filter: blur(var(--ds-blur, 20px)) saturate(var(--ds-saturate, 1.4));
+  -webkit-backdrop-filter: blur(var(--ds-blur, 20px)) saturate(var(--ds-saturate, 1.4));
+}
+html[data-next-theme] :is(.modal-head, .modal-foot) { border-color: transparent; }
+html[data-next-theme] .modal-head h2 { font-family: var(--ds-font-display); letter-spacing: -0.01em; }
+
+/* ── Pickers: emoji, GIF, people, forward, discover, saved ─ */
+html[data-next-theme] :is(.gif-picker, .emoji-picker, .people-picker, .ui-menu, .mention-popup, .shortcode-popup) {
+  border: 0;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--ds-surface) 94%, transparent);
+  box-shadow: var(--ds-shadow-2);
+}
+html[data-next-theme] :is(.emoji-search, .gif-search, .gif-picker input, .people-picker input) {
+  border: 0;
+  border-radius: 999px;
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-text) 7%, transparent);
+}
+html[data-next-theme] .emoji-tabs { border: 0; gap: 2px; }
+html[data-next-theme] .emoji-tabs button { border: 0; border-radius: 12px; }
+html[data-next-theme] .emoji-tabs button:is([aria-selected='true'], .active) { background: color-mix(in srgb, var(--ds-accent) 16%, transparent); }
+html[data-next-theme] .emoji-cell { border-radius: 12px; transition: transform var(--ds-dur-base) var(--ds-ease-spring); }
+html[data-next-theme] .emoji-cell:hover { background: color-mix(in srgb, var(--ds-accent) 12%, transparent); transform: scale(1.15); }
+html[data-next-theme] :is(.gif-picker img, .gif-cell, .gif-tile) { border-radius: 14px; }
+html[data-next-theme] :is(.result-row, .forward-list li, .forward-row, .discover-card, .saved-item, .receipt-row) {
+  border: 0;
+  border-radius: 16px;
+}
+html[data-next-theme] :is(.result-row, .forward-row, .saved-item, .receipt-row):hover { background: color-mix(in srgb, var(--ds-accent) 7%, transparent); }
+html[data-next-theme] .discover-card { background: color-mix(in srgb, var(--ds-surface-2) 75%, transparent); box-shadow: var(--ds-shadow-1); }
+html[data-next-theme] .poll-card { border: 0; border-radius: 20px; background: color-mix(in srgb, var(--ds-surface-2) 70%, transparent); }
+html[data-next-theme] .poll-bar { border-radius: 999px; background: var(--ds-accent-grad); }
+html[data-next-theme] .lightbox-backdrop, html[data-next-theme] .lightbox { background: color-mix(in srgb, #000 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-next-theme] :is(.btn, .emoji-cell) { transition: none; }
+}
+:root[data-motion='lite'] :is(.btn, .emoji-cell) { transition: none; }

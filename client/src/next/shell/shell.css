@@ -442,3 +442,12 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-home-opt { opacity: .7; box-shadow: none; background: color-mix(in srgb, var(--ds-surface-2) 80%, transparent); }
 .nx-home-opt.is-on { opacity: 1; background: var(--ds-accent-grad); color: var(--ds-accent-contrast); }
 .nx-home-reset { justify-self: start; border: 0; background: none; color: var(--ds-accent-text); font: inherit; font-size: var(--ds-text-sm); font-weight: 700; cursor: pointer; padding: 0; }
+
+/* Dock: anchor to the sidebar box (not the header, which could end up wider than the sidebar and push the
+   pill's right end under the main pane), keep a gap on both sides so it's a full blob, and grow downward
+   when it expands instead of getting clipped at the top. */
+.nx-sb-head { position: static; min-width: 0; }
+.nx-sidebar { z-index: 2; }
+.nx-sb-dock { top: 10px; right: 12px; transform: none; max-width: calc(100% - 24px); border-radius: 999px; transform-origin: top right; }
+.nx-sb-dock.is-open, .nx-sb-dock:focus-within { top: 6px; }
+@media (hover: hover) { .nx-sb-dock:hover { top: 6px; } }
