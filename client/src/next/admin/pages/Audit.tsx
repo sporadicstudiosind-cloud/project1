@@ -12,6 +12,13 @@ const norm = (e: AuditEntry): XAuditEntry => ({
   reason: typeof e.details?.reason === 'string' ? (e.details.reason as string) : null, details: e.details,
 })
 const human = (a: string) => a.replace(/[._:-]+/g, ' ')
+/** The extra facts an entry carries (duration, old → new value, counts...), minus the reason which is shown already. */
+const detailText = (d: unknown): string => {
+  if (!d || typeof d !== 'object') return ''
+  const show = (v: unknown): string => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80))
+  return Object.entries(d as Record<string, unknown>).filter(([k, v]) => k !== 'reason' && v !== '' && v != null)
+    .slice(0, 6).map(([k, v]) => `${k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()}: ${show(v)}`).join(' · ')
+}
 
 export function AuditPage({ me }: { me: Me }) {
   const [f, setF] = useState<AuditFilter>({})
@@ -72,8 +79,9 @@ export function AuditPage({ me }: { me: Me }) {
         {entries.map((e) => (
           <div key={e.id} className="adm-item" data-testid="admin-audit-row">
             <div className="adm-item-main">
-              <strong>{e.actor?.displayName ?? 'System'} <Chip tone="accent">{human(e.action)}</Chip>{e.undone && <Chip>Undone</Chip>}</strong>
-              <span className="adm-sub">{e.target?.label ?? e.targetLabel ?? ''}{e.reason ? ` · "${e.reason}"` : ''} · {fmtTime(e.at ?? e.createdAt)}</span>
+              <strong>{(e.actor ?? e.admin)?.displayName ?? 'System (automatic)'} <Chip tone="accent">{human(e.action)}</Chip>{e.undone && <Chip>Undone</Chip>}</strong>
+              <span className="adm-sub">{(e.target?.label ?? e.targetLabel) ? <>on <b>{e.target?.label ?? e.targetLabel}</b> · </> : ''}{e.reason ? `"${e.reason}" · ` : ''}{fmtTime(e.at ?? e.createdAt)}</span>
+              {detailText(e.details) && <span className="adm-sub adm-code">{detailText(e.details)}</span>}
             </div>
             {e.undoable && !e.undone && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void undo(e)}>Undo</Button>}
           </div>

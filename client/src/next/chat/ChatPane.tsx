@@ -148,6 +148,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const pinHeightRef = useRef(0)
   const loadingRef = useRef(false)
   const positionedRef = useRef(false)
   const handledJumpRef = useRef(0)
@@ -291,12 +292,18 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     // message was mine, so any re-render while scrolling up snapped back to the bottom.)
     const ownNewest = lastUserId !== undefined && lastUserId === me.id && lastId !== undefined && lastId !== lastSeenIdRef.current
     lastSeenIdRef.current = lastId
-    if (stickRef.current || ownNewest || bottomOnNextRef.current) {
+    // Explicit pulls (my own new message, a jump to latest) always go to the bottom.
+    // Otherwise only re-pin when the content actually grew: writing scrollTop on every render while you were still
+    // within NEAR_BOTTOM_PX snapped the first part of each upward flick back down (and stops iOS momentum).
+    // The touch list is bottom-anchored, so it stays pinned by itself and never needs that write.
+    const grew = el.scrollHeight !== pinHeightRef.current
+    if (ownNewest || bottomOnNextRef.current || (stickRef.current && !REV && grew)) {
       bottomOnNextRef.current = false
       stickRef.current = true
       scrollToBottom()
       setNewCount(0)
     }
+    pinHeightRef.current = el.scrollHeight
   })
 
   useLayoutEffect(() => {

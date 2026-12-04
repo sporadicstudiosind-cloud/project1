@@ -43,7 +43,7 @@ export interface UsageInfo {
   rowsWrittenToday: number
   cap: number
   resetAt: number
-  topQueries: { sql: string; rowsRead: number }[]
+  topQueries: { query: string; rowsRead: number; rowsWritten?: number; count?: number }[]
 }
 export interface XAuditEntry {
   id: number

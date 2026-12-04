@@ -1,7 +1,8 @@
-import { useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useState, type KeyboardEvent, type RefObject } from 'react'
+import { api } from '../api'
 import { useAppState } from '../hooks'
 import { memberName } from '../conv'
-import type { Conversation, Me } from '../types'
+import type { Conversation, Me, PublicUser } from '../types'
 import { Avatar } from './Avatar'
 import './features.css'
 
@@ -93,6 +94,32 @@ export function MentionPopup({ items, activeIndex, onPick, onHover }: MentionPop
  * it in a layout effect after React has committed the new value, so keys typed right after a pick land at
  * the caret and are never reordered (no timers involved).
  */
+const searchCache = new Map<string, PublicUser[]>()
+
+/** Newest-first unique authors of the loaded messages. */
+function recentAuthors(items: { author?: PublicUser; kind?: string }[]): PublicUser[] {
+  const seen = new Set<number>(); const out: PublicUser[] = []
+  for (let i = items.length - 1; i >= 0 && out.length < 40; i--) {
+    const a = items[i].author
+    if (!a || items[i].kind === 'system' || seen.has(a.id)) continue
+    seen.add(a.id); out.push(a)
+  }
+  return out
+}
+
+function globalCandidates(recent: PublicUser[], searched: PublicUser[], me: Me, query: string): MentionCandidate[] {
+  const q = query.toLowerCase()
+  const seen = new Set<number>([me.id]); const out: MentionCandidate[] = []
+  const add = (u: PublicUser) => {
+    if (seen.has(u.id) || !u.username) return
+    if (q && !u.username.toLowerCase().includes(q) && !u.displayName.toLowerCase().includes(q)) return
+    seen.add(u.id)
+    out.push({ key: `u-${u.id}`, username: u.username, label: u.displayName || u.username, sub: `@${u.username}`, avatar: { name: u.displayName || u.username, color: u.avatarColor, url: u.avatarUrl } })
+  }
+  recent.forEach(add); searched.forEach(add)
+  return out.slice(0, MAX_SUGGESTIONS)
+}
+
 export function useMentionAutocomplete(
   conversationId: number,
   taRef: RefObject<HTMLTextAreaElement | null>,
@@ -105,7 +132,24 @@ export function useMentionAutocomplete(
   const [token, setToken] = useState<{ start: number; query: string } | null>(null)
   const [index, setIndex] = useState(0)
 
-  const items = token && me ? mentionCandidates(conv, me, token.query) : []
+  // Site-wide channels (#general) ship no member list (it would be everyone), so suggest the people who spoke recently
+  // in the loaded messages, then ask the server's user search as you type (debounced, cached per query).
+  const global = !!conv?.isGlobal
+  const [found, setFound] = useState<{ q: string; users: PublicUser[] }>({ q: '', users: [] })
+  const q = token?.query ?? null
+  useEffect(() => {
+    if (!global || q === null || q.length < 1) return
+    const hit = searchCache.get(q.toLowerCase())
+    if (hit) { setFound({ q, users: hit }); return }
+    const t = window.setTimeout(() => {
+      api.searchUsers(q).then((r) => { searchCache.set(q.toLowerCase(), r.users); setFound({ q, users: r.users }) }, () => undefined)
+    }, 180)
+    return () => window.clearTimeout(t)
+  }, [global, q])
+  const recent = global ? recentAuthors(state.messages[conversationId]?.items ?? []) : []
+  const items = token && me
+    ? (global ? globalCandidates(recent, found.q.toLowerCase().startsWith(token.query.toLowerCase()) || token.query.toLowerCase().startsWith(found.q.toLowerCase()) ? found.users : [], me, token.query) : mentionCandidates(conv, me, token.query))
+    : []
   const open = items.length > 0
   const activeIndex = Math.min(index, Math.max(items.length - 1, 0))
 

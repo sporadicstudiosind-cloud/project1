@@ -75,7 +75,10 @@ export function Overview({ me, go, hasKey }: { me: Me; go: (k: string) => void; 
       >
         {activity.error ? <Problem message={activity.error} onRetry={activity.reload} /> : (
           <div className="adm-bars" role="img" aria-label={`${metric} for the last 14 days`} data-testid="admin-activity-charts">
-            {days.map((d) => <i key={d.date} title={`${d.date}: ${num(d[metric])}`} style={{ height: `${Math.max(4, (d[metric] / (metric === 'messages' ? max : mMax)) * 100)}%` }} />)}
+            {days.map((d) => (
+              <i key={d.date} tabIndex={0} data-tip={`${new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${num(d[metric])}`}
+                style={{ height: `${Math.max(4, (d[metric] / (metric === 'messages' ? max : mMax)) * 100)}%` }} />
+            ))}
           </div>
         )}
         {days.length > 0 && <span className="adm-sub">Busiest day: {num(Math.max(...days.map((d) => d[metric])))} {metric === 'activeUsers' ? 'active people' : metric}</span>}

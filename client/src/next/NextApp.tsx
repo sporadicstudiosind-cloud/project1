@@ -4,7 +4,10 @@ import { useAppState } from '../hooks'
 import { actions } from '../actions'
 import { useFlagBadge } from '../modstate'
 import { getEffectsPref } from '../motion'
-import { stopSpectate } from '../spectate'
+import { SPECTATE_EVENT, startSpectate, stopSpectate, type SpectateRequest } from '../spectate'
+import { startViewAs, VIEW_AS_EVENT } from '../viewAs'
+import { errorMessage } from '../api'
+import { toast } from '../ui'
 import type { Dialog, Me } from '../types'
 import { OPEN_ADMIN_EVENT } from '../components/panel/panelEvents'
 import { ProfileLayer } from '../components/panel/ProfileCard'
@@ -105,6 +108,26 @@ export default function NextApp({ me }: { me: Me }) {
     window.addEventListener(OPEN_ADMIN_EVENT, onAdmin)
     window.addEventListener('sillychat:open-search', onSearch)
     return () => { window.removeEventListener(OPEN_ADMIN_EVENT, onAdmin); window.removeEventListener('sillychat:open-search', onSearch) }
+  }, [])
+
+  // Admin "Watch live" / "Spectate" and "View as": close the console, then open the chat read-only / swap to that user.
+  // (1.5 never listened for these, so the buttons did nothing.)
+  useEffect(() => {
+    const onSpectate = (e: Event) => {
+      const d = (e as CustomEvent<SpectateRequest>).detail
+      if (!d?.conversationId) return
+      setDialog(null); setNavOpen(false)
+      startSpectate(d.conversationId, d.reason).catch((err) => toast.error(errorMessage(err)))
+    }
+    const onViewAs = (e: Event) => {
+      const id = (e as CustomEvent<number>).detail
+      if (!id) return
+      setDialog(null)
+      startViewAs(id).catch((err) => toast.error(errorMessage(err)))
+    }
+    window.addEventListener(SPECTATE_EVENT, onSpectate)
+    window.addEventListener(VIEW_AS_EVENT, onViewAs)
+    return () => { window.removeEventListener(SPECTATE_EVENT, onSpectate); window.removeEventListener(VIEW_AS_EVENT, onViewAs) }
   }, [])
 
   // A chat change closes the mobile slide-over.

@@ -468,21 +468,3 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-sb-dock-slot { width: calc(var(--dock-n, 4) * 34px + 6px); }
 .nx-sidebar .nx-brand { padding-right: 8px; }
 
-/* Dock v4: the header dock never grows sideways, so it can't cover the logo.
-   Expanding only makes the buttons taller (label appears under the icon) and drops over the filter row. */
-.nx-sb-dock-slot .nx-sb-dock,
-.nx-sb-dock-slot .nx-sb-dock.is-open,
-.nx-sb-dock-slot .nx-sb-dock:focus-within { top: 0; right: 0; gap: 2px; padding: 4px; }
-.nx-sb-dock-slot .nx-sb-dock .ds-iconbtn,
-.nx-sb-dock-slot .nx-sb-dock.is-open .ds-iconbtn,
-.nx-sb-dock-slot .nx-sb-dock:focus-within .ds-iconbtn { width: 32px; }
-.nx-sb-dock-slot .nx-sb-dock.is-open .ds-iconbtn,
-.nx-sb-dock-slot .nx-sb-dock:focus-within .ds-iconbtn { height: 48px; }
-.nx-sb-dock-slot .nx-sb-dock.is-open .ds-iconbtn svg,
-.nx-sb-dock-slot .nx-sb-dock:focus-within .ds-iconbtn svg { width: 20px; height: 20px; }
-.nx-sb-dock-slot .nx-dock-label { font-size: 9px; letter-spacing: 0; }
-@media (hover: hover) {
-  .nx-sb-dock-slot .nx-sb-dock:hover { top: 0; right: 0; gap: 2px; padding: 4px; }
-  .nx-sb-dock-slot .nx-sb-dock:hover .ds-iconbtn { width: 32px; height: 48px; }
-  .nx-sb-dock-slot .nx-sb-dock:hover .ds-iconbtn svg { width: 20px; height: 20px; }
-}

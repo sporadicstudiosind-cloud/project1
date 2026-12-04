@@ -1631,7 +1631,7 @@ r.post('/broadcast', requirePerm('broadcast'), async (c) => {
 // ---------- audit ----------
 
 /** Resolves target labels for a page of audit rows: one query per target type present (users, conversations). */
-async function targetLabeler(db: D1Database, rows: any[]) {
+export async function targetLabeler(db: D1Database, rows: any[]) {
   const idsOf = (type: string) => [...new Set(rows.filter((x) => x.target_type === type && x.target_id != null).map((x) => x.target_id as number))];
   const uIds = idsOf('user');
   const cIds = idsOf('conversation');

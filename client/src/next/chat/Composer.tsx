@@ -345,14 +345,16 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
 
   // Focus the composer when a reply starts.
   useEffect(() => { if (replyTo) taRef.current?.focus() }, [replyTo?.id])
-  // Owner request: the caret lands in the composer when a chat opens (not on touch screens, where it would pop the keyboard).
+  // Owner request: the caret lands in the composer every time a chat opens (switching chats reuses this component,
+  // so this keys on conversationId). Skipped only while a dialog is open. preventScroll keeps the list where it is.
   useEffect(() => {
-    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) return
-    const t = window.setTimeout(() => { const a = document.activeElement as HTMLElement | null
-      const typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)
-      if (!typing && !a?.closest('[aria-modal="true"]')) taRef.current?.focus({ preventScroll: true }) }, 60)
+    const t = window.setTimeout(() => {
+      const a = document.activeElement as HTMLElement | null
+      if (a?.closest('[aria-modal="true"]') || a === taRef.current) return
+      taRef.current?.focus({ preventScroll: true })
+    }, 60)
     return () => window.clearTimeout(t)
-  }, [])
+  }, [conversationId])
 
   // Drag and drop over the whole chat.
   useEffect(() => {

@@ -1,167 +1,220 @@
 /* ULTRA live scenes. One fixed, click-through host behind the app holds a static gradient (always) and, only while
    motion is Full/MAX and the OS has no reduced-motion preference, a canvas animation. The loop pauses while the tab
-   is hidden. Scenes react to typing ('input' in a text field) and sending (Enter in a text field, or a
+   is hidden. Scenes are calm and metallic: typing only brightens them slightly, and sending (Enter in a text field, or a
    `sillychat:send` window event the composer may dispatch). */
 
 export type SceneKind = 'liquid' | 'aurora' | 'particles' | 'parallax'
 
+type RGB = [number, number, number]
 interface Ctx { c: CanvasRenderingContext2D; w: number; h: number; t: number; dt: number; energy: number; px: number; py: number; col: Cols; max: boolean }
-interface Cols { bg: string; a: string; b: string; c: string; g1: string; g2: string }
+interface Cols { bg: RGB; a: RGB; b: RGB; c: RGB; g1: RGB; g2: RGB; light: boolean }
 interface Scene { frame(x: Ctx): void; type(x: Ctx): void; send(x: Ctx): void }
 
 const HOST_ID = 'sc-scene-host'
 let host: HTMLDivElement | null = null
 let canvas: HTMLCanvasElement | null = null
 let running: { kind: SceneKind; raf: number; scene: Scene } | null = null
-let energy = 0, px = 0.5, py = 0.5, last = 0, wired = false
+let energy = 0, px = 0.5, py = 0.5, sx = 0.5, sy = 0.5, last = 0, wired = false
 let pendingType = 0, pendingSend = 0
 // Skip frames while anything is being scrolled: on phones the canvas otherwise competes with the scroll for the frame.
 let scrollingUntil = 0
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+
+/* Colours: theme tokens can be any CSS colour (hex, short hex, rgb(), hsl(), color-mix()...). Building canvas colours
+   by appending hex alpha to them ("#abc" + "88") produced invalid colours on some themes, which is where the odd
+   flashes came from. Parse every token once into RGB and build rgba() strings from that. */
+let probe: CanvasRenderingContext2D | null = null
+function toRgb(css: string, fallback: RGB): RGB {
+  probe ??= document.createElement('canvas').getContext('2d')
+  if (!probe || !css) return fallback
+  probe.fillStyle = '#000'; probe.fillStyle = css
+  const v = String(probe.fillStyle)
+  if (v.startsWith('#') && v.length === 7) return [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16)]
+  const m = v.match(/[\d.]+/g)
+  return m && m.length >= 3 ? [Number(m[0]), Number(m[1]), Number(m[2])] : fallback
+}
+const rgba = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a).toFixed(3)})`
+const mix = (x: RGB, y: RGB, k: number): RGB => [x[0] + (y[0] - x[0]) * k, x[1] + (y[1] - x[1]) * k, x[2] + (y[2] - x[2]) * k]
+const lum = (c: RGB) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255
+const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0]
 
 let colCache: Cols | null = null
 /** Theme colours change rarely; reading computed style every frame forces a style recalc (janky scroll on iOS). */
-export function invalidateSceneColors(): void { colCache = null }
+export function invalidateSceneColors(): void { colCache = null; texture = null }
 function cols(): Cols {
   if (colCache) return colCache
-  colCache = readCols()
+  const s = getComputedStyle(document.documentElement)
+  const g = (n: string, f: RGB) => toRgb(s.getPropertyValue(n).trim(), f)
+  const bg = g('--ds-bg', [16, 16, 24]), a = g('--ds-accent', [140, 110, 255])
+  colCache = { bg, a, b: g('--ds-accent-2', a), c: g('--ds-accent-3', a), g1: g('--ds-bg-glow-1', a), g2: g('--ds-bg-glow-2', a), light: lum(bg) > 0.5 }
   return colCache
 }
-function readCols(): Cols {
-  const s = getComputedStyle(document.documentElement)
-  const g = (n: string) => s.getPropertyValue(n).trim() || '#888'
-  return { bg: g('--ds-bg'), a: g('--ds-accent'), b: g('--ds-accent-2'), c: g('--ds-accent-3'), g1: g('--ds-bg-glow-1'), g2: g('--ds-bg-glow-2') }
+
+/** The base every scene starts from: the theme background with a soft, deep vertical falloff. */
+function base(c: CanvasRenderingContext2D, w: number, h: number, col: Cols) {
+  const g = c.createLinearGradient(0, 0, 0, h)
+  g.addColorStop(0, rgba(mix(col.bg, col.light ? WHITE : col.g1, 0.06), 1))
+  g.addColorStop(1, rgba(mix(col.bg, col.light ? col.g2 : BLACK, col.light ? 0.08 : 0.28), 1))
+  c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1
+  c.fillStyle = g; c.fillRect(0, 0, w, h)
 }
 
-/* ---------- Liquid glass: drifting gradient blobs plus ripples ---------- */
+/** A slow diagonal band of light: the "polished metal" sheen. pos runs 0..1 across the screen. */
+function sheen(c: CanvasRenderingContext2D, w: number, h: number, pos: number, strength: number, col: Cols) {
+  if (strength <= 0.002) return
+  const x = (pos * 1.6 - 0.3) * w
+  const g = c.createLinearGradient(x - w * 0.25, 0, x + w * 0.25, h * 0.35)
+  const tint = mix(WHITE, col.c, 0.25)
+  g.addColorStop(0, rgba(tint, 0)); g.addColorStop(0.5, rgba(tint, strength)); g.addColorStop(1, rgba(tint, 0))
+  c.globalCompositeOperation = col.light ? 'source-over' : 'screen'
+  c.fillStyle = g; c.fillRect(0, 0, w, h)
+  c.globalCompositeOperation = 'source-over'
+}
+
+/** Shared "send" response: one sheen sweep that eases across the screen. Typing only nudges its brightness. */
+function sweeper() {
+  let at = -1
+  return {
+    start() { at = 0 },
+    draw(c: CanvasRenderingContext2D, w: number, h: number, dt: number, col: Cols, energy: number) {
+      if (at < 0) return
+      at += dt / 1.6
+      if (at >= 1) { at = -1; return }
+      const e = at < 0.5 ? 2 * at * at : 1 - Math.pow(-2 * at + 2, 2) / 2
+      sheen(c, w, h, e, (0.10 + energy * 0.04) * Math.sin(Math.PI * at), col)
+    },
+  }
+}
+
+/* ---------- Liquid Chrome: a few large, slow pools of theme colour under a soft polished sheen ---------- */
 function liquid(): Scene {
-  const blobs = Array.from({ length: 6 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: rnd(0.22, 0.38), s: rnd(0.04, 0.09), p: i * 1.7, k: i % 3, ph: Math.random() * 100 }))
-  const rings: { x: number; y: number; age: number }[] = []
+  const pools = Array.from({ length: 4 }, (_, i) => ({ p: i * 1.9 + Math.random(), s: rnd(0.025, 0.045), r: rnd(0.45, 0.6), k: i % 3 }))
+  const sw = sweeper()
+  let drift = Math.random()
   return {
     frame({ c, w, h, dt, energy, col, max }) {
-      c.globalCompositeOperation = 'source-over'; c.fillStyle = col.bg; c.fillRect(0, 0, w, h)
-      c.globalCompositeOperation = 'lighter'
-      const palette = [col.a, col.b, col.c]
-      for (const b of blobs) {
-        // Typing speeds the blobs up by advancing their own phase faster. (Multiplying the page clock by the speed
-        // instead made every keystroke teleport them, worse the longer the page had been open.)
-        b.ph += Math.min(dt, 0.1) * b.s * (1 + energy * 2.2)
-        const x = (0.5 + Math.sin(b.ph + b.p) * 0.42 + (b.x - 0.5) * 0.3) * w
-        const y = (0.5 + Math.cos(b.ph * 0.8 + b.p * 1.3) * 0.38 + (b.y - 0.5) * 0.3) * h
-        const r = b.r * Math.max(w, h) * (1 + energy * 0.25)
+      base(c, w, h, col)
+      const pal = [col.a, col.b, col.c]
+      c.globalCompositeOperation = col.light ? 'multiply' : 'screen'
+      for (const b of pools) {
+        b.p += Math.min(dt, 0.1) * b.s * (1 + energy * 0.6)
+        const x = (0.5 + Math.sin(b.p) * 0.35) * w, y = (0.5 + Math.cos(b.p * 0.7 + b.k) * 0.32) * h
+        const r = b.r * Math.max(w, h)
         const g = c.createRadialGradient(x, y, 0, x, y, r)
-        g.addColorStop(0, palette[b.k] + (max ? 'aa' : '88')); g.addColorStop(1, palette[b.k] + '00')
-        c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2)
+        const a = (col.light ? 0.10 : 0.16) * (max ? 1.25 : 1)
+        g.addColorStop(0, rgba(pal[b.k], a)); g.addColorStop(0.55, rgba(pal[b.k], a * 0.4)); g.addColorStop(1, rgba(pal[b.k], 0))
+        c.fillStyle = g; c.fillRect(0, 0, w, h)
       }
-      for (let i = rings.length - 1; i >= 0; i--) {
-        const r = rings[i]; r.age += dt
-        const k = r.age / 1.4
-        if (k >= 1) { rings.splice(i, 1); continue }
-        c.strokeStyle = col.c; c.globalAlpha = (1 - k) * 0.5; c.lineWidth = 2 + (1 - k) * 6
-        c.beginPath(); c.arc(r.x, r.y, 20 + k * Math.max(w, h) * 0.5, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1
-      }
+      drift = (drift + dt * 0.012) % 1
+      sheen(c, w, h, drift, (col.light ? 0.10 : 0.045) + energy * 0.03, col)
+      sw.draw(c, w, h, dt, col, energy)
     },
-    type({ w, h }) { if (rings.length < 4 && Math.random() < 0.18) rings.push({ x: rnd(0.3, 0.7) * w, y: h * 0.92, age: 0.7 }) },
-    send({ w, h }) { rings.push({ x: w * 0.5, y: h * 0.92, age: 0 }, { x: w * 0.5, y: h * 0.92, age: -0.15 }) },
+    type() {},
+    send() { sw.start() },
   }
 }
 
-/* ---------- Aurora: layered sine ribbons ---------- */
+/* ---------- Satin: wide silk folds in the theme's accents, moving like fabric ---------- */
 function aurora(): Scene {
-  let surge = 0
+  const sw = sweeper()
+  let ph = Math.random() * 10
   return {
-    frame({ c, w, h, t, dt, energy, col, px }) {
-      surge = Math.max(0, surge - dt * 0.8)
-      c.globalCompositeOperation = 'source-over'
-      const sky = c.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, col.bg); sky.addColorStop(1, col.g2 + '55')
-      c.fillStyle = sky; c.fillRect(0, 0, w, h)
-      c.globalCompositeOperation = 'lighter'
-      const rib = [col.c, col.a, col.b, col.g1]
-      const step = 3
-      for (let i = 0; i < rib.length; i++) {
-        const base = h * (0.22 + i * 0.1), amp = h * (0.07 + energy * 0.06 + surge * 0.05)
-        for (let x = 0; x <= w; x += step) {
-          const n = x / w
-          const y = base + Math.sin(n * 5 + t * 0.35 + i * 1.9 + (px - 0.5) * 2) * amp + Math.sin(n * 11 - t * 0.22 + i) * amp * 0.35
-          const len = h * (0.3 + 0.12 * Math.sin(n * 7 + t * 0.5 + i) + energy * 0.15 + surge * 0.1)
-          const g = c.createLinearGradient(0, y, 0, y + len)
-          g.addColorStop(0, rib[i] + '00'); g.addColorStop(0.25, rib[i] + (energy > 0.4 ? '70' : '48')); g.addColorStop(1, rib[i] + '00')
-          c.fillStyle = g; c.fillRect(x, y, step + 1, len)
+    frame({ c, w, h, dt, energy, col, px }) {
+      base(c, w, h, col)
+      ph += Math.min(dt, 0.1) * (0.08 + energy * 0.05)
+      const folds = [col.a, col.b, col.c]
+      c.globalCompositeOperation = col.light ? 'multiply' : 'screen'
+      for (let i = 0; i < folds.length; i++) {
+        const y0 = h * (0.28 + i * 0.2), amp = h * 0.09, thick = h * 0.2
+        const edge = (x: number) => y0 + Math.sin(x / w * 3.2 + ph * (1 + i * 0.3) + i * 2 + (px - 0.5) * 0.6) * amp + Math.sin(x / w * 7 - ph * 0.7 + i) * amp * 0.25
+        // Feathered fold: stacked bands, each thinner and a little lighter, so there is no hard edge anywhere.
+        const LAYERS = 7, a = (col.light ? 0.035 : 0.05)
+        for (let L = 0; L < LAYERS; L++) {
+          const k = 1 - L / LAYERS, half = thick * k
+          c.fillStyle = rgba(mix(folds[i], WHITE, (1 - k) * 0.5), a)
+          c.beginPath(); c.moveTo(-20, edge(-20) - half)
+          for (let x = -20; x <= w + 20; x += 20) c.lineTo(x, edge(x) - half * (0.8 + 0.2 * Math.sin(x / w * 5 + i)))
+          for (let x = w + 20; x >= -20; x -= 20) c.lineTo(x, edge(x) + half)
+          c.closePath(); c.fill()
         }
       }
+      sw.draw(c, w, h, dt, col, energy)
     },
-    type() { surge = Math.min(1, surge + 0.12) },
-    send() { surge = 1.6 },
+    type() {},
+    send() { sw.start() },
   }
 }
 
-/* ---------- Particles: star field with sparks and bursts ---------- */
+/* ---------- Stardust: a fine, slow field of metallic motes with a gentle twinkle ---------- */
 function particles(): Scene {
-  type P = { x: number; y: number; z: number; vx: number; vy: number; life: number; hot: boolean }
-  const stars: P[] = Array.from({ length: 110 }, () => ({ x: Math.random(), y: Math.random(), z: rnd(0.2, 1), vx: 0, vy: 0, life: 0, hot: false }))
-  const sparks: P[] = []
-  const emit = (w: number, h: number, n: number, speed: number) => {
-    for (let i = 0; i < n && sparks.length < 160; i++) {
-      const a = rnd(-Math.PI * 0.95, -Math.PI * 0.05), v = rnd(0.3, 1) * speed
-      sparks.push({ x: 0.5 + rnd(-0.12, 0.12), y: 0.92, z: rnd(0.5, 1), vx: Math.cos(a) * v / w, vy: Math.sin(a) * v / h, life: 1, hot: Math.random() < 0.5 })
-    }
-  }
+  type P = { x: number; y: number; z: number; tw: number; up?: number }
+  const motes: P[] = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), z: rnd(0.3, 1), tw: Math.random() * 6.3 }))
+  const sw = sweeper()
   return {
     frame({ c, w, h, t, dt, energy, col, px, py }) {
-      c.globalCompositeOperation = 'source-over'
-      const bg = c.createRadialGradient(w * 0.5, h * 1.1, 0, w * 0.5, h * 1.1, h * 1.3); bg.addColorStop(0, col.g2 + '88'); bg.addColorStop(1, col.bg)
-      c.fillStyle = col.bg; c.fillRect(0, 0, w, h); c.fillStyle = bg; c.fillRect(0, 0, w, h)
-      c.globalCompositeOperation = 'lighter'
-      for (const s of stars) {
-        s.y -= dt * 0.012 * s.z * (1 + energy * 4); if (s.y < -0.02) { s.y = 1.02; s.x = Math.random() }
-        const x = (s.x + (px - 0.5) * 0.05 * s.z) * w, y = (s.y + (py - 0.5) * 0.03 * s.z) * h
-        const tw = 0.5 + 0.5 * Math.sin(t * 2 + s.x * 40)
-        c.globalAlpha = (0.25 + tw * 0.6) * s.z; c.fillStyle = s.z > 0.8 ? col.c : '#ffffff'
-        c.beginPath(); c.arc(x, y, 0.6 + s.z * 1.6, 0, Math.PI * 2); c.fill()
+      base(c, w, h, col)
+      const glow = c.createRadialGradient(w * 0.5, h * 1.05, 0, w * 0.5, h * 1.05, h)
+      glow.addColorStop(0, rgba(col.g2, col.light ? 0.10 : 0.22)); glow.addColorStop(1, rgba(col.g2, 0))
+      c.fillStyle = glow; c.fillRect(0, 0, w, h)
+      const dot = col.light ? mix(col.a, BLACK, 0.2) : mix(WHITE, col.c, 0.35)
+      for (let i = motes.length - 1; i >= 0; i--) {
+        const s = motes[i]
+        s.y -= dt * (0.006 + (s.up ?? 0)) * s.z
+        if (s.up) s.up = Math.max(0, s.up - dt * 0.03)
+        if (s.y < -0.02) { s.y = 1.02; s.x = Math.random() }
+        const x = (s.x + (px - 0.5) * 0.02 * s.z) * w, y = (s.y + (py - 0.5) * 0.015 * s.z) * h
+        const tw = 0.55 + 0.45 * Math.sin(t * (0.8 + s.z) + s.tw)
+        c.fillStyle = rgba(dot, (0.18 + tw * 0.45) * s.z * (1 + energy * 0.3))
+        c.beginPath(); c.arc(x, y, 0.5 + s.z * 1.1, 0, Math.PI * 2); c.fill()
       }
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const s = sparks[i]; s.life -= dt * 0.9; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += dt * 0.25 / h * 60
-        if (s.life <= 0) { sparks.splice(i, 1); continue }
-        c.globalAlpha = s.life; c.fillStyle = s.hot ? col.c : col.a
-        c.beginPath(); c.arc(s.x * w, s.y * h, 1 + s.z * 2.4 * s.life, 0, Math.PI * 2); c.fill()
-      }
-      c.globalAlpha = 1
+      sw.draw(c, w, h, dt, col, energy)
     },
-    type({ w, h }) { emit(w, h, 2, 260) },
-    send({ w, h }) { emit(w, h, 60, 720) },
+    type() {},
+    send() { sw.start(); for (const m of motes) if (Math.random() < 0.35) m.up = 0.05 },
   }
 }
 
-/* ---------- Parallax: layered ridges under a glowing sun ---------- */
+/* ---------- Brushed Metal: fine brushed grain tinted with the theme, with a soft highlight that follows the pointer ---------- */
+let texture: { w: number; h: number; key: string; img: HTMLCanvasElement } | null = null
+function brushed(w: number, h: number, col: Cols): HTMLCanvasElement {
+  const key = `${col.bg}|${col.a}|${col.light}`
+  if (texture && texture.w === w && texture.h === h && texture.key === key) return texture.img
+  const img = document.createElement('canvas'); img.width = w; img.height = h
+  const c = img.getContext('2d')!
+  const g = c.createLinearGradient(0, 0, w, h)
+  g.addColorStop(0, rgba(mix(col.bg, col.a, 0.10), 1)); g.addColorStop(0.5, rgba(mix(col.bg, col.light ? WHITE : col.b, 0.06), 1)); g.addColorStop(1, rgba(mix(col.bg, col.c, 0.10), 1))
+  c.fillStyle = g; c.fillRect(0, 0, w, h)
+  // Grain: thin horizontal streaks of slightly lighter and darker metal.
+  for (let i = 0; i < h * 1.4; i++) {
+    const y = Math.random() * h, len = rnd(w * 0.2, w * 0.9), x = rnd(-w * 0.2, w)
+    c.fillStyle = Math.random() < 0.5 ? rgba(WHITE, rnd(0.015, 0.045)) : rgba(BLACK, rnd(0.02, 0.06))
+    c.fillRect(x, y, len, 1)
+  }
+  texture = { w, h, key, img }
+  return img
+}
 function parallax(): Scene {
-  let pulse = 0, shake = 0
+  const sw = sweeper()
   return {
-    frame({ c, w, h, t, dt, energy, col, px, py }) {
-      pulse = Math.max(0, pulse - dt * 0.9); shake = Math.max(0, shake - dt * 2)
+    frame({ c, w, h, dt, energy, col }) {
+      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1
+      c.drawImage(brushed(w, h, col), 0, 0)
+      // Pointer highlight: an anisotropic (wide, short) glint, like light on brushed steel.
+      const hx = sx * w, hy = sy * h
+      c.save(); c.translate(hx, hy); c.scale(2.6, 0.55)
+      const r = Math.max(w, h) * 0.32
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
+      const tint = mix(WHITE, col.c, 0.3)
+      g.addColorStop(0, rgba(tint, (col.light ? 0.22 : 0.10) + energy * 0.04)); g.addColorStop(1, rgba(tint, 0))
+      c.globalCompositeOperation = col.light ? 'source-over' : 'screen'
+      c.fillStyle = g; c.fillRect(-r, -r, r * 2, r * 2); c.restore()
       c.globalCompositeOperation = 'source-over'
-      const sky = c.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, col.bg); sky.addColorStop(0.65, col.g2 + 'aa'); sky.addColorStop(1, col.g1 + 'cc')
-      c.fillStyle = col.bg; c.fillRect(0, 0, w, h); c.fillStyle = sky; c.fillRect(0, 0, w, h)
-      const sx = w * (0.62 - (px - 0.5) * 0.06), sy = h * (0.5 - (py - 0.5) * 0.04), sr = h * (0.16 + pulse * 0.08)
-      const sun = c.createRadialGradient(sx, sy, 0, sx, sy, sr * 3); sun.addColorStop(0, col.c + 'ff'); sun.addColorStop(0.3, col.c + '66'); sun.addColorStop(1, col.c + '00')
-      c.fillStyle = sun; c.fillRect(0, 0, w, h)
-      const layers = [col.b, col.a, col.g2, col.bg]
-      for (let i = 0; i < layers.length; i++) {
-        const depth = (i + 1) / layers.length, base = h * (0.5 + depth * 0.2)
-        const off = (px - 0.5) * 90 * depth + t * 4 * depth
-        const amp = h * (0.05 + depth * 0.05) * (1 + energy * 0.6 + shake * 0.4)
-        c.fillStyle = layers[i]; c.globalAlpha = i === layers.length - 1 ? 0.95 : 0.55 + depth * 0.2
-        c.beginPath(); c.moveTo(0, h)
-        for (let x = 0; x <= w + 12; x += 12) {
-          const n = (x + off) / w
-          c.lineTo(x, base - Math.sin(n * (4 + i * 1.3) + i * 2) * amp - Math.sin(n * (9 + i) + i) * amp * 0.45 + (py - 0.5) * 20 * depth)
-        }
-        c.lineTo(w, h); c.closePath(); c.fill()
-      }
-      c.globalAlpha = 1
+      sw.draw(c, w, h, dt, col, energy)
     },
-    type() { shake = Math.min(1, shake + 0.2) },
-    send() { pulse = 1 },
+    type() {},
+    send() { sw.start() },
   }
 }
 
@@ -198,6 +251,7 @@ function tick(now: number) {
   last = now
   const c = canvas.getContext('2d'); if (!c) return
   energy = Math.max(0, energy - dt * 0.5)
+  sx += (px - sx) * 0.05; sy += (py - sy) * 0.05 // eased pointer, so highlights glide instead of jumping
   const x: Ctx = { c, w: canvas.width, h: canvas.height, t: now / 1000, dt, energy, px, py, col: cols(), max: document.documentElement.dataset.motion === 'max' }
   for (; pendingType > 0; pendingType--) running.scene.type(x)
   for (; pendingSend > 0; pendingSend--) running.scene.send(x)

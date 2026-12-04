@@ -122,7 +122,9 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
   const replies = replyIds.length ? await all<any>(db, `SELECT id, body, user_id, deleted_at, hidden_at, attachment_url FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(replyIds)) : [];
   const userIds = [...new Set([...rows.map((m) => m.user_id), ...replies.map((r) => r.user_id)].filter((x) => x != null))];
   // Poll options/votes only when the page actually has polls (most pages have none): saves two lookups per page.
-  const pollChain = all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).then(async (p) => {
+  // has_poll (migration 0043) lets pages with no polls skip all three lookups; rows without the column fall back to checking every id.
+  const pollIds = rows.every((m) => m.has_poll !== undefined) ? rows.filter((m) => Number(m.has_poll) === 1).map((m) => m.id) : ids;
+  const pollChain = (pollIds.length ? all<any>(db, `SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(pollIds)) : Promise.resolve([] as any[])).then(async (p) => {
     if (!p.length) return [p, [], []] as any[][];
     const pid = JSON.stringify(p.map((x) => x.message_id));
     const [o, v] = await Promise.all([

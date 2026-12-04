@@ -11,6 +11,7 @@ import { audit, permissionsFor, rolePermissionsOf } from '../settings';
 import { assignableRoles, canActOn, canViewStaffInfo, effectivePermissions, isSiteAdmin, rankOf, ROLES } from '../permissions';
 import { crCol } from '../custom-roles';
 import { cached } from '../kv-cache';
+import { targetLabeler } from './admin';
 import { announcementAdminRoutes } from './announcements';
 import { applySanction, revokeSanction, sanctionsOf, DAY, type SanctionKind } from '../sanctions';
 import {
@@ -283,7 +284,7 @@ r.get('/live', requirePerm('view_dashboard'), async (c) => {
 
 // ---------- audit + undo ----------
 const auditQuery = z.object({
-  actor: z.preprocess((x) => (x === '' ? undefined : x), z.coerce.number().int().positive().optional()),
+  actor: z.preprocess((x) => (x === '' ? undefined : x), z.string().max(80).optional()), // an id, or part of a name / @username
   action: z.string().max(80).optional(),
   from: z.string().optional(), to: z.string().optional(),
   cursor: z.preprocess((x) => (x === '' ? undefined : x), z.coerce.number().int().positive().optional()),
@@ -292,8 +293,14 @@ const REVERSIBLE = new Set(['user.role', 'user.verified', 'user.unverified', 'sa
 r.get('/audit', requirePerm('view_audit'), async (c) => {
   const q = query(c, auditQuery);
   const where: string[] = []; const p: unknown[] = [];
-  if (q.actor) { where.push('a.admin_id = ?'); p.push(q.actor); }
-  if (q.action) { where.push('a.action = ?'); p.push(q.action); }
+  if (q.actor) {
+    const a = q.actor.trim().replace(/^@/, '');
+    if (/^\d+$/.test(a)) { where.push('a.admin_id = ?'); p.push(Number(a)); }
+    else if (/^system$/i.test(a)) where.push('a.admin_id IS NULL');
+    else { where.push("(u.display_name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')"); const like = `%${a.replace(/[\\%_]/g, (m) => '\\' + m)}%`; p.push(like, like); }
+  }
+  // "ban" finds user.ban, user.unban, ... ; words match the dotted action names ("next access" finds user.next_access_on).
+  if (q.action) { where.push('a.action LIKE ?'); p.push(`%${q.action.trim().replace(/[\s.]+/g, '_').replace(/%/g, '')}%`); }
   const from = iso(q.from); const to = iso(q.to);
   if (from != null) { where.push('a.created_at >= ?'); p.push(from); }
   if (to != null) { where.push('a.created_at <= ?'); p.push(to); }
@@ -301,13 +308,18 @@ r.get('/audit', requirePerm('view_audit'), async (c) => {
   const rows = await all<any>(c.env.DB, `SELECT a.*, u.display_name AS admin_name FROM audit_log a LEFT JOIN users u ON u.id = a.admin_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY a.id DESC LIMIT 51`, ...p);
   const page = rows.slice(0, 50);
+  const label = await targetLabeler(c.env.DB, page);
+  const next = rows.length > 50 ? page[page.length - 1].id : null;
   return c.json({
     entries: page.map((x) => {
-      let details: unknown = {}; try { details = JSON.parse(x.details); } catch { /* keep {} */ }
-      return { id: x.id, admin: x.admin_id != null ? { id: x.admin_id, displayName: x.admin_name ?? '' } : null, action: x.action,
+      let details: Record<string, unknown> = {}; try { details = JSON.parse(x.details) ?? {}; } catch { /* keep {} */ }
+      const who = x.admin_id != null ? { id: x.admin_id, displayName: x.admin_name || `User #${x.admin_id}` } : null;
+      return { id: x.id, actor: who, admin: who, action: x.action,
+        target: x.target_type ? { type: x.target_type, id: x.target_id ?? null, label: label(x) } : null,
+        reason: typeof details.reason === 'string' ? details.reason : null,
         targetType: x.target_type ?? null, targetId: x.target_id ?? null, details, createdAt: x.created_at, reversible: REVERSIBLE.has(x.action) };
     }),
-    nextCursor: rows.length > 50 ? page[page.length - 1].id : null,
+    next, nextCursor: next,
   });
 });
 

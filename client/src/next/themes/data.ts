@@ -98,16 +98,16 @@ export const THEMES: ThemeDef[] = [
     dark: ['#111113', '#1a1a1d', '#f4f4f5', '#e4e4e7', '#a1a1aa', '#71717a', '#2a2a2e', '#3f3f46'] },
 
   // ---- ULTRA: live scenes. 'ultra' is the 1.4 id (Liquid Glass); the others are new ids that unlock together with it. ----
-  { id: 'ultra', name: 'Liquid Glass', blurb: 'Molten glass blobs that ripple as you chat.', kind: 'ultra', scene: 'liquid',
+  { id: 'ultra', name: 'Liquid Chrome', blurb: 'Slow pools of colour under a polished sheen.', kind: 'ultra', scene: 'liquid',
     light: ['#ede9fb', '#ffffff', '#1c1540', '#7c3aed', '#06b6d4', '#f0abfc', '#c4b5fd', '#a5f3fc'],
     dark: ['#07060f', '#14112a', '#eeeaff', '#8b5cf6', '#22d3ee', '#f0abfc', '#4c1d95', '#0e7490'] },
-  { id: 'ultra-aurora', name: 'Aurora Veil', blurb: 'Northern lights that surge when you type.', kind: 'ultra', scene: 'aurora',
+  { id: 'ultra-aurora', name: 'Satin', blurb: 'Silky folds of your theme colours, gently moving.', kind: 'ultra', scene: 'aurora',
     light: ['#e8f7f4', '#ffffff', '#0a2a30', '#0d9488', '#7c3aed', '#5eead4', '#99f6e4', '#c4b5fd'],
     dark: ['#050b14', '#0c1626', '#e4f6f4', '#2dd4bf', '#a78bfa', '#5eead4', '#0f766e', '#5b21b6'] },
-  { id: 'ultra-stardust', name: 'Stardust', blurb: 'A drifting star field that bursts on send.', kind: 'ultra', scene: 'particles',
+  { id: 'ultra-stardust', name: 'Stardust', blurb: 'Fine metallic motes drifting with a soft twinkle.', kind: 'ultra', scene: 'particles',
     light: ['#f3effb', '#ffffff', '#1d1440', '#6d4aff', '#ec4899', '#fbbf24', '#c4b5fd', '#fbcfe8'],
     dark: ['#05050f', '#0e0e22', '#efeaff', '#8b7bff', '#f472b6', '#fbbf24', '#3b2fa0', '#7a1d5a'] },
-  { id: 'ultra-parallax', name: 'Dusk Ridge', blurb: 'Layered hills that sway with your pointer.', kind: 'ultra', scene: 'parallax',
+  { id: 'ultra-parallax', name: 'Brushed Metal', blurb: 'Brushed steel in your theme, with light that follows you.', kind: 'ultra', scene: 'parallax',
     light: ['#fdeee8', '#ffffff', '#33122a', '#c2410c', '#a21caf', '#fb923c', '#fdba74', '#f0abfc'],
     dark: ['#0d0a1a', '#191328', '#fbeaf0', '#f97316', '#c084fc', '#fb923c', '#7c2d12', '#6b21a8'] },
 ]

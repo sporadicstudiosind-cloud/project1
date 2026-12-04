@@ -44,7 +44,7 @@ export function UsagePage({ embedded }: { me: Me; embedded: ReactNode }) {
             <table className="adm-table" data-testid="admin-top-queries">
               <thead><tr><th>Query</th><th style={{ textAlign: 'right' }}>Rows read</th><th style={{ textAlign: 'right' }}>Share</th></tr></thead>
               <tbody>{d.topQueries.map((q, i) => (
-                <tr key={i}><td className="adm-code">{q.sql}</td><td style={{ textAlign: 'right' }}>{num(q.rowsRead)}</td><td style={{ textAlign: 'right' }}>{d.rowsReadToday ? Math.round((q.rowsRead / d.rowsReadToday) * 100) : 0}%</td></tr>
+                <tr key={i}><td className="adm-code">{q.query || '(unnamed query)'}{q.count ? <span className="adm-sub"> · run {num(q.count)}×</span> : null}</td><td style={{ textAlign: 'right' }}>{num(q.rowsRead)}</td><td style={{ textAlign: 'right' }}>{d.rowsReadToday ? Math.round((q.rowsRead / d.rowsReadToday) * 100) : 0}%</td></tr>
               ))}</tbody>
             </table>
           )}

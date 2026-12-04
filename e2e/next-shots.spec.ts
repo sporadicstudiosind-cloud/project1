@@ -88,6 +88,15 @@ for (const [device, opts, scheme] of [
       return { rev, before, after: fromTop(), focused: document.activeElement?.tagName };
     });
     console.log(`SCROLL ${name}: ${JSON.stringify(sc)}`);
+    // Regression: a small upward nudge (still inside the "near bottom" zone) must not snap back when the pane re-renders.
+    const list = pg.getByTestId('message-list');
+    await list.evaluate((el) => { const rev = getComputedStyle(el).flexDirection === 'column-reverse'; el.scrollTop = rev ? -30 : el.scrollHeight - el.clientHeight - 30; });
+    await pg.waitForTimeout(200);
+    await pg.getByTestId('composer-input').pressSequentially('abc', { delay: 50 }).catch(() => {}); await pg.keyboard.press('Control+A').catch(() => {}); await pg.keyboard.press('Delete').catch(() => {});
+    await pg.waitForTimeout(500);
+    const nudge = await list.evaluate((el) => { const rev = getComputedStyle(el).flexDirection === 'column-reverse'; return Math.round(rev ? -el.scrollTop : el.scrollHeight - el.scrollTop - el.clientHeight); });
+    console.log(`NUDGE ${name}: ${nudge}`);
+    expect(nudge).toBeGreaterThan(15);
     await pg.getByTestId('message-list').evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
     // chat info

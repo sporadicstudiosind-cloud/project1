@@ -114,3 +114,15 @@
   .adm-only-narrow { flex: none; margin: -4px -6px 0 0; }
   .adm-nav-search { flex: 0 0 150px; margin: 0 4px 0 0; }
 }
+
+/* 14-day bars: hover / tap / focus a bar to see that day's number. */
+.adm-bars { position: relative; margin-top: 26px; }
+.adm-bars i { position: relative; cursor: pointer; transition: opacity var(--ds-dur-fast, .12s); outline: none; }
+.adm-bars:hover i { opacity: .5; }
+.adm-bars i:hover, .adm-bars i:focus-visible, .adm-bars i:active { opacity: 1; }
+.adm-bars i::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap;
+  padding: 4px 8px; border-radius: 8px; background: var(--ds-surface-3, #222); color: var(--ds-text, #fff); font: 600 12px/1.2 var(--ds-font-sans, inherit); font-style: normal;
+  box-shadow: var(--ds-shadow-2, 0 4px 12px rgba(0,0,0,.3)); pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 2; }
+.adm-bars i:hover::after, .adm-bars i:focus-visible::after, .adm-bars i:active::after { opacity: 1; }
+.adm-bars i:first-child::after { left: 0; transform: none; }
+.adm-bars i:last-child::after { left: auto; right: 0; transform: none; }
