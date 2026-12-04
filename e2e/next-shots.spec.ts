@@ -1,45 +1,137 @@
-import { test, devices } from '@playwright/test';
-import { register, uniq, usernameFor, sendMessage } from './helpers';
+import { test, devices, type Page } from '@playwright/test';
+import { register, login, uniq, usernameFor, sendMessage, ADMIN_USERNAME, ADMIN_PASSWORD } from './helpers';
 
-// 1.5 visual smoke: renders the Next UI with real data at phone and desktop sizes and saves screenshots.
+// 1.5 visual spec: renders the Next UI with real data at phone and desktop sizes and saves screenshots.
+const OUT = 'docs/screenshots/1.5-app';
+const LONG = 'This is a deliberately long message with averyveryveryveryveryveryveryveryverylongunbrokenwordtotestwrapping and a lot of regular text after it so that it must wrap across several lines on a phone.';
+const MULTI = 'line one\nline two\n\nline four after a blank line';
+
+async function shot(page: Page, name: string) {
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/${name}.png` });
+}
+async function overflow(page: Page, label: string) {
+  const w = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  if (w.sw > w.cw) console.log(`OVERFLOW ${label}: scrollWidth ${w.sw} > ${w.cw}`);
+}
+async function closeOverlay(page: Page) {
+  await page.keyboard.press('Escape'); await page.waitForTimeout(350);
+}
+
 for (const [name, opts] of [
   ['phone', { ...devices['iPhone 14 Pro'] }],
   ['desktop', { viewport: { width: 1440, height: 900 } }],
 ] as const) {
+  const phone = name === 'phone';
   test(`next shots: ${name}`, async ({ browser }) => {
+    test.setTimeout(240_000);
     const setup = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page0 = await setup.newPage();
     const bctx = await browser.newContext(); const bob = await bctx.newPage();
     const s = uniq(); const bobUser = usernameFor('nxb', s);
     await register(bob, { username: bobUser, displayName: 'Bob' });
     await register(page0, { username: usernameFor('nx', s), displayName: 'Nina' });
-    const page = page0;
-    await page.getByTestId('new-menu').click();
-    await page.getByTestId('new-dm-button').click();
-    await page.getByTestId('user-search-input').fill(bobUser);
-    await page.getByTestId('user-search-result').first().click();
-    for (const m of ['hey!', 'did you see the cat', 'it is wearing a hat']) await sendMessage(page, m);
+    await page0.getByTestId('new-menu').click();
+    await page0.getByTestId('new-dm-button').click();
+    await page0.getByTestId('user-search-input').fill(bobUser);
+    await page0.getByTestId('user-search-result').first().click();
+    for (const m of ['hey!', 'did you see the cat', LONG, MULTI]) await sendMessage(page0, m);
     await bob.reload(); await bob.getByTestId('conversation-item').first().click();
-    for (const m of ['NO WAY', 'send a pic', 'immediately']) await sendMessage(bob, m);
+    for (const m of ['NO WAY', 'ok', LONG, MULTI]) await sendMessage(bob, m);
+    // reply + reaction from bob
+    const target = bob.getByTestId('message-item').filter({ hasText: 'did you see the cat' }).first();
+    await target.hover();
+    await target.getByTestId('message-reply').click().catch(async () => { await target.getByTestId('message-more').click(); await bob.getByTestId('msg-action-reply').click(); });
+    await sendMessage(bob, 'yes, a reply to the cat message');
+    const t2 = bob.getByTestId('message-item').filter({ hasText: 'hey!' }).first();
+    await t2.hover(); await t2.getByTestId('message-react').click(); await bob.getByTestId('quick-react').first().click();
+    await bob.waitForTimeout(800);
     await bctx.close();
-    await page.evaluate(() => localStorage.setItem('sc-next', '1'));
+    await page0.evaluate(() => localStorage.setItem('sc-next', '1'));
     const state = await setup.storageState(); await setup.close();
+
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
     const pg = await ctx.newPage(); await pg.goto('/');
-    if (name === 'phone') {
-      await pg.waitForTimeout(1500);
-      await pg.locator('.nx-topbar button').first().click().catch(() => {});
-      await pg.waitForTimeout(600);
-      await pg.screenshot({ path: 'docs/screenshots/1.5-app/phone-drawer.png' });
-      await pg.locator('.nx-scrim').click({ position: { x: 380, y: 400 } }).catch(() => {});
-    }
     await pg.waitForTimeout(2500);
-    const out = `docs/screenshots/1.5-app/${name}`;
-    await pg.screenshot({ path: `${out}-home.png` });
-    const row = pg.getByTestId('conversation-item').first();
-    if (await row.isVisible().catch(() => false)) await row.click();
+    await shot(pg, `${name}-home`); await overflow(pg, `${name} home`);
+
+    // open drawer on phone: home view of conversation list
+    if (phone) {
+      await pg.getByTestId('nav-open').click();
+      await shot(pg, `${name}-drawer`); await overflow(pg, 'drawer');
+    }
+    await pg.getByTestId('conversation-item').first().click();
     await pg.waitForTimeout(1500);
-    await pg.screenshot({ path: `${out}-chat.png` });
+    await shot(pg, `${name}-chat`); await overflow(pg, 'chat');
+
+    // chat info
+    await pg.getByTestId('chat-header-title').click();
+    await shot(pg, `${name}-chat-info`); await overflow(pg, 'chat-info'); await closeOverlay(pg);
+
+    // drawer-hosted controls
+    const openNav = async () => { if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); } };
+    await openNav();
+    await pg.getByTestId('notification-center-button').click();
+    await shot(pg, `${name}-notifications`); await overflow(pg, 'notifications'); await closeOverlay(pg);
+    if (phone && !(await pg.getByTestId('status-picker').isVisible())) await openNav();
+    await pg.getByTestId('status-picker').click();
+    await shot(pg, `${name}-status-picker`); await closeOverlay(pg);
+    if (phone && !(await pg.getByTestId('settings-button').isVisible())) await openNav();
+    await pg.getByTestId('settings-button').click();
+    await shot(pg, `${name}-settings-first`);
+    const tabs = pg.locator('[data-testid^="settings-tab-"]');
+    const n = await tabs.count();
+    for (let i = 0; i < n; i++) {
+      const tb = tabs.nth(i); const id = (await tb.getAttribute('data-testid'))!.replace('settings-tab-', '');
+      await tb.scrollIntoViewIfNeeded(); await tb.click();
+      await shot(pg, `${name}-settings-${id}`); await overflow(pg, `settings ${id}`);
+    }
+    await closeOverlay(pg);
+    if (phone) { await pg.keyboard.press('Escape'); await pg.locator('.nx-scrim').click({ position: { x: 385, y: 400 } }).catch(() => {}); await pg.waitForTimeout(500); }
+
+    // message action menu
+    const msg = pg.getByTestId('message-item').filter({ hasText: 'did you see the cat' }).first();
+    await msg.scrollIntoViewIfNeeded();
+    if (phone) {
+      const box = (await msg.boundingBox())!;
+      await msg.dispatchEvent('contextmenu', { clientX: box.x + 60, clientY: box.y + 20, bubbles: true, cancelable: true });
+    } else {
+      await msg.hover(); await msg.getByTestId('message-more').click();
+    }
+    await shot(pg, `${name}-message-menu`); await overflow(pg, 'message-menu'); await closeOverlay(pg);
+    if (!phone) {
+      await msg.hover(); await msg.getByTestId('message-react').click(); await shot(pg, `${name}-reaction-picker`); await closeOverlay(pg);
+    }
+
+    // pickers
+    if (phone && (await pg.getByTestId('composer-more').isVisible().catch(() => false))) await pg.getByTestId('composer-more').click();
+    await pg.getByTestId('emoji-button').click(); await shot(pg, `${name}-emoji-picker`); await overflow(pg, 'emoji'); await closeOverlay(pg);
+    if (phone && !(await pg.getByTestId('gif-button').isVisible().catch(() => false))) await pg.getByTestId('composer-more').click().catch(() => {});
+    await pg.getByTestId('gif-button').click(); await shot(pg, `${name}-gif-picker`); await overflow(pg, 'gif'); await closeOverlay(pg);
+    await ctx.close();
+  });
+
+  test(`next shots admin: ${name}`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const setup = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const p0 = await setup.newPage(); await login(p0, ADMIN_USERNAME, ADMIN_PASSWORD);
+    await p0.getByTestId('settings-button').waitFor();
+    await p0.evaluate(() => localStorage.setItem('sc-next', '1'));
+    const state = await setup.storageState(); await setup.close();
+    const ctx = await browser.newContext({ ...(opts as any), storageState: state });
+    const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
+    if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
+    const ab = pg.getByTestId('admin-button');
+    if (!(await ab.isVisible().catch(() => false))) await pg.getByTestId('settings-button').click();
+    await pg.getByTestId('admin-button').click().catch(async () => { await pg.getByTestId('rail-admin').click(); });
+    await pg.getByTestId('admin-console').waitFor(); await pg.waitForTimeout(1500);
+    await shot(pg, `${name}-admin-overview`); await overflow(pg, 'admin overview');
+    await pg.getByTestId('admin-tab-users').click().catch(async () => { await pg.getByTestId('admin-tab-people').click(); });
+    await pg.waitForTimeout(1500);
+    await shot(pg, `${name}-admin-people`); await overflow(pg, 'admin people');
+    await pg.getByTestId('admin-user-row').first().click();
+    await pg.getByTestId('admin-user-drawer').waitFor();
+    await shot(pg, `${name}-admin-user-drawer`); await overflow(pg, 'admin drawer');
     await ctx.close();
   });
 }
