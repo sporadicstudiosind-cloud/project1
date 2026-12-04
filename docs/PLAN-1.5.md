@@ -162,3 +162,20 @@ Lead picks 4–6 from this list.
 - Phases 1–5 are client-only, so they add no database cost.
 - Phase 6 is the only phase that changes the server and data. Do it first, or at least before the launch.
 - Low-effort Sonnet agents with tight file ownership and a frozen design system are the cheapest setup. Budget roughly 15–20 agent runs in total.
+
+## Launch checklist (lead; collected from agent reports)
+- Apply migrations 0040 and 0041 remotely. These change worker code shared with 1.4 (message/auth enforcement), so run the full e2e suite first.
+- worker/src/themes.ts and server/src/themes.js:
+  - Add `mint`, `citrus`, `cocoa` and `grape` (free), and `ultra-aurora`, `ultra-stardust` and `ultra-parallax` with req `all`.
+  - Add a `max` grant entry. parseGranted must accept it.
+  - Update server/test/ultra-theme.test.js, which asserts that ultra is last and that 17 achievements exist.
+  - Hold this until launch so 1.4's gallery doesn't show themes it can't render. Alternatively, filter by next_access in GET /themes.
+- Launch reset (owner-approved, no backup): `UPDATE users SET theme=NULL, granted_themes=NULL;` and set the default_theme setting to `bubblegum`.
+- Embed client/public/next/resting.html as /next/resting.html. In the client, handle 503 {resting:true} and the realtime `site:lockdown` event by showing the Resting screen.
+- Set the CF_API_TOKEN secret, or reuse the admin-set cf_analytics_token, for the usage meter.
+- RolesTab and access.ts: list the 10 new permission keys.
+- Update e2e sign-up tests for the one-field-at-a-time sign-up (`auth-next`).
+- 1.5 shell: transparent panes when html[data-ultra] is set; call initAppearance and applyTheme; stop calling the 1.4 applyPalette.
+- Sync the motion tier to account prefs (it currently lives only in localStorage).
+- Port the per-chat theme override, chat backgrounds and unlock toasts into 1.5.
+- Remove the dev-only ?screen= branch from main.tsx.
