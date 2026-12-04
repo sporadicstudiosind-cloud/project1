@@ -187,7 +187,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div className="ds-toasts ds-root" style={{ background: 'transparent' }} role="region" aria-label="Notifications" aria-live="polite">
           {items.map(t => (
             <div key={t.id} className={cx('ds-toast ds-glass', `ds-toast--${t.tone}`)} role={t.tone === 'danger' ? 'alert' : 'status'}>
-              <span className="ds-tail ds-tail--down" aria-hidden="true"><i /></span>
               <span className="ds-toast-dot" aria-hidden="true" />
               <span className="ds-toast-msg">{t.message}</span>
               <Button variant="ghost" size="sm" onClick={() => dismiss(t.id)}>Dismiss</Button>

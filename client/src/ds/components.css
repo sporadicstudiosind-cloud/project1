@@ -428,3 +428,14 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 @keyframes ds-fx-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ds-accent) 35%, transparent); } }
 [data-motion="lite"] .ds-avatar[data-fx]::after, [data-motion="lite"] .ds-avatar[data-fx] { animation: none; }
 @media (prefers-reduced-motion: reduce) { .ds-avatar[data-fx]::after, .ds-avatar[data-fx] { animation: none; } }
+
+/* Toasts are banners at the top (owner request): top-right on desktop, full width under the notch on phones. */
+.ds-toasts { top: max(12px, env(safe-area-inset-top)); bottom: auto; left: auto; right: 12px; transform: none; width: min(400px, calc(100vw - 24px)); gap: var(--ds-space-2); align-items: stretch; }
+.ds-toast { border-radius: 16px; min-height: 52px; animation: ds-toast-drop var(--ds-dur-slow) var(--ds-ease-spring); border-left: 4px solid var(--ds-accent); }
+.ds-toast--success { border-left-color: var(--ds-success); }
+.ds-toast--danger { border-left-color: var(--ds-danger); }
+.ds-toast--warn { border-left-color: var(--ds-warn); }
+.ds-toast .ds-tail { display: none; }
+@keyframes ds-toast-drop { from { opacity: 0; transform: translateY(-14px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (max-width: 640px) { .ds-toasts { left: 8px; right: 8px; width: auto; top: max(8px, env(safe-area-inset-top)); } }
+@media (prefers-reduced-motion: reduce) { .ds-toast { animation: none; } }

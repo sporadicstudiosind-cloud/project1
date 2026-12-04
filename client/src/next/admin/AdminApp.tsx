@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Dialog, Icon, IconButton, Sheet, ToastProvider, type IconName } from '../../ds'
 import { can } from '../../components/admin/access'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
@@ -138,15 +138,53 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
     return () => window.removeEventListener('beforeunload', onBefore)
   }, [])
   const guard = useCallback((next: () => void) => { if (dirty.current) setConfirm({ next }); else next() }, [])
+  // Each page is one long scroll: its parts are stacked sections, the chips/nav jump between them, and the
+  // highlighted part follows your scroll position.
+  const mainRef = useRef<HTMLElement>(null)
+  const spyLock = useRef(0)
+  const pendingScroll = useRef<AdminKey | null>(null)
+  const pageOf = useCallback((k: AdminKey) => tabs.find((t) => t.key === k)?.page, [tabs])
+  const scrollToSec = useCallback((k: AdminKey, smooth: boolean) => {
+    const main = mainRef.current
+    if (!main) return
+    const first = tabs.find((t) => t.page === pageOf(k))?.key === k
+    const el = main.querySelector<HTMLElement>(`[data-sec="${k}"]`)
+    const bar = main.querySelector<HTMLElement>('.adm-secbar')?.offsetHeight ?? 0
+    const top = first || !el ? 0 : el.offsetTop - bar - 8
+    spyLock.current = performance.now() + (smooth ? 900 : 150)
+    main.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' })
+  }, [tabs, pageOf])
+  const show = useCallback((k: AdminKey) => {
+    if (pageOf(k) === pageOf(tab)) { setTab(k); scrollToSec(k, true); return }
+    guard(() => { pendingScroll.current = k; setTab(k) })
+  }, [pageOf, tab, scrollToSec, guard])
   const go = useCallback((key: string) => {
     const k = ALIASES[key] ?? (key as AdminKey)
     if (!tabs.some((t) => t.key === k)) return
-    guard(() => setTab(k))
-  }, [tabs, guard])
+    show(k)
+  }, [tabs, show])
+  // A new page opens at its top, or at the part that was asked for.
+  useLayoutEffect(() => {
+    if (pendingScroll.current !== tab) return
+    pendingScroll.current = null
+    scrollToSec(tab, false)
+  }, [tab, scrollToSec])
+  const onMainScroll = () => {
+    const main = mainRef.current
+    if (!main || performance.now() < spyLock.current) return
+    const bar = main.querySelector<HTMLElement>('.adm-secbar')?.offsetHeight ?? 0
+    const secs = [...main.querySelectorAll<HTMLElement>('[data-sec]')]
+    if (secs.length < 2) return
+    const atEnd = main.scrollTop + main.clientHeight >= main.scrollHeight - 4
+    let cur = secs[0].dataset.sec as AdminKey
+    for (const el of secs) if (el.offsetTop - bar - 24 <= main.scrollTop) cur = el.dataset.sec as AdminKey
+    if (atEnd) cur = secs[secs.length - 1].dataset.sec as AdminKey
+    if (cur !== tab) setTab(cur)
+  }
   const hasKey = useCallback((key: string) => tabs.some((t) => t.key === (ALIASES[key] ?? key)), [tabs])
   const canDrawer = can(me, 'view_users')
   const openUser = useCallback((id: number) => { if (canDrawer) setDrawerUser(id) }, [canDrawer])
-  const openChat = useCallback((id: number) => guard(() => { setFocusConv(id); setTab('conversations') }), [guard])
+  const openChat = useCallback((id: number) => { setFocusConv(id); show('conversations') }, [show])
   const requestClose = () => guard(onClose)
 
   const ctx: Ctx = {
@@ -198,21 +236,38 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
           </div>
         </nav>
 
-        <main className="adm-main" role="tabpanel" id="admin-panel" tabIndex={-1}>
-          {active ? (
-            <>
-              <header className="adm-page-head">
-                <div>
-                  <h2 className="admin-page-title">{active.label}</h2>
-                  <p>{active.hint}</p>
-                </div>
-                <span className="adm-only-narrow"><IconButton label="Close admin" onClick={requestClose}><Icon name="close" /></IconButton></span>
-              </header>
-              <ErrorBoundary label={`The ${active.label} page`} resetKey={tab}>
-                <Suspense fallback={<p className="adm-sub">Loading...</p>}>{active.render(ctx)}</Suspense>
-              </ErrorBoundary>
-            </>
-          ) : (
+        <main className="adm-main" role="tabpanel" id="admin-panel" tabIndex={-1} ref={mainRef} onScroll={onMainScroll}>
+          {active ? (() => {
+            const page = PAGES.find((p) => p.id === active.page)
+            const parts = tabs.filter((t) => t.page === active.page)
+            const at = parts.findIndex((t) => t.key === tab)
+            return (
+              <>
+                <header className="adm-page-head">
+                  <div>
+                    <h2 className="admin-page-title">{parts.length > 1 ? page?.label : active.label}</h2>
+                    <p>{parts.length > 1 ? parts.map((t) => t.label).join(' · ') : active.hint}</p>
+                  </div>
+                  <span className="adm-only-narrow"><IconButton label="Close admin" onClick={requestClose}><Icon name="close" /></IconButton></span>
+                </header>
+                {parts.length > 1 && (
+                  <div className="adm-secbar" role="group" aria-label={`${page?.label ?? ''} parts`}>
+                    {parts.map((t) => (
+                      <button key={t.key} type="button" className="adm-pill" aria-pressed={t.key === tab} data-testid={`admin-chip-${t.key}`} onClick={() => go(t.key)}>{t.label}</button>
+                    ))}
+                  </div>
+                )}
+                {parts.map((t, i) => (
+                  <LazySection key={t.key} id={t.key} rootRef={mainRef} force={i <= at} single={parts.length === 1}>
+                    {parts.length > 1 && <div className="adm-sec-head"><h3>{t.label}</h3><p className="adm-sub">{t.hint}</p></div>}
+                    <ErrorBoundary label={`The ${t.label} part`} resetKey={t.key}>
+                      <Suspense fallback={<p className="adm-sub">Loading...</p>}>{t.render(ctx)}</Suspense>
+                    </ErrorBoundary>
+                  </LazySection>
+                ))}
+              </>
+            )
+          })() : (
             <div className="adm-empty"><strong>Nothing open to you yet</strong><span>Ask the owner for the permissions you need.</span></div>
           )}
         </main>
@@ -234,6 +289,24 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
         </Dialog>
       </div>
     </ToastProvider>
+  )
+}
+
+/** A page part that mounts (and loads its data) only once it is near the screen, or when it was asked for. */
+function LazySection({ id, rootRef, force, single, children }: { id: string; rootRef: React.RefObject<HTMLElement | null>; force: boolean; single: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null)
+  const [seen, setSeen] = useState(force)
+  useEffect(() => { if (force) setSeen(true) }, [force])
+  useEffect(() => {
+    if (seen || !ref.current || typeof IntersectionObserver === 'undefined') { if (typeof IntersectionObserver === 'undefined') setSeen(true); return }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setSeen(true) }, { root: rootRef.current, rootMargin: '800px 0px' })
+    io.observe(ref.current)
+    return () => io.disconnect()
+  }, [seen, rootRef])
+  return (
+    <section ref={ref} className={`adm-sec${single ? ' is-single' : ''}`} data-sec={id} aria-label={id} style={seen ? undefined : { minHeight: 320 }}>
+      {seen ? children : null}
+    </section>
   )
 }
 
