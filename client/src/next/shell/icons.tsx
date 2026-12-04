@@ -1,0 +1,17 @@
+import type { ReactNode } from 'react'
+
+function Svg({ size = 20, children }: { size?: number; children: ReactNode }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {children}
+    </svg>
+  )
+}
+export const InfoGlyph = ({ size }: { size?: number }) => <Svg size={size}><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8h.01" /></Svg>
+export const ArchiveGlyph = ({ size }: { size?: number }) => <Svg size={size}><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5" /><path d="M5 9v9a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18V9M10 13h4" /></Svg>
+export const MegaphoneGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M4 10v4l11 4V6L4 10ZM15 9.5a3 3 0 0 1 0 5M7 14.5l1 4.5h2.5l-1-3.5" /></Svg>
+export const BookmarkGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-4-6 4V5.5a1 1 0 0 1 1-1Z" /></Svg>
+export const BellOffGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M6 16.5V11a6 6 0 0 1 9-5.2M18 11v5.5l1.5 1.5H8M10 20.5a2.2 2.2 0 0 0 4 0M4 4l16 16" /></Svg>
+export const CompassGlyph = ({ size }: { size?: number }) => <Svg size={size}><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></Svg>
+export const PanelGlyph = ({ size }: { size?: number }) => <Svg size={size}><rect x="3.5" y="4.5" width="17" height="15" rx="3.5" /><path d="M9 4.5v15" /></Svg>
+export const GripGlyph = ({ size }: { size?: number }) => <Svg size={size}><circle cx="9" cy="7" r=".8" /><circle cx="15" cy="7" r=".8" /><circle cx="9" cy="12" r=".8" /><circle cx="15" cy="12" r=".8" /><circle cx="9" cy="17" r=".8" /><circle cx="15" cy="17" r=".8" /></Svg>

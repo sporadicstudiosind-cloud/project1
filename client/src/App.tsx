@@ -13,6 +13,7 @@ import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
 import type { Conversation, Dialog, Me } from './types'
 import { AuthPage } from './components/AuthPage'
+import { NextBoot, NextLogin, nextUiOn } from './next/screens/lazy' // ---- 1.5 opt-in ----
 import { AdminConsole } from './components/admin/AdminConsole'
 import { AnnouncementBanner } from './components/moderation/AnnouncementBanner'
 import { ChatView } from './components/ChatView'
@@ -58,6 +59,7 @@ export default function App() {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const [bootDone, setBootDone] = useState(() => !nextUiOn()) // ---- 1.5 opt-in ----
   const [stillDown, setStillDown] = useState(false)
 
   const me = state.me
@@ -186,7 +188,7 @@ export default function App() {
       </div>
     )
   } else if (!me) {
-    screen = <AuthPage />
+    screen = nextUiOn() ? <NextLogin /> : <AuthPage />
   } else if (me.nameHeld) {
     screen = <NameHeldScreen me={me} /> // ---- name holds ---- hidden until renamed
   } else if (blocked) {
@@ -221,6 +223,7 @@ export default function App() {
   return (
     <>
       {screen}
+      {!bootDone && <NextBoot ready={state.status !== 'loading'} onDone={() => setBootDone(true)} />}
       <SettingsLauncher />
       <UiHosts />
       {authed && <InAppPings activeId={state.activeId} />}

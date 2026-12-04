@@ -15,6 +15,9 @@ export const ALL_KEYS = [
   'manage_settings', 'manage_ai', 'manage_blocklist', 'manage_invites', 'broadcast', 'view_audit', 'export_data',
   'view_system', 'view_analytics', 'manage_custom_roles', 'assign_custom_roles', 'profile_staff_actions',
   'view_user_graph', 'lock_names', 'spectate_conversations', 'view_deleted_messages',
+  // ---- 1.5 admin ---- (routes/admin-x.ts)
+  'issue_warnings', 'mute_users', 'view_timeline', 'view_alts', 'bulk_actions', 'site_control', 'view_usage', 'undo_audit',
+  'impersonate_users', 'manage_next_access',
 ] as const;
 export type PermKey = (typeof ALL_KEYS)[number];
 
@@ -25,6 +28,7 @@ export const MOD_DEFAULTS: readonly PermKey[] = [
   'view_dashboard', 'view_users', 'suspend_users', 'logout_users', 'review_flags', 'hide_messages', 'delete_messages', 'view_audit',
   'view_deleted_messages', // ---- deleted retention ----
   'broadcast', // ---- announcements ---- mods post and delete announcements by default
+  'issue_warnings', 'mute_users', 'view_timeline', // ---- 1.5 admin ---- (mutes are capped at 1 day for mods)
 ];
 
 /** Trial mods: see reports and hide messages (reversible), nothing permanent. The owner can widen this in Roles. */
@@ -33,7 +37,7 @@ export const TRIAL_DEFAULTS: readonly PermKey[] = ['view_dashboard', 'view_users
 export interface RolePermissions { admin: string[]; mod: string[]; trial: string[] }
 
 // Analytics, the social graph and custom-role management are owner-only unless the owner grants them; everything else defaults on for admins.
-const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles', 'view_user_graph', 'lock_names']);
+const ADMIN_OFF = new Set<string>(['view_analytics', 'manage_custom_roles', 'view_user_graph', 'lock_names', 'impersonate_users', 'manage_next_access']);
 export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = { admin: ALL_KEYS.filter((k) => !ADMIN_OFF.has(k)), mod: [...MOD_DEFAULTS], trial: [...TRIAL_DEFAULTS] };
 
 const GRANTABLE = new Set<string>(ALL_KEYS);

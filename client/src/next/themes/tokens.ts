@@ -1,0 +1,70 @@
+import { THEME_BY_ID, DEFAULT_THEME_ID, type Seed } from './data'
+import type { Scheme } from '../../ds'
+
+/* Colour maths for turning a Seed into the full set of --ds-* colour tokens. Colour tokens only: never layout. */
+type RGB = [number, number, number]
+const hex = (h: string): RGB => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255] }
+const toHex = (c: RGB) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')
+const mix = (a: string, b: string, t: number) => { const x = hex(a), y = hex(b); return toHex([0, 1, 2].map((i) => x[i] + (y[i] - x[i]) * t) as RGB) }
+const lum = (h: string) => { const [r, g, b] = hex(h).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+const contrast = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+const rgba = (h: string, a: number) => { const [r, g, b] = hex(h); return `rgba(${r}, ${g}, ${b}, ${a})` }
+
+/** Moves `c` toward `toward` until it reaches `min` contrast against `bg` (or gives up at the end of the range). */
+function reach(c: string, toward: string, bg: string, min: number): string {
+  for (let t = 0; t <= 1.001; t += 0.05) { const m = mix(c, toward, t); if (contrast(m, bg) >= min) return m }
+  return toward
+}
+
+export type TokenMap = Record<string, string>
+
+export function buildTokens(seed: Seed, scheme: Scheme): TokenMap {
+  const [bg, surface, text, accent, a2, a3, g1, g2] = seed
+  const dark = scheme === 'dark'
+  const white = '#ffffff', black = '#000000'
+  const surface2 = dark ? mix(surface, white, 0.07) : mix(bg, accent, 0.1)
+  const textMuted = reach(mix(text, bg, 0.3), text, surface, 4.7)
+  const border = dark ? mix(surface, white, 0.1) : mix(bg, text, 0.12)
+  const borderStrong = reach(mix(bg, text, 0.35), text, bg, 3.1)
+  const hover = dark ? mix(accent, white, 0.16) : mix(accent, black, 0.14)
+  const accentText = dark ? reach(accent, white, surface, 4.6) : reach(accent, black, surface, 4.6)
+  const onAccent = contrast(white, accent) >= 4.5 ? white : '#14101f'
+  const top = mix(accent, white, 0.14), end = mix(accent, a2, 0.6)
+  const tint = dark ? mix(surface, accent, 0.3) : mix(white, accent, 0.14)
+  const shadow = dark ? [0, 0, 0] : hex(mix(mix(text, black, 0.2), accent, 0.35))
+  return {
+    '--ds-bg': bg, '--ds-bg-glow-1': g1, '--ds-bg-glow-2': g2,
+    '--ds-surface': surface, '--ds-surface-2': surface2,
+    '--ds-glass': rgba(surface, 0.5), '--ds-glass-border': dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.85)',
+    '--ds-border': border, '--ds-border-strong': borderStrong,
+    '--ds-text': text, '--ds-text-muted': textMuted,
+    '--ds-accent': accent, '--ds-accent-hover': hover, '--ds-accent-2': a2, '--ds-accent-3': a3,
+    '--ds-accent-grad': `linear-gradient(135deg, ${top} 0%, ${accent} 55%, ${end} 100%)`,
+    '--ds-accent-grad-hover': `linear-gradient(135deg, ${mix(top, white, 0.1)} 0%, ${hover} 55%, ${mix(end, white, 0.1)} 100%)`,
+    '--ds-accent-text': accentText, '--ds-accent-tint': tint, '--ds-accent-contrast': onAccent, '--ds-focus': accentText,
+    '--ds-bubble-me': accent, '--ds-bubble-me-text': onAccent,
+    '--ds-bubble-them': surface2, '--ds-bubble-them-text': text,
+    '--ds-scrim': dark ? 'rgba(0, 0, 0, 0.6)' : rgba(mix(text, black, 0.5), 0.45),
+    '--ds-shadow-color': shadow.join(', '),
+  }
+}
+
+const cache = new Map<string, TokenMap>()
+/** Token overrides for a theme + scheme. Empty for the default OG theme (the design-system tokens already are OG). */
+export function tokensFor(id: string, scheme: Scheme): TokenMap {
+  if (id === DEFAULT_THEME_ID) return {}
+  const def = THEME_BY_ID[id]
+  if (!def) return {}
+  const key = id + scheme
+  let t = cache.get(key)
+  if (!t) { t = buildTokens(scheme === 'dark' ? def.dark : def.light, scheme); cache.set(key, t) }
+  return t
+}
+/** Every token name a theme may set (used to clear stale ones on switch). */
+export const ALL_TOKEN_NAMES = Object.keys(buildTokens(THEME_BY_ID[DEFAULT_THEME_ID].light, 'light'))
+
+/** Like tokensFor but always complete (OG included), for scoped mini-previews. */
+export function previewTokens(id: string, scheme: Scheme): TokenMap {
+  const def = THEME_BY_ID[id] ?? THEME_BY_ID[DEFAULT_THEME_ID]
+  return buildTokens(scheme === 'dark' ? def.dark : def.light, scheme)
+}

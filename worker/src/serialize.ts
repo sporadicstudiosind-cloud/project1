@@ -51,6 +51,7 @@ export function toPublicUser(u: any, online: Set<number> = new Set(), { reveal =
     // without it read as holding no custom roles.
     ...publicCustomRoles(u),
     verified: u.verified_at != null, // owner-set tick; cleared on rename
+    nextAccess: !!u.next_access, // 1.5 early-access flag (owner-set)
   };
 }
 /**
