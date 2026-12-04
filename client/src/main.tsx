@@ -43,8 +43,8 @@ if (new URLSearchParams(location.search).get('ds') === '1') {
   void import('./DsPreview.tsx').then(({ default: DsPreview }) => {
     createRoot(document.getElementById('root')!).render(<StrictMode><DsPreview /></StrictMode>)
   })
-} else if (new URLSearchParams(location.search).get('screen')) {
-  // 1.5 screens preview (dev aid): ?screen=login|resting|offline|boot|skeletons
+} else if (import.meta.env.DEV && new URLSearchParams(location.search).get('screen')) {
+  // 1.5 screens preview (local dev only, stripped from production builds): ?screen=login|resting|offline|boot|skeletons
   void import('./next/screens/Preview.tsx').then(({ default: P }) => {
     createRoot(document.getElementById('root')!).render(<StrictMode><P /></StrictMode>)
   })

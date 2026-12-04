@@ -103,6 +103,17 @@ export function viewerReplyTo(full: any, viewer: { id: number; role: string }) {
   return { ...rt, body: '' };
 }
 
+// The suggestion box conversation never changes id; remember it per isolate (one tiny read, then none).
+let suggestionsConvId: number | null | undefined;
+async function inSuggestionBox(db: D1Database, rows: any[]): Promise<boolean> {
+  if (!rows.some((m) => m.conversation_id != null)) return true; // unknown: keep the old behaviour
+  if (suggestionsConvId === undefined) {
+    try { suggestionsConvId = (await db.prepare("SELECT id FROM conversations WHERE global_kind = 'suggestions' LIMIT 1").first<{ id: number }>())?.id ?? null }
+    catch { return true }
+  }
+  return suggestionsConvId != null && rows.some((m) => m.conversation_id === suggestionsConvId);
+}
+
 export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | null, online: Set<number> = new Set()) {
   if (!rows.length) return [];
   const db = env.DB;
@@ -130,8 +141,9 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     // Deleted replies do not count (the replies sheet hides them too).
     all<any>(db, `SELECT reply_to_id AS id, COUNT(*) AS n FROM messages WHERE reply_to_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL GROUP BY reply_to_id`, JSON.stringify(ids)),
     // ---- algo ---- Suggestion box votes: aggregate counts plus the viewer's own vote, one query for the whole page.
-    all<any>(db, `SELECT message_id, SUM(value = 1) AS up, SUM(value = -1) AS down, MAX(CASE WHEN user_id = ? THEN value END) AS mine
-      FROM suggestion_votes WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, viewer?.id ?? 0, JSON.stringify(ids)),
+    // Votes exist only in the suggestion box: other chats skip this lookup.
+    (await inSuggestionBox(db, rows)) ? all<any>(db, `SELECT message_id, SUM(value = 1) AS up, SUM(value = -1) AS down, MAX(CASE WHEN user_id = ? THEN value END) AS mine
+      FROM suggestion_votes WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id`, viewer?.id ?? 0, JSON.stringify(ids)) : Promise.resolve([]),
     // Bookmarks ("Saved") are private: only the viewer's own.
     viewer ? all<any>(db, `SELECT message_id FROM bookmarks WHERE user_id = ? AND message_id IN (SELECT value FROM json_each(?))`, viewer.id, JSON.stringify(ids)) : Promise.resolve([]),
   ]);

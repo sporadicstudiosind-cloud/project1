@@ -463,10 +463,7 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-sb-dock-slot .nx-sb-dock { top: 0; right: 0; transform: none; max-width: none; }
 .nx-sb-dock-slot .nx-sb-dock.is-open, .nx-sb-dock-slot .nx-sb-dock:focus-within { top: -4px; right: -4px; }
 @media (hover: hover) { .nx-sb-dock-slot .nx-sb-dock:hover { top: -4px; right: -4px; } }
-@media (max-width: 767px) { .nx-sb-dock-slot { width: calc((var(--dock-n, 5) - 1) * 34px + 6px); } .nx-sidebar .nx-brand { max-width: none; } }
-/* Collapsed, the dock leaves out "Hide sidebar" (it appears once the dock expands), so the full name fits. */
-.nx-sb-dock-slot { width: calc((var(--dock-n, 5) - 1) * 34px + 6px); }
-.nx-sb-dock:not(.is-open):not(:focus-within) .nx-collapse-btn { display: none; }
-@media (hover: hover) { .nx-sb-dock:hover .nx-collapse-btn { display: inline-flex; } }
-@media (max-width: 767px) { .nx-sb-dock .nx-collapse-btn, .nx-sb-dock:hover .nx-collapse-btn { display: none; } }
+@media (max-width: 767px) { .nx-sidebar .nx-brand { max-width: none; } }
+/* "Hide sidebar" lives in the More menu, so the dock is a fixed 3-4 buttons and the full name fits beside it. */
+.nx-sb-dock-slot { width: calc(var(--dock-n, 4) * 34px + 6px); }
 .nx-sidebar .nx-brand { padding-right: 8px; }

@@ -97,9 +97,10 @@ function DeltaLine({ d, goodWhenUp, period }: { d: Delta; goodWhenUp: boolean; p
  * `hasTab` says which sections this account may open: links, quick actions and widgets for any other section are not
  * rendered (the open-flags list also needs review_flags on the server, which is what the Moderation section requires).
  */
-export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: AdminTab) => void; hasTab?: (tab: string) => boolean }) {
-  const stats: Loader<AdminStats> = useLoader(() => adminApi.stats(), [])
-  const showFlags = hasTab('moderation')
+/** trendsOnly: just the 7-day cards, 14-day charts and AI moderation status (1.5 Overview shows the rest itself). */
+export function DashboardTab({ onTab, hasTab = () => true, trendsOnly = false }: { onTab: (tab: AdminTab) => void; hasTab?: (tab: string) => boolean; trendsOnly?: boolean }) {
+  const stats: Loader<AdminStats> = useLoader(() => (trendsOnly ? Promise.resolve(null as unknown as AdminStats) : adminApi.stats()), [trendsOnly])
+  const showFlags = hasTab('moderation') && !trendsOnly
   const flags = useLoader(() => (showFlags ? adminApi.flags('open', 1) : Promise.resolve(null)), [showFlags])
   const activity: Loader<{ days: ActivityDay[] }> = useLoader(() => adminApi.activity(14), [])
 
@@ -137,7 +138,7 @@ export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: Admi
         <button type="button" className="btn small" data-testid="dashboard-refresh" onClick={() => { stats.reload(); activity.reload(); status.reload() }}>Refresh</button>
       </div>
       {stats.error && <div className="form-error">{stats.error}</div>}
-      <div className="stat-grid feat-stat-grid">
+      {!trendsOnly && <div className="stat-grid feat-stat-grid">
         {STAT_LABELS.map((s) => {
           const d = todayDelta(s.key)
           const spec = TODAY_DELTA[s.key]
@@ -149,7 +150,7 @@ export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: Admi
             </div>
           )
         })}
-      </div>
+      </div>}
 
       <h3 className="feat-section-title">Last 7 days</h3>
       {activity.error && <div className="form-error">Activity: {activity.error}</div>}
@@ -217,7 +218,7 @@ export function DashboardTab({ onTab, hasTab = () => true }: { onTab: (tab: Admi
         </section>
         )}
 
-        {quickLinks.length > 0 && (
+        {quickLinks.length > 0 && !trendsOnly && (
         <section className="admin-panel">
           <div className="panel-head">
             <h3>Quick actions</h3>

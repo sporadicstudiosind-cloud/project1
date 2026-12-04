@@ -76,3 +76,53 @@ test.describe('auth', () => {
     await expect(page.getByTestId('privacy-policy')).toHaveCount(0);
   });
 });
+
+// 1.5: sign-up is a chat, one question at a time (name → handle → password → [invite] → confirm).
+test.describe('auth 1.5 chat sign-up', () => {
+  async function openChatSignup(page: import('@playwright/test').Page) {
+    await page.goto('/?next=1');
+    await page.getByTestId('auth-toggle').waitFor({ state: 'visible' });
+    if (!(await page.getByTestId('auth-register-chat').isVisible())) await page.getByTestId('auth-toggle').click();
+    await page.getByTestId('auth-register-chat').waitFor();
+  }
+  async function answer(page: import('@playwright/test').Page, name: string, username: string) {
+    await page.getByTestId('auth-displayname').fill(name);
+    await page.getByTestId('auth-next').click();
+    await page.getByTestId('auth-username').fill(username);
+    await page.getByTestId('auth-next').click();
+    await page.getByTestId('auth-password').fill(PASSWORD);
+    await page.getByTestId('auth-next').click();
+    if (await page.getByTestId('auth-invite').isVisible().catch(() => false)) test.skip(true, 'server is invite-only');
+    await page.getByTestId('auth-submit').waitFor({ state: 'visible' });
+  }
+
+  test('register through the chat lands in the app', async ({ page }) => {
+    const s = uniq();
+    await openChatSignup(page);
+    await answer(page, `Chat ${s}`, usernameFor('chat', s));
+    await expect(page.getByTestId('auth-terms-note')).toContainText('13 or older');
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-register-chat')).toHaveCount(0, { timeout: 15000 });
+    await expect(page.getByTestId('auth-username')).toHaveCount(0);
+  });
+
+  test('an invalid handle is stopped at its own step', async ({ page }) => {
+    await openChatSignup(page);
+    await page.getByTestId('auth-next').click(); // name is optional
+    await page.getByTestId('auth-username').fill('x');
+    await page.getByTestId('auth-next').click();
+    await expect(page.getByTestId('auth-username')).toBeVisible();
+    await expect(page.getByTestId('auth-password')).toHaveCount(0);
+  });
+
+  test('a taken handle shows auth-error at the end', async ({ page }) => {
+    const s = uniq();
+    const username = usernameFor('taken', s);
+    await register(page, { username, displayName: `Taken ${s}` });
+    await page.context().clearCookies();
+    await openChatSignup(page);
+    await answer(page, `Again ${s}`, username);
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-error')).toBeVisible();
+  });
+});

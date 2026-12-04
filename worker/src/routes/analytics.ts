@@ -1,4 +1,5 @@
 import { permissionsFor } from '../settings';
+import { cached } from '../kv-cache';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env } from '../env';
@@ -426,18 +427,21 @@ async function extras(env: Env, q: Q) {
 }
 
 // ---------- routes ----------
+const AN_TTL = 10 * 60_000;
 
 r.get('/overview', async (c) => {
   const q = mk(c.env.DB);
   const { days } = query(c, overviewQuery);
-  const out = await overview(q, days, () => extras(c.env, q));
+  // Cached 10 min across isolates: the weekday/hour heatmap alone reads every message in the window.
+  const out = await cached(c.env.DB, `an:ov:${days}`, AN_TTL, () => overview(q, days, () => extras(c.env, q)));
   await auditView(q, c.env, c.get('user').id, 'analytics_overview', null, { days });
   return c.json(out);
 });
 
 r.get('/conversations', async (c) => {
   const q = mk(c.env.DB);
-  const out = await conversationList(q, query(c, listQuery));
+  const lq = query(c, listQuery);
+  const out = await cached(c.env.DB, `an:cl:${JSON.stringify(lq)}`, AN_TTL, () => conversationList(q, lq));
   await auditView(q, c.env, c.get('user').id, 'analytics_conversations', null, {});
   return c.json(out);
 });
@@ -445,7 +449,7 @@ r.get('/conversations', async (c) => {
 r.get('/conversations/:id', async (c) => {
   const q = mk(c.env.DB);
   const id = idParam(c, 'id');
-  const out = await conversationDetail(q, id);
+  const out = await cached(c.env.DB, `an:cd:${id}`, AN_TTL, () => conversationDetail(q, id));
   if (!out) throw new HttpError(404, 'Conversation not found');
   await auditView(q, c.env, c.get('user').id, 'conversation', id, { analytics: true });
   return c.json(out);
@@ -454,7 +458,7 @@ r.get('/conversations/:id', async (c) => {
 r.get('/users/:id', async (c) => {
   const q = mk(c.env.DB);
   const id = idParam(c, 'id');
-  const out = await userAnalytics(q, id, (uid) => earnedBadges(c.env, uid));
+  const out = await cached(c.env.DB, `an:u:${id}`, AN_TTL, () => userAnalytics(q, id, (uid) => earnedBadges(c.env, uid)));
   if (!out) throw new HttpError(404, 'User not found');
   await auditView(q, c.env, c.get('user').id, 'user', id, { analytics: true });
   return c.json(out);

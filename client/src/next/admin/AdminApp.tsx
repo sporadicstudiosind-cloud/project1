@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Dialog, Icon, IconButton, Sheet, ToastProvider, type IconName } from '../../ds'
-import { UiHosts } from '../../ui'
 import { can } from '../../components/admin/access'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { queueApi } from '../../components/admin/queue/api'
@@ -24,6 +23,7 @@ const CustomRolesTab = lazy(() => import('../../components/admin/CustomRolesTab'
 const ConversationsTab = lazy(() => import('../../components/admin/ConversationsTab').then((m) => ({ default: m.ConversationsTab })))
 const AnalyticsTab = lazy(() => import('../../components/admin/analytics/AnalyticsTab').then((m) => ({ default: m.AnalyticsTab })))
 const SocialGraphTab = lazy(() => import('../../components/admin/graph/SocialGraphTab').then((m) => ({ default: m.SocialGraphTab })))
+const DashboardTab = lazy(() => import('../../components/admin/DashboardTab').then((m) => ({ default: m.DashboardTab })))
 const InsightsTab = lazy(() => import('../../components/admin/InsightsTab').then((m) => ({ default: m.InsightsTab })))
 const SystemTab = lazy(() => import('../../components/admin/system/SystemTab').then((m) => ({ default: m.SystemTab })))
 const InvitesTab = lazy(() => import('../../components/admin/InvitesTab').then((m) => ({ default: m.InvitesTab })))
@@ -73,7 +73,7 @@ const E = (children: ReactNode) => <Embed>{children}</Embed>
 
 // Same permission checks as 1.4's console (components/admin/AdminConsole.tsx), key for key.
 const TABS: TabDef[] = [
-  { key: 'dashboard', label: 'Dashboard', page: 'home', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
+  { key: 'dashboard', label: 'Dashboard', page: 'home', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}{E(<DashboardTab trendsOnly onTab={(t) => c.go(t)} hasTab={c.hasKey} />)}{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
   { key: 'analytics', label: 'Activity charts', page: 'home', hint: 'People, chats and messages over time', visible: (m) => can(m, 'view_analytics'), render: (c) => E(<AnalyticsTab me={c.me} focus={null} onFocusConsumed={() => {}} />) },
   { key: 'graph', label: 'Who talks to whom', page: 'home', hint: 'Counts only; every view is logged', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
   { key: 'users', label: 'Find people', page: 'people', hint: 'Search someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
@@ -232,7 +232,6 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
         >
           <p className="adm-dialog-body">You have changes that are not saved. If you leave now they are lost.</p>
         </Dialog>
-        <UiHosts />
       </div>
     </ToastProvider>
   )

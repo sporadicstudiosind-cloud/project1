@@ -316,6 +316,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
     { id: 'search', label: 'Search messages', icon: <Icon name="search" size={16} />, testid: 'search-button', onSelect: () => onDialog({ kind: 'search' }) },
     { id: 'saved', label: 'Saved messages', icon: <Icon name="star" size={16} />, testid: 'saved-button', onSelect: () => onDialog({ kind: 'saved' }) },
     { id: 'discover', label: 'Discover people', icon: <Icon name="sparkle" size={16} />, testid: 'discover-button', onSelect: () => onDialog({ kind: 'discover' }) },
+    { id: 'hide', label: 'Hide sidebar', icon: <Icon name="chevron-left" size={16} />, testid: 'sidebar-collapse', hidden: typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches, onSelect: () => setCollapsed(true) },
     { id: 's', label: '', separator: true },
     { id: 'markall', label: unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read', icon: <Icon name="check" size={16} />, testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
   ]
@@ -333,7 +334,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             <span className="nx-brand-word nx-brand-word--home">Home</span>
           </span>
         </button>
-        <div className="nx-sb-dock-slot" style={{ ['--dock-n' as string]: showAdmin ? 5 : 4 }}>
+        <div className="nx-sb-dock-slot" style={{ ['--dock-n' as string]: showAdmin ? 4 : 3 }}>
         <div className={`nx-sb-actions nx-sb-dock${dockOpen ? ' is-open' : ''}`} ref={dockRef} data-testid="sb-dock"
           onClickCapture={(e) => { if (!dockOpen && coarsePointer()) { e.preventDefault(); e.stopPropagation(); setDockOpen(true) } }}>
           {showAdmin && (
@@ -357,9 +358,6 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
           </IconButton>
           <IconButton label="More" size="sm" data-testid="more-menu" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
             <Icon name="more" size={20} /><span className="nx-dock-label">More</span>
-          </IconButton>
-          <IconButton label="Hide sidebar" size="sm" data-testid="sidebar-collapse" className="nx-collapse-btn" onClick={() => setCollapsed(true)}>
-            <Icon name="chevron-left" size={20} /><span className="nx-dock-label">Hide</span>
           </IconButton>
         </div>
         </div>

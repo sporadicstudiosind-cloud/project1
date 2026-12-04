@@ -1,3 +1,4 @@
+import { cached } from './kv-cache';
 import type { Env, UserRow } from './env';
 import { all, first, run } from './db';
 import { getAllSettings } from './settings';
@@ -130,6 +131,13 @@ export async function themeState(env: Env, userId: number) {
 export async function themesUnlockedForAll(env: Env, userIds: number[]): Promise<Set<string>> {
   const s = await getAllSettings(env);
   if (s.themes_unlock_all === true) return new Set(THEME_IDS);
+  // Cached 30 min per member set (one row read on a hit): this counts every member's messages, reactions and people.
+  const ids = [...new Set(userIds)].sort((a, b) => a - b);
+  let h = 0; for (const ch of ids.join(',')) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  const list = await cached(env.DB, `tfa:${ids.length}:${h >>> 0}`, 30 * 60_000, () => themesUnlockedForAllUncached(env, ids));
+  return new Set(list);
+}
+async function themesUnlockedForAllUncached(env: Env, userIds: number[]): Promise<string[]> {
   const ok = new Set(THEME_IDS);
   const rows = await all<any>(env.DB, `SELECT u.id, u.created_at, u.granted_themes,
     (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user') AS messages,
@@ -145,7 +153,7 @@ export async function themesUnlockedForAll(env: Env, userIds: number[]): Promise
     const granted = parseGranted(r.granted_themes);
     for (const t of THEMES) if (!achieved(t, stats, granted)) ok.delete(t.id);
   }
-  return ok;
+  return [...ok];
 }
 
 export async function canUseTheme(env: Env, userId: number, id: string | null) {

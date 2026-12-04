@@ -71,7 +71,16 @@ app.get('/api/public/notice', async (c) => {
 // ---- maintenance -------------------------------------------------------------------------------------------------
 // While maintenance_mode is on, authenticated non-admin requests get 503 {error, maintenance:true}. Sign-in/out, /me,
 // /api/meta and /api/health stay open so the client can show the maintenance screen. One settings query per check.
+// Memoised for 10 s per isolate: this ran on every request (one row each). Switching maintenance on still takes
+// effect within seconds everywhere.
+let maintMemo: { at: number; v: ReturnType<typeof maintenanceOf> } | null = null;
 async function maintenanceState(env: Env) {
+  if (maintMemo && Date.now() - maintMemo.at < 10_000) return maintMemo.v;
+  const v = await maintenanceStateUncached(env);
+  maintMemo = { at: Date.now(), v };
+  return v;
+}
+async function maintenanceStateUncached(env: Env) {
   const rows = await all<{ key: string; value: string }>(env.DB,
     "SELECT key, value FROM settings WHERE key IN ('maintenance_mode', 'maintenance_message')");
   const s: Record<string, unknown> = { maintenance_mode: false, maintenance_message: '' };
