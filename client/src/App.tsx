@@ -90,7 +90,7 @@ export default function App() {
     modalOpen,
     onSwitcher: () => setSwitcherOpen((open) => !open),
     onHelp: () => setHelpOpen(true),
-    onSearch: () => setDialog({ kind: 'search' }),
+    onSearch: () => (me && nextOn(me) ? window.dispatchEvent(new Event('sillychat:open-search')) : setDialog({ kind: 'search' })),
   })
 
   // Dialogs that the sidebar and others request. Settings is owned by SettingsLauncher.
@@ -219,7 +219,14 @@ export default function App() {
       />
     )
   } else if (nextOn(me)) {
-    screen = <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><NextApp me={me} /></Suspense>
+    // 1.5 shares the global shortcuts with 1.4: Ctrl/Cmd+K quick switcher and ? shortcut help render here.
+    screen = (
+      <>
+        <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><NextApp me={me} /></Suspense>
+        {switcherOpen && <QuickSwitcher me={me} onClose={() => setSwitcherOpen(false)} />}
+        {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
+      </>
+    )
   } else {
     screen = (
       <SignedIn

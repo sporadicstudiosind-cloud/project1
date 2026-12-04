@@ -468,3 +468,5 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-sb-dock-slot { width: calc(var(--dock-n, 4) * 34px + 6px); }
 .nx-sidebar .nx-brand { padding-right: 8px; }
 
+
+.nx-home-welcome { margin: 6px 0 0; color: var(--ds-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 60ch; }

@@ -34,7 +34,7 @@ const KlipyKeyField = lazy(() => import('../../components/admin/KlipyKeyField').
 const AnnouncementsAdmin = lazy(() => import('../../components/announce/AnnouncementsAdmin').then((m) => ({ default: m.AnnouncementsAdmin })))
 
 export type AdminKey =
-  | 'dashboard' | 'analytics' | 'graph' | 'users' | 'moderation' | 'conversations' | 'roles' | 'customRoles'
+  | 'dashboard' | 'insights' | 'analytics' | 'graph' | 'users' | 'moderation' | 'conversations' | 'roles' | 'customRoles'
   | 'site' | 'announce' | 'signups' | 'look' | 'rules' | 'ai' | 'safety' | 'system' | 'audit'
 
 interface Ctx {
@@ -73,7 +73,8 @@ const E = (children: ReactNode) => <Embed>{children}</Embed>
 
 // Same permission checks as 1.4's console (components/admin/AdminConsole.tsx), key for key.
 const TABS: TabDef[] = [
-  { key: 'dashboard', label: 'Dashboard', page: 'home', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}{E(<DashboardTab trendsOnly onTab={(t) => c.go(t)} hasTab={c.hasKey} />)}{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
+  { key: 'dashboard', label: 'Dashboard', page: 'home', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}{E(<DashboardTab trendsOnly onTab={(t) => c.go(t)} hasTab={c.hasKey} />)}</>) },
+  { key: 'insights', label: 'Insights', page: 'home', hint: 'Engagement, retention, moderation load and AI provider health', visible: (m) => can(m, 'view_dashboard'), render: () => E(<InsightsTab />) },
   { key: 'analytics', label: 'Activity charts', page: 'home', hint: 'People, chats and messages over time', visible: (m) => can(m, 'view_analytics'), render: (c) => E(<AnalyticsTab me={c.me} focus={null} onFocusConsumed={() => {}} />) },
   { key: 'graph', label: 'Who talks to whom', page: 'home', hint: 'Counts only; every view is logged', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
   { key: 'users', label: 'Find people', page: 'people', hint: 'Search someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
@@ -91,7 +92,7 @@ const TABS: TabDef[] = [
   { key: 'audit', label: 'Staff action log', page: 'logs', hint: 'Every staff action, filterable, with undo', visible: (m) => can(m, 'view_audit'), render: (c) => <AuditPage me={c.me} /> },
   { key: 'system', label: 'Database usage', page: 'logs', hint: 'Daily database budget, heavy queries, storage and services', visible: (m) => can(m, 'view_system'), render: (c) => <UsagePage me={c.me} embedded={E(<SystemTab me={c.me} />)} /> },
 ]
-const ALIASES: Record<string, AdminKey> = { settings: 'ai', insights: 'dashboard', invites: 'signups', blocklist: 'rules', media: 'look', queue: 'moderation', flags: 'moderation' }
+const ALIASES: Record<string, AdminKey> = { settings: 'ai', invites: 'signups', blocklist: 'rules', media: 'look', queue: 'moderation', flags: 'moderation' }
 
 /** True when the account can open at least one section (the shell shows the admin entry only then). */
 export function hasAdminAccess(me: Me): boolean {

@@ -8,6 +8,7 @@ import { api } from '../../api'
 import { can } from '../../components/admin/access'
 import { hasConsoleSections } from '../../components/admin/AdminConsole'
 import { MegaphoneGlyph } from './icons'
+import { useServerMeta } from '../../components/shell/meta'
 
 /** "5m", "3h", "2d", else a short date. */
 function ago(ts: number | undefined, now: number): string {
@@ -111,11 +112,14 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
   const glyph = (w: WidgetDef): ReactNode => (w.icon === 'megaphone' ? <MegaphoneGlyph size={18} /> : <Icon name={w.icon} size={18} />)
   const badge = (w: WidgetDef) => (w.id === 'reports' && flagCount > 0 ? <span className="nx-home-chip-badge">{flagCount > 99 ? '99+' : flagCount}</span> : null)
 
+  // The admin-set welcome text (Site & look), shown under the greeting as in 1.4's welcome panel.
+  const welcome = (useServerMeta().welcomeMessage ?? '').trim()
   return (
     <div className="nx-home" data-testid="home-feed">
       <header className="nx-home-hero">
         <h1><span className="nx-home-wave" aria-hidden="true">👋</span> {hello}, {first}!</h1>
         <p>{total ? <>You've got <b>{total}</b> new message{total === 1 ? '' : 's'} in <b>{unread.length}</b> chat{unread.length === 1 ? '' : 's'}.</> : caughtUp}</p>
+        {welcome && <p className="nx-home-welcome" data-testid="welcome-message">{welcome}</p>}
         <div className="nx-home-quick" data-testid="home-widgets">
           {ids.map((id) => available.find((w) => w.id === id)).filter((w): w is WidgetDef => !!w).map((w) => (
             <button key={w.id} type="button" className={`nx-home-chip${w.staff ? ' is-staff' : ''}`} data-testid={`home-${w.id}`} onClick={() => onAction(w.action)}>
