@@ -6,6 +6,7 @@ import { emitToUsers } from './hub';
 // (so emails like a@bob are ignored). `@everyone` / `@all` expand to all members, group conversations only.
 const MENTION_RE = /(^|[^\w])@([a-zA-Z0-9_]{3,24})\b/g;
 const EVERYONE_WORDS = new Set(['everyone', 'all']);
+const ONLINE_WORDS = new Set(['online', 'here']);
 
 const positiveInt = (v: unknown) => {
   const n = Number(v);
@@ -16,7 +17,14 @@ const positiveInt = (v: unknown) => {
  * Parses @mentions in `body`, replaces the message_mentions rows for `messageId` (one atomic batch), and returns the
  * unique mentioned user ids (the author is never included). Never throws; returns [] on bad input.
  */
-export async function saveMentions(env: Env, messageId: number, conversationId: number, body: unknown): Promise<number[]> {
+export interface BroadcastOpts {
+  /** Who is online right now (for @online / @here). */
+  online?: Set<number>;
+  /** Staff may broadcast in site-wide channels (#general); everyone else only in ordinary groups. */
+  staff?: boolean;
+}
+
+export async function saveMentions(env: Env, messageId: number, conversationId: number, body: unknown, opts: BroadcastOpts = {}): Promise<number[]> {
   try {
     const mid = positiveInt(messageId);
     const cid = positiveInt(conversationId);
@@ -27,13 +35,18 @@ export async function saveMentions(env: Env, messageId: number, conversationId: 
       first<{ type: string; is_global: number }>(env.DB, 'SELECT type, is_global FROM conversations WHERE id = ?', cid),
       first<{ user_id: number | null }>(env.DB, 'SELECT user_id FROM messages WHERE id = ?', mid),
     ]);
-    const isGroup = conv?.type === 'group' && !conv?.is_global; // no @everyone in the site-wide channels
+    const global = !!conv?.is_global;
+    // @everyone / @all / @online / @here: any group chat; in the site-wide channels (#general) staff only, since there
+    // they would ping every account on the site. People who hid #general are left out of its broadcasts.
+    const canBroadcast = conv?.type === 'group' && (!global || !!opts.staff);
+    const isGroup = canBroadcast;
     const names = [...new Set([...text.matchAll(MENTION_RE)].map((m) => m[2].toLowerCase()))];
-    const wantsAll = isGroup && names.some((n) => EVERYONE_WORDS.has(n));
+    const wantsAll = canBroadcast && names.some((n) => EVERYONE_WORDS.has(n));
+    const wantsOnline = canBroadcast && !wantsAll && names.some((n) => ONLINE_WORDS.has(n));
     // Only load the members that are actually named (the suggestion box has every user in it).
-    const members = !names.length ? [] : wantsAll
-      ? await all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
-          JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, cid)
+    const members = !names.length ? [] : (wantsAll || wantsOnline)
+      ? (await all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
+          JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?${global ? ' AND cm.archived = 0' : ''}`, cid))
       : await all<{ id: number; username: string }>(env.DB, `SELECT u.id AS id, u.username AS username FROM conversation_members cm
           JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ? AND lower(u.username) IN (SELECT value FROM json_each(?))`, cid, JSON.stringify(names));
     const byName = new Map(members.map((m) => [String(m.username).toLowerCase(), m.id]));
@@ -44,6 +57,10 @@ export async function saveMentions(env: Env, messageId: number, conversationId: 
       const name = match[2].toLowerCase();
       if (isGroup && EVERYONE_WORDS.has(name)) {
         for (const m of members) ids.add(m.id);
+        continue;
+      }
+      if (isGroup && ONLINE_WORDS.has(name)) {
+        for (const m of members) if (opts.online?.has(m.id)) ids.add(m.id);
         continue;
       }
       const uid = byName.get(name);

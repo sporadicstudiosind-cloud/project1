@@ -164,7 +164,7 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
 
   // Mentions first so the serialized message (response and event) carries them. A brand-new poll has no votes or
   // flags, so one serialization is correct for every member.
-  const mentioned = await saveMentions(env, mid, convId, question);
+  const mentioned = await saveMentions(env, mid, convId, question, { online: await online(c), staff: isStaff(user.role) });
   const msg = await serializeMessage(env, mid, user, await online(c));
   await emitToUsers(env, await conversationMemberIds(env, convId), 'message:new', msg);
   await emitMentions(env, mid, convId, { id: me, display_name: user.display_name }, mentioned);

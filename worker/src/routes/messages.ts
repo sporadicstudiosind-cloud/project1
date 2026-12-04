@@ -318,7 +318,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
 
   if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, me, convId, text);
 
-  const ids = await saveMentions(c.env, mid, convId, text);
+  const ids = await saveMentions(c.env, mid, convId, text, { online: presence, staff: isStaff(user.role) });
   // A hidden #general comes back for the people @mentioned in it (one statement; the client refetches them).
   if (ids.length && conv.global_kind === 'general') {
     const un = await run(db, `UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND archived = 1
@@ -385,7 +385,7 @@ r.patch('/:messageId', async (c) => {
   if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, user.id, convId, text);
 
   const presence = await online(c);
-  await saveMentions(c.env, mid, convId, text);
+  await saveMentions(c.env, mid, convId, text, { online: presence, staff: isStaff(user.role) });
   after(c, async () => {
     const built = await viewerCopies(c.env, convId, mid, presence);
     if (built) await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:updated', null, built.copies);

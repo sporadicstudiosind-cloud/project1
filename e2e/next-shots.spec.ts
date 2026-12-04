@@ -91,7 +91,7 @@ for (const [device, opts, scheme] of [
     // Regression: a small upward nudge (still inside the "near bottom" zone) must not snap back when the pane re-renders.
     const list = pg.getByTestId('message-list');
     if (phone) await list.evaluate((el) => { el.scrollTop = -30; });
-    else { const bb = (await list.boundingBox())!; await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.wheel(0, -30); }
+    else { await list.evaluate((el) => { el.scrollTop = el.scrollHeight; }); await pg.waitForTimeout(300); const bb = (await list.boundingBox())!; await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.wheel(0, -30); }
     await pg.waitForTimeout(200);
     await pg.getByTestId('message-input').pressSequentially('abc', { delay: 50 }).catch(() => {}); await pg.keyboard.press('Control+A').catch(() => {}); await pg.keyboard.press('Delete').catch(() => {});
     await pg.waitForTimeout(500);

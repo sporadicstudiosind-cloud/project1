@@ -29,9 +29,7 @@ export function mentionCandidates(conv: Conversation | undefined, me: Me, query:
   if (!conv) return []
   const q = query.toLowerCase()
   const out: MentionCandidate[] = []
-  if (conv.type === 'group' && !conv.isGlobal && 'everyone'.startsWith(q)) {
-    out.push({ key: 'everyone', username: 'everyone', label: '@everyone', sub: 'Notify everyone in this group', avatar: null })
-  }
+  if (conv.type === 'group' && !conv.isGlobal) out.push(...broadcastCandidates(q, 'group'))
   for (const m of conv.members) {
     if (m.id === me.id) continue
     if (!m.username.toLowerCase().startsWith(q) && !m.displayName.toLowerCase().startsWith(q) && !(m.nickname ?? '').toLowerCase().startsWith(q)) continue
@@ -95,6 +93,15 @@ export function MentionPopup({ items, activeIndex, onPick, onHover }: MentionPop
  * the caret and are never reordered (no timers involved).
  */
 const searchCache = new Map<string, PublicUser[]>()
+const STAFF_ROLES = new Set(['owner', 'admin', 'mod', 'trial'])
+
+/** @everyone / @online rows. In site-wide channels only staff can use them (the server enforces the same). */
+function broadcastCandidates(q: string, where: 'group' | 'site'): MentionCandidate[] {
+  const out: MentionCandidate[] = []
+  if ('everyone'.startsWith(q)) out.push({ key: 'everyone', username: 'everyone', label: '@everyone', sub: where === 'site' ? 'Notify everyone in this channel (staff only)' : 'Notify everyone in this group', avatar: null })
+  if ('online'.startsWith(q)) out.push({ key: 'online', username: 'online', label: '@online', sub: where === 'site' ? 'Notify everyone online right now (staff only)' : 'Notify members who are online now', avatar: null })
+  return out
+}
 
 /** Newest-first unique authors of the loaded messages. */
 function recentAuthors(items: { author?: PublicUser; kind?: string }[]): PublicUser[] {
@@ -109,7 +116,7 @@ function recentAuthors(items: { author?: PublicUser; kind?: string }[]): PublicU
 
 function globalCandidates(recent: PublicUser[], searched: PublicUser[], me: Me, query: string): MentionCandidate[] {
   const q = query.toLowerCase()
-  const seen = new Set<number>([me.id]); const out: MentionCandidate[] = []
+  const seen = new Set<number>([me.id]); const out: MentionCandidate[] = STAFF_ROLES.has(String(me.role)) ? broadcastCandidates(q, 'site') : []
   const add = (u: PublicUser) => {
     if (seen.has(u.id) || !u.username) return
     if (q && !u.username.toLowerCase().includes(q) && !u.displayName.toLowerCase().includes(q)) return
