@@ -390,3 +390,41 @@
 .nx-settings-content .tp-card { border: 0; background: color-mix(in srgb, var(--ds-surface-2) 70%, var(--ds-surface)); }
 .nx-settings-content .tp-card.is-active { box-shadow: 0 0 0 2.5px var(--ds-accent), var(--ds-shadow-2); }
 .nx-settings-content .tp-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--ds-space-3); }
+
+/* Home: never squash the hero (flex-shrink on an overflow:hidden child); own the scroll explicitly for iOS. */
+.nx-pane > .nx-home { flex: 1 1 0; min-height: 0; height: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
+.nx-home > * { flex-shrink: 0; }
+
+/* ---- Sidebar header: floating action dock that grows (bigger icons + labels) on hover / tap ---- */
+.nx-sb-head { position: relative; min-height: 52px; }
+.nx-sb-dock { position: absolute; right: var(--ds-space-3); top: 50%; transform: translateY(-50%); z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ds-accent) 12%, var(--ds-surface)), color-mix(in srgb, var(--ds-accent-3) 10%, var(--ds-surface)));
+  box-shadow: var(--ds-shadow-1), inset 0 1px 0 rgba(255,255,255,.3);
+  transition: padding var(--ds-dur-slow) var(--ds-ease-spring), box-shadow var(--ds-dur-base), gap var(--ds-dur-slow) var(--ds-ease-spring); }
+.nx-sb-dock .ds-iconbtn { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 32px; height: 32px; border-radius: 999px;
+  transition: width var(--ds-dur-slow) var(--ds-ease-spring), height var(--ds-dur-slow) var(--ds-ease-spring), transform var(--ds-dur-base) var(--ds-ease-spring), background var(--ds-dur-base); }
+.nx-sb-dock .ds-iconbtn svg { width: 18px; height: 18px; transition: width var(--ds-dur-slow) var(--ds-ease-spring), height var(--ds-dur-slow) var(--ds-ease-spring); }
+.nx-dock-label { display: block; max-height: 0; opacity: 0; overflow: hidden; font-size: 10px; font-weight: 800; letter-spacing: .02em; line-height: 1; transition: max-height var(--ds-dur-slow) var(--ds-ease-spring), opacity var(--ds-dur-base); }
+.nx-sb-dock.is-open, .nx-sb-dock:focus-within { gap: 4px; padding: 6px; box-shadow: var(--ds-shadow-3), inset 0 1px 0 rgba(255,255,255,.35); }
+@media (hover: hover) { .nx-sb-dock:hover { gap: 4px; padding: 6px; box-shadow: var(--ds-shadow-3), inset 0 1px 0 rgba(255,255,255,.35); } }
+.nx-sb-dock.is-open .ds-iconbtn, .nx-sb-dock:focus-within .ds-iconbtn { width: 52px; height: 52px; }
+.nx-sb-dock.is-open .ds-iconbtn svg, .nx-sb-dock:focus-within .ds-iconbtn svg { width: 24px; height: 24px; }
+.nx-sb-dock.is-open .nx-dock-label, .nx-sb-dock:focus-within .nx-dock-label { max-height: 14px; opacity: 1; }
+@media (hover: hover) {
+  .nx-sb-dock:hover .ds-iconbtn { width: 52px; height: 52px; }
+  .nx-sb-dock:hover .ds-iconbtn svg { width: 24px; height: 24px; }
+  .nx-sb-dock:hover .nx-dock-label { max-height: 14px; opacity: 1; }
+}
+.nx-sb-dock .ds-iconbtn:hover { background: color-mix(in srgb, var(--ds-accent) 16%, transparent); transform: translateY(-2px); }
+.nx-sb-dock .ds-iconbtn:active { transform: scale(.92); }
+.nx-sb-dock .nx-admin-badge { top: 0; right: 0; }
+/* The brand keeps its full name; the dock floats over it only while expanded. */
+.nx-brand { max-width: calc(100% - 150px); }
+@media (max-width: 767px) { .nx-sb-dock .nx-collapse-btn { display: none; } .nx-brand { max-width: calc(100% - 140px); } }
+[data-motion="lite"] .nx-sb-dock, [data-motion="lite"] .nx-sb-dock * { transition: none !important; }
+
+/* ULTRA: the live scene sits behind the app, so the shell lets it show through. */
+html[data-ultra] .nx-root { background: transparent; }
+html[data-ultra] .nx-sidebar { background: color-mix(in srgb, var(--ds-surface) 55%, transparent); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); }
+html[data-ultra] .nx-home-hero, html[data-ultra] .nx-feed-card { background-color: color-mix(in srgb, var(--ds-surface) 55%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }

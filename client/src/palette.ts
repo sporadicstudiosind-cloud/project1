@@ -45,6 +45,7 @@ export const SWATCH: Record<string, [string, string, string, string]> = {
   mint: ['#effaf5', '#ffffff', '#0e9f6e', '#a7f3d0'],
   citrus: ['#fffbe8', '#ffffff', '#b45309', '#fde047'],
   cocoa: ['#f6efe9', '#fffcf9', '#8a4b2a', '#e6c9a8'],
+  grape: ['#f5f0fb', '#ffffff', '#6b21a8', '#d8b4fe'],
   ultra: ['#07060f', '#14112a', '#8b5cf6', '#22d3ee'],
 }
 

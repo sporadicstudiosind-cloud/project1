@@ -61,10 +61,11 @@ interface PageDef { id: string; label: string; icon: IconName }
 const PAGES: PageDef[] = [
   { id: 'overview', label: 'Overview', icon: 'home' },
   { id: 'people', label: 'People', icon: 'users' },
-  { id: 'reports', label: 'Reports & queue', icon: 'flag' },
+  { id: 'reports', label: 'Moderation', icon: 'flag' },
   { id: 'chats', label: 'Chats', icon: 'chat' },
-  { id: 'roles', label: 'Roles & powers', icon: 'crown' },
-  { id: 'site', label: 'Site settings & themes', icon: 'settings' },
+  { id: 'roles', label: 'Roles', icon: 'crown' },
+  { id: 'site', label: 'Site', icon: 'settings' },
+  { id: 'look', label: 'Themes & media', icon: 'palette' },
   { id: 'usage', label: 'DB usage & health', icon: 'eye' },
   { id: 'audit', label: 'Audit log', icon: 'clock' },
 ]
@@ -77,20 +78,20 @@ const E = (children: ReactNode) => <Embed>{children}</Embed>
 // Same permission checks as 1.4's console (components/admin/AdminConsole.tsx), key for key.
 const TABS: TabDef[] = [
   { key: 'moderation', label: 'Reports & queue', page: 'reports', hint: 'Reports, flags, hidden messages and name approvals in one inbox', visible: (m) => can(m, 'review_flags'), render: (c) => <Reports me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} onOpenChat={c.hasKey('conversations') ? c.openChat : undefined} /> },
-  { key: 'dashboard', label: 'Overview', page: 'overview', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
+  { key: 'dashboard', label: 'Dashboard', page: 'overview', hint: 'How the site is doing right now', visible: (m) => can(m, 'view_dashboard'), render: (c) => (<><Overview me={c.me} go={c.go} hasKey={c.hasKey} />{gap}<details><summary className="adm-sub" style={{ cursor: 'pointer', marginBottom: 'var(--ds-space-2)' }}>More insights from 1.4</summary>{E(<InsightsTab />)}</details></>) },
   { key: 'analytics', label: 'Analytics', page: 'overview', hint: 'In-depth activity for people, chats and the site', visible: (m) => can(m, 'view_analytics'), render: (c) => E(<AnalyticsTab me={c.me} focus={null} onFocusConsumed={() => {}} />) },
   { key: 'graph', label: 'Social graph', page: 'overview', hint: 'Who talks with whom (counts only, every view is logged)', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
   { key: 'users', label: 'People', page: 'people', hint: 'Find someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
   { key: 'conversations', label: 'Chats', page: 'chats', hint: 'Look up any chat, read its transcript or watch it live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
-  { key: 'roles', label: 'Roles & powers', page: 'roles', hint: 'Who can do what', visible: (m) => (m.role === 'owner' || m.role === 'admin') && can(m, 'view_users'), render: (c) => E(<RolesTab me={c.me} onDirtyChange={c.setDirty} />) },
+  { key: 'roles', label: 'Role powers', page: 'roles', hint: 'Who can do what', visible: (m) => (m.role === 'owner' || m.role === 'admin') && can(m, 'view_users'), render: (c) => E(<RolesTab me={c.me} onDirtyChange={c.setDirty} />) },
   { key: 'customRoles', label: 'Custom roles', page: 'roles', hint: 'Badges, colours, extra powers, perks and profile stats', visible: (m) => can(m, 'manage_custom_roles'), render: (c) => E(<CustomRolesTab me={c.me} onDirtyChange={c.setDirty} />) },
-  { key: 'site', label: 'Site controls', page: 'site', hint: 'Lockdown, feature kill switches and the database budget', visible: (m) => can(m, 'manage_settings'), render: (c) => <SitePage me={c.me} go={c.go} hasKey={c.hasKey} /> },
+  { key: 'site', label: 'Controls', page: 'site', hint: 'Lockdown, feature kill switches and the database budget', visible: (m) => can(m, 'manage_settings'), render: (c) => <SitePage me={c.me} go={c.go} hasKey={c.hasKey} /> },
   { key: 'announce', label: 'Announcements', page: 'site', hint: 'Schedule banners and pop-ups, post announcements, the login notice', visible: (m) => can(m, 'broadcast') || can(m, 'manage_settings'), render: (c) => (<><AnnouncePage />{gap}{can(c.me, 'broadcast') && E(<AnnouncementsAdmin />)}{can(c.me, 'manage_settings') && (<>{gap}{SETTINGS('announce')(c)}</>)}</>) },
   { key: 'signups', label: 'Sign-ups & invites', page: 'site', hint: 'Who can join, and invite codes', visible: (m) => can(m, 'manage_invites'), render: (c) => (<>{SETTINGS('signups')(c)}{gap}{E(<InvitesTab />)}</>) },
-  { key: 'look', label: 'Themes, grants & media', page: 'site', hint: 'Name, colours, themes and grants, custom emoji, GIF search, voice clean-up', visible: (m) => can(m, 'manage_settings') || can(m, 'manage_ai') || can(m, 'delete_messages'), render: (c) => (<>{SETTINGS('look')(c)}{can(c.me, 'manage_ai') && (<>{gap}{E(<KlipyKeyField />)}</>)}</>) },
-  { key: 'rules', label: 'Filters & strikes', page: 'site', hint: 'Strikes and automatic penalties, word filters, blocklist, @handle changes', visible: (m) => can(m, 'manage_blocklist') || can(m, 'manage_settings'), render: (c) => (<>{SETTINGS('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}{E(<SevereFilterAdmin me={c.me} />)}{gap}{E(<SpamFilterAdmin me={c.me} />)}{gap}{E(<BlocklistTab />)}</>)}</>) },
-  { key: 'ai', label: 'AI moderation', page: 'site', hint: 'Providers, keys, batching, scan mode and image scanning', visible: (m) => can(m, 'manage_ai'), render: SETTINGS('ai') },
-  { key: 'safety', label: 'Staff guardrails', page: 'site', hint: 'Owner only: limits on what staff can do, and edit-history visibility', visible: (m) => m.role === 'owner', render: SETTINGS('safety') },
+  { key: 'look', label: 'Themes, grants & media', page: 'look', hint: 'Name, colours, themes and grants, custom emoji, GIF search, voice clean-up', visible: (m) => can(m, 'manage_settings') || can(m, 'manage_ai') || can(m, 'delete_messages'), render: (c) => (<>{SETTINGS('look')(c)}{can(c.me, 'manage_ai') && (<>{gap}{E(<KlipyKeyField />)}</>)}</>) },
+  { key: 'rules', label: 'Filters & strikes', page: 'reports', hint: 'Strikes and automatic penalties, word filters, blocklist, @handle changes', visible: (m) => can(m, 'manage_blocklist') || can(m, 'manage_settings'), render: (c) => (<>{SETTINGS('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}{E(<SevereFilterAdmin me={c.me} />)}{gap}{E(<SpamFilterAdmin me={c.me} />)}{gap}{E(<BlocklistTab />)}</>)}</>) },
+  { key: 'ai', label: 'AI moderation', page: 'reports', hint: 'Providers, keys, batching, scan mode and image scanning', visible: (m) => can(m, 'manage_ai'), render: SETTINGS('ai') },
+  { key: 'safety', label: 'Staff guardrails', page: 'roles', hint: 'Owner only: limits on what staff can do, and edit-history visibility', visible: (m) => m.role === 'owner', render: SETTINGS('safety') },
   { key: 'system', label: 'DB usage & health', page: 'usage', hint: 'Daily database budget, heavy queries, storage and services', visible: (m) => can(m, 'view_system'), render: (c) => <UsagePage me={c.me} embedded={E(<SystemTab me={c.me} />)} /> },
   { key: 'audit', label: 'Audit log', page: 'audit', hint: 'Every staff action, filterable, with undo', visible: (m) => can(m, 'view_audit'), render: (c) => <AuditPage me={c.me} /> },
 ]
@@ -161,13 +162,15 @@ export default function AdminApp({ me, onClose, initialUserId }: AdminAppProps) 
           {PAGES.map((p) => {
             const inPage = tabs.filter((t) => t.page === p.id)
             if (!inPage.length) return null
-            const [first, ...rest] = inPage
+            const [first] = inPage
             const pageActive = inPage.some((t) => t.key === tab)
+            const multi = inPage.length > 1
+            // One entry per page; a page with several parts lists them underneath only while it is open.
             return (
               <div key={p.id} style={{ display: 'contents' }}>
-                <NavBtn def={first} icon={p.icon} label={p.label} selected={tab === first.key} current={pageActive && !rest.length ? true : tab === first.key} onClick={() => go(first.key)}
-                  count={first.key === 'moderation' ? openFlags : null} />
-                {rest.map((t) => <NavBtn key={t.key} def={t} sub label={t.label} selected={tab === t.key} current={tab === t.key} onClick={() => go(t.key)} />)}
+                <NavBtn def={first} icon={p.icon} label={p.label} selected={pageActive} current={pageActive && !multi} onClick={() => { if (!pageActive) go(first.key) }}
+                  count={inPage.some((t) => t.key === 'moderation') ? openFlags : null} pageId={multi ? p.id : undefined} />
+                {multi && pageActive && inPage.map((t) => <NavBtn key={t.key} def={t} sub label={t.label} selected={tab === t.key} current={tab === t.key} onClick={() => go(t.key)} />)}
               </div>
             )
           })}
@@ -216,17 +219,17 @@ export default function AdminApp({ me, onClose, initialUserId }: AdminAppProps) 
   )
 }
 
-function NavBtn({ def, icon, label, selected, current, sub, onClick, count }: { def: TabDef; icon?: IconName; label: string; selected: boolean; current: boolean; sub?: boolean; onClick: () => void; count?: number | null }) {
+function NavBtn({ def, icon, label, selected, current, sub, onClick, count, pageId }: { def: TabDef; icon?: IconName; label: string; selected: boolean; current: boolean; sub?: boolean; onClick: () => void; count?: number | null; pageId?: string }) {
   return (
     <button
       type="button"
       role="tab"
-      id={`admin-tabbtn-${def.key}`}
+      id={pageId ? `admin-pagebtn-${pageId}` : `admin-tabbtn-${def.key}`}
       aria-selected={selected}
       aria-controls="admin-panel"
       aria-current={current ? 'page' : undefined}
       className={`adm-navbtn${sub ? ' adm-navbtn--sub' : ''}`}
-      data-testid={`admin-tab-${def.key}`}
+      data-testid={pageId ? `admin-page-${pageId}` : `admin-tab-${def.key}`}
       onClick={onClick}
     >
       {icon && <Icon name={icon} size={18} />}

@@ -99,6 +99,13 @@ export async function req<T>(method: string, path: string, body?: unknown): Prom
     if (res.status === 503 && data && typeof data === 'object' && (data as { maintenance?: unknown }).maintenance === true) {
       reportMaintenance(message)
     }
+    // 1.5: the site went to "resting" while this tab was open. Reload (at most once a minute) so the server serves the resting page.
+    if (res.status === 503 && data && typeof data === 'object' && (data as { resting?: unknown }).resting === true) {
+      try {
+        const last = Number(sessionStorage.getItem('sc-resting-reload') || 0)
+        if (Date.now() - last > 60_000) { sessionStorage.setItem('sc-resting-reload', String(Date.now())); window.location.reload() }
+      } catch { /* storage blocked: stay put */ }
+    }
     // ---- end v3:SHELL ----
     // ---- v3:COMPOSER ----
     throw new ApiError(message, res.status, data)

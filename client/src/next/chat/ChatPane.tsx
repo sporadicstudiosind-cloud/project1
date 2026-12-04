@@ -17,6 +17,8 @@ import { SelectionBar } from '../../components/chat/SelectionBar'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from '../../components/chat/TopSuggestions'
 import { Composer } from './Composer'
 import { MessageRow, isSimple, type Position } from './MessageRow'
+import { tokensFor } from '../themes'
+import { useResolvedTheme } from '../../theme'
 import './chat.css'
 
 const GROUP_GAP_MS = 5 * 60 * 1000
@@ -24,6 +26,9 @@ const NEAR_TOP_PX = 160
 const NEAR_BOTTOM_PX = 80
 const JUMP_BUTTON_PX = 300
 const OVERSCAN_PX = 700
+/** Touch screens render every loaded message: iOS stops momentum scrolling whenever scrollTop is set mid-flight,
+ *  and the windowed list has to set it each time it measures a message coming into view. */
+const NO_WINDOW = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
 const JUMP_FLASH_MS = 1600
 
 type Unit =
@@ -165,9 +170,12 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const maxTop = Math.max(0, total - viewH)
   const top = Math.min(scrollTop, maxTop)
   let start = 0
-  while (start < units.length - 1 && exact[start + 1] < top - OVERSCAN_PX) start++
-  let end = start
-  while (end < units.length - 1 && exact[end + 1] < top + viewH + OVERSCAN_PX) end++
+  let end = Math.max(0, units.length - 1)
+  if (!NO_WINDOW) {
+    while (start < units.length - 1 && exact[start + 1] < top - OVERSCAN_PX) start++
+    end = start
+    while (end < units.length - 1 && exact[end + 1] < top + viewH + OVERSCAN_PX) end++
+  }
   const slice = units.slice(start, end + 1)
   const padTop = exact[start] ?? 0
   const padBottom = Math.max(0, total - (exact[end + 1] ?? total))
@@ -347,7 +355,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     stickRef.current = distance < NEAR_BOTTOM_PX
     setFarFromBottom(distance > JUMP_BUTTON_PX)
     if (stickRef.current) setNewCount(0)
-    if (!scrollRaf.current) scrollRaf.current = requestAnimationFrame(() => { scrollRaf.current = 0; setScrollTop(el.scrollTop) })
+    if (!NO_WINDOW && !scrollRaf.current) scrollRaf.current = requestAnimationFrame(() => { scrollRaf.current = 0; setScrollTop(el.scrollTop) })
     if (el.scrollTop < NEAR_TOP_PX && hasMore && !loadingRef.current && positionedRef.current) void fetchOlder()
   }
   useEffect(() => () => { cancelAnimationFrame(rafRef.current); cancelAnimationFrame(scrollRaf.current) }, [])
@@ -415,8 +423,11 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
     )
   }
 
+  // Per-chat theme override (set from the chat menu): repaint this chat with that theme's 1.5 tokens.
+  const scheme = useResolvedTheme()
+  const chatTokens = useMemo(() => (conv.theme ? (tokensFor(conv.theme, scheme) as React.CSSProperties) : undefined), [conv.theme, scheme])
   return (
-    <section className="nx-chat" data-palette={conv.theme || undefined} data-testid="chat-root">
+    <section className="nx-chat" data-palette={conv.theme || undefined} data-testid="chat-root" style={chatTokens}>
       <ConnectionBanner />
       {readOnly && (
         <div className="nx-banner nx-spectate" role="status" data-testid="spectate-banner">

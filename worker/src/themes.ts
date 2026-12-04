@@ -31,6 +31,7 @@ export const THEMES: { id: string; name: string; req: Req | null; achievement?: 
   { id: 'mint', name: 'Mint', req: null },
   { id: 'citrus', name: 'Citrus', req: null },
   { id: 'cocoa', name: 'Cocoa', req: null },
+  { id: 'grape', name: 'Grape Soda', req: null },
   // count = number of other achievements (themes with a stat req). Keep in sync; server/test/ultra-theme.test.js checks it.
   { id: 'ultra', name: 'ULTRA', req: { stat: 'all', count: 17, label: 'Unlock every other achievement' }, achievement: { title: 'Ascended', emoji: '💎' } },
 ];

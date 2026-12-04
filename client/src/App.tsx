@@ -170,7 +170,9 @@ export default function App() {
   const [privacyOpen, closePrivacy] = usePrivacyRoute()
   const [termsOpen, closeTerms] = useTermsRoute()
   const palette = effectivePalette(me, meta.defaultTheme)
-  useEffect(() => { applyPalette(palette) }, [palette])
+  // 1.5 paints its own --ds-* tokens; the 1.4 palette attribute stays off there.
+  const inNext = !!me && nextOn(me)
+  useEffect(() => { if (inNext) delete document.documentElement.dataset.palette; else applyPalette(palette) }, [palette, inNext])
   const meId = me?.id
   useEffect(() => {
     if (!meId) return

@@ -173,6 +173,8 @@ interface SidebarProps {
   onAdmin: () => void
 }
 
+const coarsePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches
+
 export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeActive, showAdmin, adminCount, onAdmin }: SidebarProps) {
   const state = useAppState()
   const pinOrder = usePinOrder()
@@ -180,6 +182,15 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const [filter, setFilter] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [menu, setMenu] = useState<{ kind: 'new' | 'more'; el: HTMLElement } | null>(null)
+  const [dockOpen, setDockOpen] = useState(false)
+  const dockRef = useRef<HTMLDivElement>(null)
+  // Tap-opened dock closes on any tap outside it, or once a menu it opened closes.
+  useEffect(() => {
+    if (!dockOpen) return
+    const off = (e: PointerEvent) => { if (!dockRef.current?.contains(e.target as Node)) setDockOpen(false) }
+    document.addEventListener('pointerdown', off, true)
+    return () => document.removeEventListener('pointerdown', off, true)
+  }, [dockOpen])
   const [dragId, setDragId] = useState<number | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -322,10 +333,11 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             <span className="nx-brand-word nx-brand-word--home">Home</span>
           </span>
         </button>
-        <div className="nx-sb-actions">
+        <div className={`nx-sb-actions nx-sb-dock${dockOpen ? ' is-open' : ''}`} ref={dockRef} data-testid="sb-dock"
+          onClickCapture={(e) => { if (!dockOpen && coarsePointer()) { e.preventDefault(); e.stopPropagation(); setDockOpen(true) } }}>
           {showAdmin && (
             <IconButton label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} size="sm" data-testid="admin-button" className="nx-admin-btn" onClick={onAdmin}>
-              <Icon name="shield" size={18} />
+              <Icon name="shield" size={20} /><span className="nx-dock-label">Admin</span>
               {adminCount > 0 && <span className="nx-admin-badge" data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</span>}
             </IconButton>
           )}
@@ -336,17 +348,17 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             className="nx-announce"
             onClick={() => onDialog({ kind: 'announcements' })}
           >
-            <MegaphoneGlyph size={18} />
+            <MegaphoneGlyph size={20} /><span className="nx-dock-label">News</span>
             {announceUnread && <span className="nx-dot" data-testid="announcements-unread" aria-hidden="true" />}
           </IconButton>
           <IconButton label="New chat" size="sm" data-testid="new-menu" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'new' ? null : { kind: 'new', el })) }}>
-            <Icon name="plus" size={18} />
+            <Icon name="plus" size={20} /><span className="nx-dock-label">New</span>
           </IconButton>
           <IconButton label="More" size="sm" data-testid="more-menu" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
-            <Icon name="more" size={18} />
+            <Icon name="more" size={20} /><span className="nx-dock-label">More</span>
           </IconButton>
           <IconButton label="Hide sidebar" size="sm" data-testid="sidebar-collapse" className="nx-collapse-btn" onClick={() => setCollapsed(true)}>
-            <Icon name="chevron-left" size={18} />
+            <Icon name="chevron-left" size={20} /><span className="nx-dock-label">Hide</span>
           </IconButton>
         </div>
         {menu && <FloatMenu anchor={menu.el} onClose={() => setMenu(null)} label={menu.kind === 'new' ? 'New chat' : 'More'} items={menu.kind === 'new' ? newItems : moreItems} />}

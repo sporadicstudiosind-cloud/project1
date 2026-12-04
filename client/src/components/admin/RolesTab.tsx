@@ -20,7 +20,9 @@ export const AREAS: Area[] = [
   { id: 'moderation', title: 'Moderation', blurb: 'The review queue, messages and the word filter.', keys: ['review_flags', 'hide_messages', 'delete_messages', 'view_deleted_messages', 'manage_blocklist'] },
   { id: 'content', title: 'Content', blurb: 'Reading private conversations and sending announcements.', keys: ['view_conversations', 'spectate_conversations', 'broadcast'] },
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
-  { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_user_graph', 'view_system'] },
+  { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_user_graph', 'view_system', 'view_usage', 'undo_audit'] },
+  { id: 'discipline', title: 'Discipline (1.5)', blurb: 'Warnings, mutes, history and bulk clean-up.', keys: ['issue_warnings', 'mute_users', 'view_timeline', 'view_alts', 'bulk_actions', 'impersonate_users'] },
+  { id: 'site15', title: 'Site (1.5)', blurb: 'Lockdown, kill switches and early access.', keys: ['site_control', 'manage_next_access'] },
 ]
 
 export const DESCRIPTIONS: Record<string, string> = {
@@ -54,6 +56,16 @@ export const DESCRIPTIONS: Record<string, string> = {
   view_user_graph: 'A map of who talks to whom: shared groups, DMs, replies, mentions and reactions (counts only, never message text). Reveals private relationships, so grant with care.',
   view_system: 'Storage use, background jobs, live connections and service status, with "Run now" buttons.',
   manage_permissions: 'Choose what admins and mods may do. Owner only.',
+  issue_warnings: 'Give someone a formal warning. Warnings add strikes, and strikes can escalate automatically.',
+  mute_users: 'Stop someone sending messages for a set time.',
+  view_timeline: 'See a person’s history: sign-ups, renames, warnings, mutes, bans and reports, in order.',
+  view_alts: 'See accounts that share a device or network with someone. Every look is logged.',
+  bulk_actions: 'Purge someone’s last messages or change many roles at once.',
+  impersonate_users: 'Open a read-only snapshot of what an account sees. Every view is logged.',
+  site_control: 'Lock the site down, put it to rest and flip feature kill switches.',
+  view_usage: 'See the daily database budget and heavy queries.',
+  undo_audit: 'Undo staff actions from the audit log.',
+  manage_next_access: 'Turn SillyChat Next early access on for people.',
   manage_safety: 'Reason rules, action limits and the other safety switches. Owner only.',
   transfer_ownership: 'Hand the owner role to another account. Owner only.',
 }
