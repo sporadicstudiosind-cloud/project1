@@ -323,18 +323,11 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const nc = nameColorProps(author)
   const authorName = nameIn(conv, msg.userId, author.displayName)
   const mentioned = (msg.mentions ?? []).includes(me.id)
-  const mediaOnly = !!msg.attachment?.type.startsWith('image/') && !msg.body && !msg.replyTo && !msg.poll && !msg.deleted && !hiddenForMe
+  const mediaOnly = !!msg.attachment?.type.startsWith('image/') && !msg.body && !msg.poll && !msg.deleted && !hiddenForMe
   const fxCard = msg.command && !gone ? msg.command : undefined
 
   const bubbleInner: ReactNode = (
     <>
-      {msg.replyTo && (
-        <button type="button" className="nx-quote" data-testid={t('reply-quote')} aria-label={`Jump to the message from ${nameIn(conv, msg.replyTo.author.id, msg.replyTo.author.displayName)}`}
-          onClick={() => { actions.jumpTo(conv.id, msg.replyTo!.id).catch(() => toast('That message is no longer available', { tone: 'warn' })) }}>
-          <span className="nx-quote-author">{nameIn(conv, msg.replyTo.author.id, msg.replyTo.author.displayName)}</span>
-          <span className="nx-quote-text">{quoteText(quoted ? { ...msg.replyTo, body: quoted.body, deleted: quoted.deleted, hasAttachment: !!quoted.attachment } : msg.replyTo)}</span>
-        </button>
-      )}
       {msg.deleted ? (
         <div className="nx-body nx-deleted" data-testid={t('message-body')}>
           <em>Message deleted</em>
@@ -451,9 +444,28 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
             <div className="nx-edit-hint">Enter to save · Shift+Enter for a new line · Esc to cancel</div>
           </div>
         ) : (
+          <>
+          {msg.replyTo && (() => {
+            // iMessage-style reply: the original sits above as a faint outlined bubble on its author's side, joined to
+            // this bubble by a thin curved line. Tapping it jumps to the original.
+            const r = msg.replyTo
+            const fromMe = r.author.id === me.id
+            const who = fromMe ? 'you' : nameIn(conv, r.author.id, r.author.displayName)
+            return (
+              <div className={cx('nx-replyto', mine ? 'nx-replyto--me' : 'nx-replyto--them')}>
+                <span className="nx-replyto-cap">{mine ? (fromMe ? "You replied" : `You replied to ${who}`) : `Replied to ${who}`}</span>
+                <button type="button" className="nx-replyto-bubble" data-testid={t('reply-quote')} aria-label={`Jump to the message from ${fromMe ? 'you' : who}`}
+                  onClick={() => { actions.jumpTo(conv.id, r.id).catch(() => toast('That message is no longer available', { tone: 'warn' })) }}>
+                  {quoteText(quoted ? { ...r, body: quoted.body, deleted: quoted.deleted, hasAttachment: !!quoted.attachment } : r)}
+                </button>
+                <span className="nx-replyto-line" aria-hidden="true" />
+              </div>
+            )
+          })()}
           <Bubble from={mine ? 'me' : 'them'} position={position} gooIndex={gooIndex} className={cx(mediaOnly && 'nx-media')}>
             {bubbleInner}
           </Bubble>
+          </>
         )}
 
         {!readOnly && !ghost && <SuggestionVotes msg={msg} conv={conv} me={me} />}

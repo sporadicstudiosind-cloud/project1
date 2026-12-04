@@ -114,7 +114,9 @@
 @keyframes nx-fade-swap { 0% { opacity: 0; transform: scale(0.96); } 100% { opacity: 1; transform: none; } }
 @keyframes nx-flash { 0%, 100% { transform: none; } 30% { transform: scale(1.03); } }
 .nx-msg[data-new] .nx-col { animation: nx-arrive var(--ds-dur-base) var(--ds-ease-emphasized) both; }
-.nx-msg--me[data-new] .nx-col { transform-origin: bottom right; animation: nx-jelly var(--ds-dur-slow) var(--ds-ease-spring) both; }
+.nx-msg--me[data-new] .nx-col { transform-origin: bottom right; animation: nx-send 420ms cubic-bezier(.2,.85,.25,1) both; }
+/* iMessage-like: rises from the composer, slightly small, settles with a tiny overshoot */
+@keyframes nx-send { 0% { transform: translateY(28px) scale(.84); opacity: 0; } 35% { opacity: 1; } 70% { transform: translateY(-2px) scale(1.012); } 100% { transform: none; opacity: 1; } }
 .nx-msg[data-bump] .nx-body, .nx-msg[data-bump] .nx-deleted { animation: nx-fade-swap var(--ds-dur-base) var(--ds-ease-standard) both; }
 .nx-body-anim { animation: nx-fade-swap var(--ds-dur-base) var(--ds-ease-standard) both; }
 .nx-msg[data-jump] .ds-bubble { animation: nx-flash var(--ds-dur-slow) var(--ds-ease-spring) 2; box-shadow: 0 0 0 3px var(--ds-accent-2); }
@@ -264,3 +266,24 @@
 .ds-bubble-layer--fg .ds-bubble::after { display: none !important; }
 /* room for the tail beside my bubbles at the list edge */
 .nx-msg--me .nx-col { margin-right: 8px; }
+/* The sidebar list shares the .nx-list name and pads 92px for its dock; chats must not inherit that gap. */
+.nx-chat .nx-list { padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-2); flex: initial; }
+@media (max-width: 600px) { .nx-chat .nx-list { padding-inline: var(--ds-space-3); } }
+
+/* ---- iMessage-style replies ---- */
+.nx-replyto { display: flex; flex-direction: column; max-width: 100%; margin-top: 2px; }
+.nx-replyto--me { align-items: flex-end; }
+.nx-replyto--them { align-items: flex-start; }
+.nx-replyto-cap { font-size: 11px; color: var(--ds-text-muted); padding: 0 6px 2px; }
+.nx-replyto-bubble {
+  max-width: min(100%, 26rem); padding: 6px 12px; border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--ds-text-muted) 35%, transparent);
+  background: color-mix(in srgb, var(--ds-surface) 55%, transparent); color: var(--ds-text-muted); font: inherit; font-size: var(--ds-text-sm);
+  text-align: left; cursor: pointer; opacity: .9; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+  transition: opacity var(--ds-dur-fast), border-color var(--ds-dur-fast);
+}
+.nx-replyto-bubble:hover { opacity: 1; border-color: color-mix(in srgb, var(--ds-text-muted) 60%, transparent); }
+/* the thread line: drops from the quoted bubble and curves into the reply */
+.nx-replyto-line { display: block; width: 14px; height: 14px; margin: -3px 0 -2px; border: 0 solid color-mix(in srgb, var(--ds-text-muted) 60%, transparent); }
+.nx-replyto--them .nx-replyto-line { margin-left: 18px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 10px; }
+.nx-replyto--me .nx-replyto-line { margin-right: 18px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 10px; }
+.nx-msg--ghost .nx-replyto { visibility: hidden; }

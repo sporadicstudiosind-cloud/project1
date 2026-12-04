@@ -162,6 +162,10 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
 
   const lastId = items.at(-1)?.id
   const lastUserId = items.at(-1)?.userId
+  // Identity of the newest row that survives the pending -> confirmed swap (same clientId), so a send glides once.
+  const lastKey = items.length ? (items.at(-1)!.clientId ?? String(items.at(-1)!.id)) : undefined
+  const lastKeyRef = useRef<string | undefined>(undefined)
+  const innerRef = useRef<HTMLDivElement>(null)
   const latestId = conv.lastMessage?.id
   const latestIsMine = conv.lastMessage?.userId === me.id
 
@@ -192,6 +196,17 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
       else if (appended && !atBottomRef.current && grew > 0) {
         // Scrolled up and a new message landed at the bottom: keep what you are reading exactly where it is.
         el.scrollTop -= grew
+      }
+    }
+    // iMessage-style send: my new bubble rises from the composer while the rest of the thread glides up to make room.
+    if (lastKey !== lastKeyRef.current) {
+      const prevKey = lastKeyRef.current
+      lastKeyRef.current = lastKey
+      const inner = innerRef.current
+      const calm = document.querySelector('[data-motion="lite"]') || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+      if (prevKey !== undefined && lastUserId === me.id && grew > 0 && grew < el.clientHeight && inner && !calm) {
+        if (el.scrollTop !== 0) toBottom()
+        inner.animate([{ transform: `translateY(${grew}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.22,.9,.3,1.04)' })
       }
     }
     heightRef.current = el.scrollHeight
@@ -297,7 +312,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const renderCluster = (u: Extract<Unit, { kind: 'cluster' }>): ReactNode => {
     const n = u.msgs.length
     const rowFor = (m: Message, i: number, gooIndex?: number) => (
-      <MessageRow key={m.id < 0 ? `p-${m.clientId ?? m.id}` : m.id} msg={m} first={i === 0} position={positionOf(i, n)} me={me} conv={conv} onReply={setReplyTo}
+      <MessageRow key={m.clientId ? `c-${m.clientId}` : m.id < 0 ? `p-${m.id}` : m.id} msg={m} first={i === 0} position={positionOf(i, n)} me={me} conv={conv} onReply={setReplyTo}
         quoted={m.replyTo ? byId.get(m.replyTo.id) : undefined} live={isLive(m)} jump={jumpFlash === m.id} readOnly={readOnly} gooIndex={gooIndex} />
     )
     const out: ReactNode[] = []
@@ -364,7 +379,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
           data-testid="message-list"
           style={{ opacity: ready || !bucket ? 1 : 0 }}
         >
-          <div className="nx-list-inner">
+          <div className="nx-list-inner" ref={innerRef}>
           {hasMore && bucket && (
             <div className="nx-more-older">
               {loadingOlder ? 'Loading earlier messages...' : <Button size="sm" variant="ghost" data-testid="load-older" onClick={() => void fetchOlder()}>Load older messages</Button>}
