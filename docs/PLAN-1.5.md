@@ -183,3 +183,4 @@ Lead picks 4–6 from this list.
   - Restyle the 14 embedded 1.4 tabs. They are wrapped but still use 1.4 classes.
   - Bring back admin quick search, the unsaved-changes guard on every tab, the Overview AI-moderation status card and the 1.4 trend charts.
   - Mount UiHosts only once between the shell and AdminApp.
+- Chat follow-ups: reskin the reused 1.4 pickers and dialogs (emoji, GIF, lightbox, forward, reactors, poll card, etc.) with ds; add copy, link, forward and bookmark icons to ds; mount a single ToastProvider and UiHosts in the shell.
