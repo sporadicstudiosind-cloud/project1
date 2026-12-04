@@ -3,6 +3,7 @@ import { currentTheme, setThemeSetting } from '../../theme'
 import { ThemeGallery } from './ThemeGallery'
 import { ChatBackgroundPicker } from './ChatBackgroundPicker'
 import { EffectsSetting } from './EffectsSetting'
+import { NextBetaToggle } from './NextBetaToggle'
 import type { Me } from '../../types'
 import {
   effectiveReduceMotion,
@@ -90,6 +91,7 @@ export function AppearanceSection({ me }: { me?: Me }) {
   return (
     <div className="settings-section-body">
       <h3 className="settings-h">Appearance</h3>
+      {me && <NextBetaToggle me={me} />}
 
       <fieldset className="settings-fieldset">
         <legend className="label">Mode</legend>
