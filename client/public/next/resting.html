@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SillyChat is resting</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f3fb;--g1:#ffb3d1;--g2:#b9a8ff;--card:rgba(255,255,255,.6);--edge:rgba(255,255,255,.9);--text:#2a1f45;--muted:#66597f;--acc:#d61f5e;--acc2:#7b5cff;--tint:#fde4ee;--pill:#f1eaf8}
+@media (prefers-color-scheme:dark){:root{--bg:#16111f;--g1:#8a1f58;--g2:#4a30b8;--card:rgba(38,29,60,.6);--edge:rgba(255,255,255,.14);--text:#f1ecfa;--muted:#b3a8cb;--tint:#2a2140;--pill:#2a2140}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--text);font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+.b{position:fixed;width:52vmax;height:52vmax;border-radius:50%;filter:blur(60px);opacity:.6;animation:d 20s ease-in-out infinite alternate}
+.b1{top:-15vmax;left:-10vmax;background:var(--g1)}.b2{bottom:-18vmax;right:-12vmax;background:var(--g2);animation-delay:-8s}
+@keyframes d{to{transform:translate(6vmax,5vmax) scale(1.12)}}
+main{position:relative;width:min(440px,100%);padding:32px;border-radius:28px;background:var(--card);border:1px solid var(--edge);box-shadow:0 24px 56px rgba(40,20,80,.18);-webkit-backdrop-filter:blur(20px) saturate(170%);backdrop-filter:blur(20px) saturate(170%);text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px}
+h1{margin:0;font-size:1.625rem;line-height:1.2}
+p{margin:0;color:var(--muted)}
+#m{color:var(--text);background:var(--tint);padding:12px 16px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+#m:empty{display:none}
+.cd{background:var(--pill);color:var(--text);padding:12px 20px;border-radius:999px;font-size:1.0625rem;font-variant-numeric:tabular-nums}
+.cd b{color:var(--acc)}
+svg{filter:saturate(.6) drop-shadow(0 6px 12px rgba(40,20,80,.2))}
+@media (prefers-reduced-motion:reduce){.b{animation:none}}
+@media (max-width:480px){main{padding:20px}}
+</style>
+</head>
+<body>
+<div class="b b1"></div><div class="b b2"></div>
+<main>
+<svg width="84" height="84" viewBox="0 0 128 128" aria-hidden="true">
+<defs>
+<linearGradient id="g" x1="12" y1="8" x2="112" y2="124" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7b5cff"/><stop offset="1" stop-color="#d61f5e"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".78"/></linearGradient>
+<radialGradient id="h" cx=".3" cy=".12" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>
+</defs>
+<path id="p" d="M64 6c30 0 54 20 54 50s-24 50-54 50c-6 0-11-.7-16-2L20 120c-2 1-4-.5-3.3-2.7l6-21C13 87 10 72 10 56 10 26 34 6 64 6z" fill="url(#g)"/>
+<path d="M64 6c30 0 54 20 54 50s-24 50-54 50c-6 0-11-.7-16-2L20 120c-2 1-4-.5-3.3-2.7l6-21C13 87 10 72 10 56 10 26 34 6 64 6z" fill="url(#h)"/>
+<path d="M80 40c-3-6-9-9-16-9-9 0-16 5-16 12 0 16 34 8 34 25 0 8-7 13-17 13-8 0-15-3-18-10" fill="none" stroke="url(#s)" stroke-width="14" stroke-linecap="round"/>
+<circle cx="108" cy="22" r="6" fill="#fff" fill-opacity=".9"/><circle cx="119" cy="38" r="3" fill="#fff" fill-opacity=".65"/>
+</svg>
+<h1>SillyChat is resting</h1>
+<p>We've used up today's energy. A little nap and we'll be back, bright and bubbly.</p>
+<div id="m"></div>
+<p class="cd" role="timer">back at <span id="at"></span>, in <b id="in"></b></p>
+</main>
+<script>
+(function(){
+  var q=new URLSearchParams(location.search).get('m');
+  if(q){document.getElementById('m').textContent=q.slice(0,500);}
+  function next(n){var d=new Date(n);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1);}
+  function fmt(ms){var t=Math.max(0,Math.floor(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;
+    return h>0?h+"h "+m+"m":m>0?m+"m "+(s<10?"0":"")+s+"s":s+"s";}
+  function tick(){var n=Date.now(),t=next(n);
+    document.getElementById('at').textContent=new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+    document.getElementById('in').textContent=fmt(t-n);}
+  tick();setInterval(tick,1000);
+})();
+</script>
+</body>
+</html>
