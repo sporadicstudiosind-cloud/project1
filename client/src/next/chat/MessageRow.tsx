@@ -256,6 +256,9 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
     const dir = mine ? -1 : 1
     const TH = 60
     let sx = 0, sy = 0, mode: 'idle' | 'pending' | 'swipe' | 'scroll' = 'idle', armed = false
+    // Vertical drags are always scrolls: the browser starts scrolling at once instead of waiting for this listener
+    // on every touchmove (that wait made phone scrolling sticky and janky). Sideways drags still reach the handler.
+    el.style.touchAction = 'pan-y'
     const reset = () => { col.style.transition = 'transform .18s ease-out'; col.style.transform = ''; mode = 'idle'; armed = false }
     const start = (e: globalThis.TouchEvent) => {
       if (e.touches.length !== 1 || (e.target as Element).closest?.('input,textarea,audio,video,[contenteditable="true"],.md-code,.nx-pop')) { mode = 'scroll'; return }
@@ -272,7 +275,6 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
         if (dx <= 0) { mode = 'scroll'; return }
         mode = 'swipe'
       }
-      if (e.cancelable) e.preventDefault()
       const pull = Math.min(dx, TH * 1.6)
       col.style.transform = `translateX(${dir * (pull <= TH ? pull : TH + (pull - TH) * 0.35)}px)`
       const now = dx >= TH
@@ -280,7 +282,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
     }
     const end = () => { if (mode === 'swipe' && armed) replyRef.current(); reset() }
     el.addEventListener('touchstart', start, { passive: true })
-    el.addEventListener('touchmove', move, { passive: false })
+    el.addEventListener('touchmove', move, { passive: true })
     el.addEventListener('touchend', end)
     el.addEventListener('touchcancel', end)
     return () => {
@@ -289,6 +291,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
       el.removeEventListener('touchend', end)
       el.removeEventListener('touchcancel', end)
       col.style.transform = ''
+      el.style.touchAction = ''
     }
   }, [hasActions, mine, msg.id, readOnly])
 

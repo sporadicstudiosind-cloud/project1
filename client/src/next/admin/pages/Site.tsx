@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Switch, TextArea } from '../../../ds'
 import { can } from '../../../components/admin/access'
 import type { Me } from '../../../types'
@@ -12,7 +12,7 @@ const LOCKDOWN: { id: SiteState['lockdown']; label: string; hint: string }[] = [
 ]
 const prettyKey = (k: string) => k.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
-export function SitePage({ me, go, hasKey }: { me: Me; go: (k: string) => void; hasKey: (k: string) => boolean }) {
+export function SitePage({ me, go, hasKey, onDirtyChange }: { me: Me; go: (k: string) => void; hasKey: (k: string) => boolean; onDirtyChange?: (d: boolean) => void }) {
   const site = useLoad(() => xApi.site(), [])
   const { ask, node } = useConfirm()
   const { run, busy } = useRun()
@@ -21,6 +21,10 @@ export function SitePage({ me, go, hasKey }: { me: Me; go: (k: string) => void; 
 
   const d = draft
   const dirty = !!d && !!site.data && JSON.stringify(d) !== JSON.stringify(site.data)
+  // Tell the console, so switching page or closing asks before throwing these edits away.
+  const dirtyCb = useRef(onDirtyChange); dirtyCb.current = onDirtyChange
+  useEffect(() => { dirtyCb.current?.(dirty) }, [dirty])
+  useEffect(() => () => dirtyCb.current?.(false), [])
   const save = async () => {
     if (!d || !site.data) return
     const lock = d.lockdown !== site.data.lockdown

@@ -451,3 +451,22 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-sb-dock { top: 10px; right: 12px; transform: none; max-width: calc(100% - 24px); border-radius: 999px; transform-origin: top right; }
 .nx-sb-dock.is-open, .nx-sb-dock:focus-within { top: 6px; }
 @media (hover: hover) { .nx-sb-dock:hover { top: 6px; } }
+
+/* Dock v3: the header reserves a slot exactly as wide as the collapsed dock (34px per button + padding), so the brand
+   gets the rest and shortens with an ellipsis instead of sitting under the dock. Open, the dock floats over the
+   header (right-anchored in its slot, growing left and down). Overrides the two earlier dock anchoring blocks. */
+.nx-sb-head { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nx-sidebar .nx-brand { flex: 1 1 auto; min-width: 0; max-width: none; }
+.nx-brand-words { min-width: 0; }
+.nx-brand-word--name { overflow: hidden; text-overflow: ellipsis; }
+.nx-sb-dock-slot { position: relative; flex: none; height: 40px; width: calc(var(--dock-n, 5) * 34px + 6px); }
+.nx-sb-dock-slot .nx-sb-dock { top: 0; right: 0; transform: none; max-width: none; }
+.nx-sb-dock-slot .nx-sb-dock.is-open, .nx-sb-dock-slot .nx-sb-dock:focus-within { top: -4px; right: -4px; }
+@media (hover: hover) { .nx-sb-dock-slot .nx-sb-dock:hover { top: -4px; right: -4px; } }
+@media (max-width: 767px) { .nx-sb-dock-slot { width: calc((var(--dock-n, 5) - 1) * 34px + 6px); } .nx-sidebar .nx-brand { max-width: none; } }
+/* Collapsed, the dock leaves out "Hide sidebar" (it appears once the dock expands), so the full name fits. */
+.nx-sb-dock-slot { width: calc((var(--dock-n, 5) - 1) * 34px + 6px); }
+.nx-sb-dock:not(.is-open):not(:focus-within) .nx-collapse-btn { display: none; }
+@media (hover: hover) { .nx-sb-dock:hover .nx-collapse-btn { display: inline-flex; } }
+@media (max-width: 767px) { .nx-sb-dock .nx-collapse-btn, .nx-sb-dock:hover .nx-collapse-btn { display: none; } }
+.nx-sidebar .nx-brand { padding-right: 8px; }

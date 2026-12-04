@@ -15,6 +15,8 @@ let canvas: HTMLCanvasElement | null = null
 let running: { kind: SceneKind; raf: number; scene: Scene } | null = null
 let energy = 0, px = 0.5, py = 0.5, last = 0, wired = false
 let pendingType = 0, pendingSend = 0
+// Skip frames while anything is being scrolled: on phones the canvas otherwise competes with the scroll for the frame.
+let scrollingUntil = 0
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 
@@ -191,6 +193,7 @@ function tick(now: number) {
   if (!running || !canvas) return
   running.raf = requestAnimationFrame(tick)
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
+  if (now < scrollingUntil) return
   if (now - last < 1000 / (coarse() ? 30 : 40)) return // fps cap: scenes are soft, no need for more
   last = now
   const c = canvas.getContext('2d'); if (!c) return
@@ -232,6 +235,7 @@ export function initScenes(): void {
   const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)
   document.addEventListener('input', (e) => { if (running && isField(e.target)) pulseTyping() }, { passive: true, capture: true })
   document.addEventListener('keydown', (e) => { if (running && e.key === 'Enter' && !e.shiftKey && isField(e.target) && (e.target as HTMLElement).tagName === 'TEXTAREA') pulseSend() }, { capture: true })
+  document.addEventListener('scroll', () => { scrollingUntil = performance.now() + 250 }, { passive: true, capture: true })
   window.addEventListener('sillychat:send', () => { if (running) pulseSend() })
   window.addEventListener('pointermove', (e) => { px = e.clientX / innerWidth; py = e.clientY / innerHeight }, { passive: true })
   document.addEventListener('visibilitychange', syncScene)

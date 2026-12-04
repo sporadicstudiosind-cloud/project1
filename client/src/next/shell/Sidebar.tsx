@@ -333,6 +333,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             <span className="nx-brand-word nx-brand-word--home">Home</span>
           </span>
         </button>
+        <div className="nx-sb-dock-slot" style={{ ['--dock-n' as string]: showAdmin ? 5 : 4 }}>
         <div className={`nx-sb-actions nx-sb-dock${dockOpen ? ' is-open' : ''}`} ref={dockRef} data-testid="sb-dock"
           onClickCapture={(e) => { if (!dockOpen && coarsePointer()) { e.preventDefault(); e.stopPropagation(); setDockOpen(true) } }}>
           {showAdmin && (
@@ -360,6 +361,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
           <IconButton label="Hide sidebar" size="sm" data-testid="sidebar-collapse" className="nx-collapse-btn" onClick={() => setCollapsed(true)}>
             <Icon name="chevron-left" size={20} /><span className="nx-dock-label">Hide</span>
           </IconButton>
+        </div>
         </div>
         {menu && <FloatMenu anchor={menu.el} onClose={() => setMenu(null)} label={menu.kind === 'new' ? 'New chat' : 'More'} items={menu.kind === 'new' ? newItems : moreItems} />}
       </div>
