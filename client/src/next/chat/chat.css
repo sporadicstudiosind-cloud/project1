@@ -293,3 +293,9 @@
 /* Tail takes the bubble's own (often translucent, themed) colour; outlined bubbles drop it rather than look broken. */
 .ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after { background: inherit; }
 .nx-msg--mentioned .ds-bubble::after, .nx-msg--selected .ds-bubble::after, .nx-msg--failed .ds-bubble::after { display: none; }
+
+/* GIF picker inside the 1.5 composer popover, at every width: the 1.4 picker floats (absolute, zero-height anchor),
+   which collapsed the popover to a thin strip on desktop. In flow, with its own size. */
+.nx-picker .gif-anchor { height: auto; }
+.nx-picker .gif-picker { position: static; width: min(380px, calc(100vw - 32px)); max-width: 100%; box-sizing: border-box; height: min(460px, 60vh); max-height: none; box-shadow: none; border: 0; background: transparent; }
+@media (max-width: 600px) { .nx-picker .gif-picker { width: 100%; height: min(420px, 50dvh); } }
