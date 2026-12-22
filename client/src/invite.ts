@@ -20,7 +20,7 @@ export interface Referrals {
   effects: { id: EffectId; price: number; owned: boolean }[]
   effect: string | null
   colors: { id: string; hex: string; price: number; owned: boolean }[]
-  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean }[]
+  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean; /** Unlocked by a group with this many active people, never sold. */ goal?: number }[]
   wearing: { title?: string; bubble?: string; send?: string }
   /** The name colour I wear (#rrggbb). */
   color: string | null

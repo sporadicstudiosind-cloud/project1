@@ -54,7 +54,7 @@ export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpa
       ? presenceLabel(other)
       : conv.isGlobal
         ? (conv.topic || 'Everyone is here')
-        : `${conv.members.length} members · ${online} online${conv.topic ? ` · ${conv.topic}` : ''}`
+        : `${conv.members.length} ${conv.members.length === 1 ? 'member' : 'members'} · ${online} online${conv.topic ? ` · ${conv.topic}` : ''}`
   const status = other ? (presenceState(other) as 'online' | 'away' | 'dnd' | 'offline') : undefined
   const head = `Open ${title} info`
 

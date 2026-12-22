@@ -13,6 +13,7 @@ import {
 } from '../http';
 import { serializeMessage, serializeMessageForViewers, serializeMessages } from '../serialize';
 import { emitToUsers, floodGuard } from '../hub';
+import { goalTick } from '../groups';
 import { simhash, dupeEligible } from '../algo/simhash'; // ---- algo ----
 import { getSetting, getAllSettings, audit, permissionsFor } from '../settings';
 import { retainStatement } from '../deleted-messages'; // ---- deleted retention ----
@@ -338,6 +339,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     if (built) await emitToUsers(c.env, built.viewers.map((v) => v.id), 'message:new', null, built.copies);
     await recordBlocklistFlags(c.env, hits, mid, me, convId, text);
   });
+  if (conv.type === 'group' && !conv.is_global) after(c, () => goalTick(c.env, convId, me));
   if (replyToId) emitReplyCount(c, convId, replyToId); // the parent's "N Replies" grows
   if (!hidden) {
     const origin = p.origin;

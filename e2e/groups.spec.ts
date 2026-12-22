@@ -1,0 +1,66 @@
+import { test, expect, type Page } from '@playwright/test';
+import { login, uniq, usernameFor, ADMIN_USERNAME, ADMIN_PASSWORD, PASSWORD } from './helpers';
+
+// Group link: start an empty group -> share -> a new person signs up straight into it -> goals -> removed people stay out.
+const next = { cookies: [], origins: [] };
+const shot = (pg: Page, n: string) => (process.env.SHOTS ? pg.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : Promise.resolve(undefined));
+const call = (pg: Page, method: string, path: string, data?: unknown) => pg.evaluate(async ([m, p, d]) => {
+  const res = await fetch(`/api${p}`, { method: m as string, headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, ...(d ? { body: JSON.stringify(d) } : {}) });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}, [method, path, data] as const);
+
+test('group link, joining, goals and removal', async ({ browser }) => {
+  test.setTimeout(100_000);
+  const errors: string[] = [];
+  const open = async (w: number, h: number) => { const p = await (await browser.newContext({ viewport: { width: w, height: h }, storageState: next })).newPage(); p.on('pageerror', (e) => errors.push(String(e))); return p; };
+  const a = await open(1280, 800);
+  await login(a, ADMIN_USERNAME, ADMIN_PASSWORD);
+  const groupName = `Lunch ${uniq()}`;
+  const conv = (await call(a, 'POST', '/conversations', { type: 'group', name: groupName, memberIds: [] })).body.conversation;
+  await a.locator('.nx-convs').getByText(groupName).click();
+  await a.getByTestId('group-invite').click();
+  await expect(a.getByTestId('group-invite')).toHaveText('Copy group link'); await shot(a, 'group-empty');
+  const crew = (await call(a, 'GET', `/conversations/${conv.id}/crew`)).body;
+  const link = `/?g=${crew.code}&i=${crew.ref}`;
+
+  const people: Page[] = [];
+  for (const [i, w] of [390, 1000].entries()) {
+    const p = await open(w, 844); people.push(p);
+    await p.goto(link);
+    await expect(p.getByTestId('auth-group')).toContainText(groupName); expect(p.url()).not.toContain('g=');
+    if (i === 0) { await p.waitForTimeout(500); await shot(p, 'group-signup'); }
+    await p.getByTestId('auth-displayname').fill(`Pal ${i}`); await p.getByTestId('auth-next').click();
+    await p.getByTestId('auth-username').fill(usernameFor(`pal${i}`, uniq())); await p.getByTestId('auth-next').click();
+    await p.getByTestId('auth-password').fill(PASSWORD); await p.getByTestId('auth-next').click();
+    await p.getByTestId('auth-submit').click();
+    await expect(p.getByText(`Pal ${i} joined with the group link`).last()).toBeVisible(); // lands in the group
+  }
+  await expect(a.getByText('Pal 1 joined with the group link').last()).toBeVisible();
+  for (const p of [a, ...people]) for (let i = 0; i < 3; i++) { await p.getByTestId('message-input').fill(`hey ${i}`); await p.getByTestId('message-send').click(); await p.waitForTimeout(350); }
+
+  await a.getByTestId('chat-header-title').click();
+  await expect(a.getByTestId('group-goals').locator('[data-done]')).toHaveCount(1); await a.waitForTimeout(500); await shot(a, 'group-info');
+  await expect(people[1].getByText('Everyone in the group unlocked the Inner Circle title').last()).toBeVisible();
+  const items = (await call(people[0], 'GET', '/referrals')).body.items as { id: string; owned: boolean }[];
+  expect(items.find((i) => i.id === 'crew')!.owned).toBe(true);
+  expect((await call(people[0], 'POST', '/referrals/item', { kind: 'title', id: 'crew' })).status).toBe(200);
+  expect((await call(people[0], 'POST', '/referrals/item', { kind: 'title', id: 'party', buy: true })).status).toBe(403);
+  expect((await call(people[0], 'POST', `/conversations/${conv.id}/invite`, { action: 'off' })).status).toBe(403);
+
+  // Someone removed cannot come back with the link; adding them by hand lets them in again.
+  const kicked = (await call(people[0], 'GET', '/auth/me')).body.user.id as number;
+  expect((await call(a, 'DELETE', `/conversations/${conv.id}/members/${kicked}`)).status).toBe(204);
+  expect((await call(people[0], 'POST', `/group-invites/${crew.code}`)).status).toBe(403);
+  expect((await call(a, 'POST', `/conversations/${conv.id}/members`, { userIds: [kicked] })).status).toBe(200);
+  // An existing account is asked first, and leaving by choice does not ban.
+  const other = (await call(people[1], 'GET', '/auth/me')).body.user.id as number;
+  expect((await call(people[1], 'DELETE', `/conversations/${conv.id}/members/${other}`)).status).toBe(204);
+  await people[1].goto(link);
+  await expect(people[1].getByText(`Join ${groupName}?`)).toBeVisible(); await shot(people[1], 'group-ask');
+  await people[1].getByRole('button', { name: 'Join group' }).click();
+  await expect(people[1].getByText('Pal 1 joined with the group link').last()).toBeVisible();
+  // Off means off.
+  expect((await call(a, 'POST', `/conversations/${conv.id}/invite`, { action: 'off' })).status).toBe(200);
+  expect((await call(a, 'GET', `/group-invites/${crew.code}`)).body.group).toBeNull();
+  expect(errors).toEqual([]);
+});

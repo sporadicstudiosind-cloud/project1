@@ -17,6 +17,7 @@ import { ConnectionBanner } from '../../components/chat/ConnectionBanner'
 import { RepliesSheetHost } from '../../components/chat/RepliesSheet'
 import { SelectionBar } from '../../components/chat/SelectionBar'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from '../../components/chat/TopSuggestions'
+import { EmptyGroupInvite } from '../shell/GroupCrew'
 import { Composer } from './Composer'
 import { MessageRow, isSimple, type Position } from './MessageRow'
 import { tokensFor } from '../themes'
@@ -395,6 +396,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
             <div className="nx-empty">
               <strong>{readOnly ? 'No messages yet' : 'Say hi 👋'}</strong>
               <span>{readOnly ? 'New messages appear here as they are sent.' : 'No messages yet. Send the first one below.'}</span>
+              {!readOnly && conv.type === 'group' && !conv.isGlobal && !viewAsActive() && <EmptyGroupInvite conv={conv} />}
             </div>
           )}
           {units.map((u) => (

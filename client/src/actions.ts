@@ -1,3 +1,4 @@
+import { joinFromLink } from './groupInvite'
 import { clearRef, savedRef } from './invite'
 import { api, ApiError } from './api'
 import { requestNotificationPermission } from './notify'
@@ -5,6 +6,8 @@ import { loadBlocks } from './featureActions'
 import { reportDeliveredFor } from './receipts'
 import { socket } from './socket'
 import { store } from './store'
+import { errorMessage } from './api'
+import { toast } from './ui'
 import { applyAccountPrefs, stopPrefsSync } from './prefsSync' // ---- prefs ----
 import { flushPrefsSync } from './prefsQueue'
 import type { Attachment, Conversation, Me, Message, PublicUser } from './types'
@@ -77,6 +80,12 @@ function markRead(conversationId: number, messageId?: number): void {
     // Next read attempt will retry; nothing else depends on this.
   })
 }
+
+/** Someone arrived with a group link: join it now that they are signed in. */
+const joinGroupLink = (justSignedUp: boolean) => joinFromLink(justSignedUp, (id) => !!store.getState().conversations[id], async (conv) => {
+  actions.upsertConversation(conv)
+  await actions.openConversation(conv.id)
+}).catch((e) => { toast.error(errorMessage(e)) })
 
 async function afterAuth(): Promise<void> {
   applyAccountPrefs(store.getState().me?.prefs) // ---- prefs ----
@@ -328,7 +337,7 @@ export const actions = {
       user = null
     }
     store.dispatch({ type: 'me', me: user })
-    if (user) await afterAuth()
+    if (user) { await afterAuth(); void joinGroupLink(false) }
     // ---- v3:SCROLL ----
     if (user) restoreOnLoad()
     // ---- end v3:SCROLL ----
@@ -340,6 +349,7 @@ export const actions = {
     store.dispatch({ type: 'me', me: user })
     setLatestAnnouncementId(latestAnnouncementId) // ---- announcements ----
     await afterAuth()
+    void joinGroupLink(false)
   },
 
   // ---- v3:SHELL ----
@@ -357,6 +367,7 @@ export const actions = {
     store.dispatch({ type: 'me', me: user })
     setLatestAnnouncementId(latestAnnouncementId) // ---- announcements ----
     await afterAuth()
+    void joinGroupLink(true)
   },
 
   async logout(): Promise<void> {

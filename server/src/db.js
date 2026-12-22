@@ -536,3 +536,18 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, kind, ref)
 ) WITHOUT ROWID;`);
+
+// ---- group invite links + goals ---- same as worker/migrations/0048_group_invites.sql (idempotent).
+addCol('conversations', db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name), 'invite_code', 'invite_code TEXT');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_invite ON conversations(invite_code) WHERE invite_code IS NOT NULL;
+CREATE TABLE IF NOT EXISTS group_bans (
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (conversation_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS group_goals (
+  conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  people INTEGER NOT NULL,
+  reached_at INTEGER NOT NULL,
+  PRIMARY KEY (conversation_id, people)
+) WITHOUT ROWID;`);

@@ -27,7 +27,7 @@ function parseId(value: string | undefined) {
 const insertConvSql = 'INSERT INTO conversations (type, name, topic, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)';
 const insertOwnerSql = 'INSERT INTO conversation_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, \'owner\', ?)';
 // One statement inserts many members (keeps D1's bound-parameter limit out of play): ids come in as a JSON array.
-const insertMembersSql = "INSERT INTO conversation_members (conversation_id, user_id, role, joined_at) SELECT ?, value, 'member', ? FROM json_each(?)";
+const insertMembersSql = "INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at) SELECT ?, value, 'member', ? FROM json_each(?)";
 const findDmSql = `SELECT c.id FROM conversations c
   JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
   JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
@@ -57,7 +57,7 @@ const createSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('group'),
     name: z.string().trim().min(1).max(60),
-    memberIds: z.array(posId).min(1).max(200),
+    memberIds: z.array(posId).max(200),
     topic: z.string().trim().max(280).optional(),
   }),
 ]);
@@ -177,7 +177,6 @@ r.post('/', async (c) => {
 
   // group
   const others = [...new Set(input.memberIds)].filter((id) => id !== me);
-  if (others.length === 0) throw new HttpError(400, 'memberIds: add at least one other member');
   const existing = await existingUserIds(c, others);
   for (const uid of others) {
     if (!existing.has(uid)) throw new HttpError(400, `memberIds: user ${uid} does not exist`);
@@ -287,6 +286,30 @@ r.get('/:id/themes', async (c) => {
   return c.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(c.get('user').role) });
 });
 
+/** Adds people to a group and tells everyone. `by` posts the theme-reset note, if any. False = someone else added them first. */
+export async function joinMembers(c: Ctx, conv: any, convId: number, by: number, added: number[], before: number[]): Promise<boolean> {
+  const t = now();
+  const [ins] = await batch(c.env.DB, [
+    stmt(c.env.DB, insertMembersSql, convId, t, JSON.stringify(added)),
+    stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
+  ]);
+  if (!ins.meta.changes) return false;
+  // ---- chatfx ---- re-check the chat theme against the new members (staff-set themes are exempt)
+  if (conv.theme && !conv.theme_by_staff) {
+    const name = THEMES.find((x) => x.id === conv.theme)?.name ?? conv.theme;
+    if (!(await chatThemeAvailability(c, conv, convId)).has(conv.theme)) {
+      await batch(c.env.DB, [
+        stmt(c.env.DB, 'UPDATE conversations SET theme = NULL, theme_by_staff = 0 WHERE id = ?', convId),
+        stmt(c.env.DB, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", convId, by, `Chat theme reset: not everyone has ${name}`, t),
+      ]);
+      await emitThemeMessage(c, convId, by);
+    }
+  }
+  await emitConv(c, convId, 'conversation:new', added);
+  await emitConv(c, convId, 'conversation:updated', before);
+  return true;
+}
+
 // --- add members (group, owner/admin) ---
 r.post('/:id/members', async (c) => {
   const me = c.get('user').id;
@@ -306,25 +329,8 @@ r.post('/:id/members', async (c) => {
   const beforeSet = new Set(before);
   const added = ids.filter((id) => !beforeSet.has(id));
   if (added.length > 0) {
-    const t = now();
-    await batch(c.env.DB, [
-      stmt(c.env.DB, insertMembersSql, convId, t, JSON.stringify(added)),
-      stmt(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
-    ]);
-    // ---- chatfx ---- re-check the chat theme against the new members (staff-set themes are exempt)
-    if (conv.theme && !conv.theme_by_staff) {
-      const name = THEMES.find((x) => x.id === conv.theme)?.name ?? conv.theme;
-      if (!(await chatThemeAvailability(c, conv, convId)).has(conv.theme)) {
-        await batch(c.env.DB, [
-          stmt(c.env.DB, 'UPDATE conversations SET theme = NULL, theme_by_staff = 0 WHERE id = ?', convId),
-          stmt(c.env.DB, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", convId, me, `Chat theme reset: not everyone has ${name}`, t),
-        ]);
-        await emitThemeMessage(c, convId, me);
-      }
-    }
-    // ---- /chatfx ----
-    await emitConv(c, convId, 'conversation:new', added);
-    await emitConv(c, convId, 'conversation:updated', before);
+    await joinMembers(c, conv, convId, me, added, before);
+    await run(c.env.DB, 'DELETE FROM group_bans WHERE conversation_id = ? AND user_id IN (SELECT value FROM json_each(?))', convId, JSON.stringify(added));
   }
   return c.json({ conversation: await serializeConversation(c.env, convId, me, await online(c)) });
 });
@@ -363,6 +369,7 @@ r.delete('/:id/members/:userId', async (c) => {
     if (target.role === 'owner' && !remaining.some((x) => x.role === 'owner')) {
       stmts.push(stmt(db, "UPDATE conversation_members SET role = 'owner' WHERE conversation_id = ? AND user_id = ?", convId, remaining[0].user_id));
     }
+    if (targetId !== me) stmts.push(stmt(db, 'INSERT OR IGNORE INTO group_bans (conversation_id, user_id) VALUES (?, ?)', convId, targetId)); // the invite link stops working for them
     stmts.push(stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', now(), convId));
     await batch(db, stmts);
   }

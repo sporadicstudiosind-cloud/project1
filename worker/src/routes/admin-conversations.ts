@@ -607,7 +607,8 @@ r.delete('/:id/members/:userId', ...staff, async (c) => {
     userId: targetId, username: target.username, groupRole: member.role, ...(reason ? { reason } : {}), ...(remaining.length ? {} : { conversationDeleted: true }),
   };
   const auditSql = 'INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)';
-  const stmts = [stmt(db, 'DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, targetId)];
+  const stmts = [stmt(db, 'DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, targetId),
+    stmt(db, 'INSERT OR IGNORE INTO group_bans (conversation_id, user_id) VALUES (?, ?)', convId, targetId)];
   if (!remaining.length) {
     stmts.push(stmt(db, 'DELETE FROM conversations WHERE id = ?', convId));
   } else {

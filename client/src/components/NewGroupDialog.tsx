@@ -20,7 +20,7 @@ export function NewGroupDialog({ onClose }: { onClose: () => void }) {
 
   const trimmed = name.trim()
   const nameError = trimmed.length > MAX_NAME ? `Keep the name to ${MAX_NAME} characters.` : null
-  const hint = !trimmed ? 'Give the group a name.' : selected.length === 0 ? 'Add at least one member.' : nameError
+  const hint = !trimmed ? 'Give the group a name.' : nameError
   const canCreate = !hint && !busy
   const selectedIds = selected.map((u) => u.id)
 
@@ -68,7 +68,7 @@ export function NewGroupDialog({ onClose }: { onClose: () => void }) {
 
         <div className="field">
           <span className="label" id="group-members-label">
-            Members{selected.length > 0 ? ` (${selected.length} selected)` : ''}
+            Members{selected.length > 0 ? ` (${selected.length} selected)` : ' (optional: you can invite people with a link next)'}
           </span>
           {selected.length > 0 && (
             <ul className="chips" aria-labelledby="group-members-label">

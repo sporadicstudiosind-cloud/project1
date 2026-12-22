@@ -583,6 +583,7 @@ router.delete('/:id/members/:userId', ...staff, (req, res) => {
 
   const result = tx(() => {
     db.prepare('DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?').run(convId, targetId);
+    db.prepare('INSERT OR IGNORE INTO group_bans (conversation_id, user_id) VALUES (?, ?)').run(convId, targetId);
     const remaining = db.prepare('SELECT user_id, role FROM conversation_members WHERE conversation_id = ? ORDER BY joined_at, user_id').all(convId);
     if (remaining.length === 0) {
       db.prepare('DELETE FROM conversations WHERE id = ?').run(convId);

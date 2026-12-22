@@ -10,6 +10,7 @@ import { RichText } from '../../components/announce/richText'
 import { PrivacyLink } from '../../components/PrivacyPolicy'
 import { TermsLink } from '../../components/TermsOfService'
 import '../../components/announce/announce.css'
+import { fetchGroupPreview, savedGroup, type GroupPreview } from '../../groupInvite'
 import { fetchInviter, savedRef, type Inviter } from '../../invite'
 import { Logo } from './Logo'
 import './screens.css'
@@ -28,9 +29,11 @@ function inviteFromLink(): string {
 export function Login() {
   const meta = useServerMeta()
   const [linkedInvite] = useState(inviteFromLink)
-  const [mode, setMode] = useState<Mode>(() => (linkedInvite || savedRef() ? 'register' : 'login'))
+  const [mode, setMode] = useState<Mode>(() => (linkedInvite || savedRef() || savedGroup() ? 'register' : 'login'))
   const [inviter, setInviter] = useState<Inviter | null>(null)
   useEffect(() => { let on = true; void fetchInviter().then((i) => { if (on) setInviter(i) }); return () => { on = false } }, [])
+  const [group, setGroup] = useState<GroupPreview | null>(null)
+  useEffect(() => { let on = true; fetchGroupPreview().then((g) => { if (on) setGroup(g) }, () => undefined); return () => { on = false } }, [])
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [inviteCode, setInviteCode] = useState(linkedInvite)
@@ -130,6 +133,9 @@ export function Login() {
           <h1 className="sc-h1">{meta.appName}</h1>
           <p className="sc-sub">{subtitle}</p>
         </div>
+        {group && (
+          <div className="sc-inviter" data-testid="auth-group"><span>{isRegister ? 'Sign up' : 'Log in'} to join <b>{group.name}</b> ({group.members} {group.members === 1 ? 'person' : 'people'})</span></div>
+        )}
         {inviter && isRegister && (
           <div className="sc-inviter" data-testid="auth-inviter">
             <Avatar size="sm" name={inviter.displayName} src={inviter.avatarUrl ?? undefined} color={inviter.avatarColor} />

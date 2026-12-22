@@ -13,6 +13,7 @@ import { crCol } from './custom-roles';
 import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE, DEVICE_COOKIE } from './devices'; // ---- device ban ----
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
+import groupRoutes from './routes/groups';
 import conversationRoutes from './routes/conversations';
 import messageRoutes from './routes/messages';
 import uploadRoutes, { serveUpload } from './routes/uploads';
@@ -144,6 +145,7 @@ app.route('/api/announcements', announcementRoutes); // ---- announcements ----
 app.route('/api/users', userRoutes);
 app.route('/', suggestionRoutes); // ---- algo ---- full paths: /api/conversations/:id/top, .../messages/:mid/vote (before messages)
 app.route('/api/conversations/:id/messages', messageRoutes);
+app.route('/', groupRoutes); // group invite links + goals: /api/conversations/:id/{crew,invite}, /api/group-invites/:code
 app.route('/api/conversations', conversationRoutes);
 app.route('/api/push', pushRoutes);
 app.route('/', voiceRoutes);

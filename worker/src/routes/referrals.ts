@@ -93,6 +93,7 @@ r.post('/api/referrals/item', requireAuth, async (c) => {
   const { kind, id, buy } = await body(c, z.strictObject({ kind: z.enum(ITEM_KINDS), id: z.string().max(32).nullable(), buy: z.boolean().optional() }));
   if (id && !itemOf(kind, id)) throw new HttpError(400, 'That is not in the shop');
   if (id && !(await ownsItem(c.env, me, kind, id))) {
+    if (itemOf(kind, id)!.goal) throw new HttpError(403, 'That one is unlocked with a group goal');
     if (!buy) throw new HttpError(403, 'You do not own that yet');
     if (!(await buyItem(c.env, me, kind, id))) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
   }

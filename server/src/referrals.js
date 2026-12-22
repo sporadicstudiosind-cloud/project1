@@ -159,7 +159,7 @@ export function giftInfo(kind, id) {
   if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
   const x = itemOf(kind, id);
   const label = { title: (n) => `the title "${n}"`, bubble: (n) => `${n} chat bubbles`, send: (n) => `the ${n} send animation`, sound: (n) => `the ${n} sound` }[kind];
-  return x && { price: x.price, label: label(x.name) };
+  return x && !x.goal ? { price: x.price, label: label(x.name) } : null;
 }
 export function giveGift(from, to, kind, id) {
   const { price } = giftInfo(kind, id);

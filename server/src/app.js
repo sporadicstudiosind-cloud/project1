@@ -14,6 +14,7 @@ import { isSiteAdmin } from './permissions.js';
 import authRouter from './routes/auth.js';
 import usersRouter from './routes/users.js';
 import conversationsRouter from './routes/conversations.js';
+import groupsRouter from './routes/groups.js';
 import messagesRouter from './routes/messages.js';
 import uploadsRouter from './routes/uploads.js';
 import featuresRouter from './routes/features.js';
@@ -96,6 +97,7 @@ export function createApp({ io } = {}) {
   app.use('/api/users', usersRouter);
   app.use('/api', suggestionsRouter); // ---- algo ---- /conversations/:id/top, /conversations/:id/messages/:mid/vote
   app.use('/api/conversations/:id/messages', messagesRouter);
+  app.use(groupsRouter); // group invite links + goals
   app.use('/api/conversations', conversationsRouter);
   app.use('/api/push', pushRouter);
   app.use('/api/uploads', uploadsRouter);

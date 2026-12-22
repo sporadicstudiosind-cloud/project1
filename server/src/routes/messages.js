@@ -9,6 +9,7 @@ import { isSiteAdmin, can, isStaff } from '../permissions.js';
 import { takeFloodToken, checkDuplicate } from '../flood.js'; // ---- algo ----
 import { MESSAGE_MAX_LONG, bodyOverLimit, hasPerk } from '../custom-roles.js';
 import { applyCommand } from '../commands.js'; // ---- chatfx ----
+import { goalTick } from '../groups.js';
 import { isModerationActive, classifyText, flagMessage, moderateMessage } from '../moderation.js';
 import { queueImageScan } from '../image-scan.js'; // ---- image scan ----
 import { saveMentions, emitMentions } from '../mentions.js';
@@ -284,6 +285,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     for (const uid of ids) if (un.run(convId, uid).changes) emitToUser(io, uid, 'conversation:updated', serializeConversation(convId, uid));
   }
   emitMessageToMembers(io, convId, 'message:new', id);
+  if (conv.type === 'group' && !conv.is_global) goalTick(io, convId, me);
   if (replyToId) {
     emitMessageToMembers(io, convId, 'message:updated', replyToId); // parent's replyCount changed
     emitReplyCount(io, convId, replyToId);

@@ -46,7 +46,7 @@ function leaveRoom(req, userId, convId) {
   const io = req.app.get('io');
   io?.in(`user:${userId}`).socketsLeave(`conv:${convId}`);
 }
-function currentMemberIds(convId) {
+export function currentMemberIds(convId) {
   return memberIdRows.all(convId).map((r) => r.user_id);
 }
 
@@ -58,7 +58,7 @@ const createSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('group'),
     name: z.string().trim().min(1).max(60),
-    memberIds: z.array(posId).min(1).max(200),
+    memberIds: z.array(posId).max(200),
     topic: z.string().trim().max(280).optional(),
   }),
 ]);
@@ -132,7 +132,6 @@ router.post('/', validate(createSchema), (req, res) => {
 
   // group
   const others = [...new Set(body.memberIds)].filter((id) => id !== me);
-  if (others.length === 0) throw new HttpError(400, 'memberIds: add at least one other member');
   for (const uid of others) {
     if (!getUser.get(uid)) throw new HttpError(400, `memberIds: user ${uid} does not exist`);
   }
@@ -201,6 +200,21 @@ router.patch('/:id', validate(patchSchema), (req, res) => {
   res.json({ conversation: serializeConversation(convId, me) });
 });
 
+/** Adds people to a group and tells everyone. `by` posts the theme-reset note, if any. */
+export function joinMembers(req, conv, convId, by, added, before) {
+  const t = now();
+  tx(() => {
+    for (const uid of added) insertMember.run(convId, uid, 'member', t);
+    touchConv.run(t, convId);
+  });
+  // ---- chatfx ---- re-check the chat theme against the new members (staff-set themes are exempt)
+  const resetMsgId = resetThemeIfUnavailable(conv, convId, by);
+  if (resetMsgId) emitMessageToMembers(req.app.get('io'), convId, 'message:new', resetMsgId);
+  joinRoom(req, added, convId);
+  notifyMembers(req, convId, 'conversation:new', added);
+  notifyMembers(req, convId, 'conversation:updated', before);
+}
+
 // --- add members (group, owner/admin) ---
 router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   const me = req.user.id;
@@ -214,21 +228,11 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   for (const uid of ids) {
     if (!getUser.get(uid)) throw new HttpError(400, `userIds: user ${uid} does not exist`);
   }
-  const before = new Set(currentMemberIds(convId));
-  const added = ids.filter((id) => !before.has(id));
+  const before = currentMemberIds(convId);
+  const added = ids.filter((id) => !before.includes(id));
   if (added.length > 0) {
-    const t = now();
-    tx(() => {
-      for (const uid of added) insertMember.run(convId, uid, 'member', t);
-      touchConv.run(t, convId);
-    });
-    // ---- chatfx ---- re-check the chat theme against the new members (staff-set themes are exempt)
-    const resetMsgId = resetThemeIfUnavailable(conv, convId, me);
-    if (resetMsgId) emitMessageToMembers(req.app.get('io'), convId, 'message:new', resetMsgId);
-    // ---- /chatfx ----
-    joinRoom(req, added, convId);
-    notifyMembers(req, convId, 'conversation:new', added);
-    notifyMembers(req, convId, 'conversation:updated', [...before]);
+    joinMembers(req, conv, convId, me, added, before);
+    for (const uid of added) db.prepare('DELETE FROM group_bans WHERE conversation_id = ? AND user_id = ?').run(convId, uid);
   }
   res.json({ conversation: serializeConversation(convId, me) });
 });
@@ -262,6 +266,7 @@ router.delete('/:id/members/:userId', (req, res) => {
       db.prepare("UPDATE conversation_members SET role = 'owner' WHERE conversation_id = ? AND user_id = ?")
         .run(convId, remaining[0].user_id);
     }
+    if (targetId !== me) db.prepare('INSERT OR IGNORE INTO group_bans (conversation_id, user_id) VALUES (?, ?)').run(convId, targetId);
     touchConv.run(now(), convId);
     return { deleted: false, remaining: remaining.map((r) => r.user_id) };
   });

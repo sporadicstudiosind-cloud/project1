@@ -84,6 +84,7 @@ router.post('/api/referrals/item', requireAuth, validate(z.strictObject({ kind: 
   const { kind, id, buy } = req.body;
   if (id && !itemOf(kind, id)) throw new HttpError(400, 'That is not in the shop');
   if (id && !ownsItem(me, kind, id)) {
+    if (itemOf(kind, id).goal) throw new HttpError(403, 'That one is unlocked with a group goal');
     if (!buy) throw new HttpError(403, 'You do not own that yet');
     if (!buyItem(me, kind, id)) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
   }

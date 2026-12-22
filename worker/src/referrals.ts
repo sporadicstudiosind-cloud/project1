@@ -179,7 +179,7 @@ export function giftInfo(kind: GiftKind, id: string): { price: number; label: st
   if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
   const x = itemOf(kind, id);
   const label = { title: (n: string) => `the title "${n}"`, bubble: (n: string) => `${n} chat bubbles`, send: (n: string) => `the ${n} send animation`, sound: (n: string) => `the ${n} sound` }[kind];
-  return x && { price: x.price, label: label(x.name) };
+  return x && !x.goal ? { price: x.price, label: label(x.name) } : null;
 }
 /** Pays and hands over in one transaction: 'ok', 'owned' (they have it) or 'poor' (not enough credits). */
 export async function giveGift(env: Env, from: number, to: number, kind: GiftKind, id: string): Promise<'ok' | 'owned' | 'poor'> {
