@@ -161,6 +161,7 @@ export function serializeMessageRow(m, viewer = null) {
     pinned: m.pinned_at != null ? { at: m.pinned_at, by: m.pinned_by } : null,
     forwarded: m.forwarded_from_id != null,
     clientId: m.client_id ?? null,
+    fx: m.fx ?? null,
     starred: !!viewer?.id && !!starredByViewer.get(viewer.id, m.id),
     bookmarked: !!viewer?.id && !!bookmarkedByViewer.get(viewer.id, m.id),
     replyCount: replyCountOf.get(m.id).n,

@@ -97,7 +97,7 @@ export const CREDIT_GOALS = [
 ];
 export type Ledger = { kind: string; ref: string; amount: number };
 export const ledgerOf = (env: Env, userId: number) => all<Ledger>(env.DB, 'SELECT kind, ref, amount FROM credit_ledger WHERE user_id = ?', userId);
-export const earnedOf = (l: Ledger[]) => l.reduce((n, x) => n + (x.kind === 'grant' ? 0 : Math.max(0, x.amount)), 0) // credits the owner hands out can be spent, but do not rank;
+export const earnedOf = (l: Ledger[]) => l.reduce((n, x) => n + (x.kind === 'grant' || x.kind === 'sale' ? 0 : Math.max(0, x.amount)), 0) // credits the owner hands out can be spent, but do not rank;
 
 /** Pays achievements not paid yet and returns the full list with progress. Only what was really earned pays (not gifts). */
 export async function achievements(env: Env, userId: number) {
@@ -179,7 +179,7 @@ export function giftInfo(kind: GiftKind, id: string): { price: number; label: st
   if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
   const x = itemOf(kind, id);
   const label = { title: (n: string) => `the title "${n}"`, bubble: (n: string) => `${n} chat bubbles`, send: (n: string) => `the ${n} send animation`, sound: (n: string) => `the ${n} sound` }[kind];
-  return x && !x.goal ? { price: x.price, label: label(x.name) } : null;
+  return x && !x.goal && !x.set ? { price: x.price, label: label(x.name) } : null;
 }
 /** Pays and hands over in one transaction: 'ok', 'owned' (they have it) or 'poor' (not enough credits). */
 export async function giveGift(env: Env, from: number, to: number, kind: GiftKind, id: string): Promise<'ok' | 'owned' | 'poor'> {

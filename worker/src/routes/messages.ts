@@ -1,3 +1,5 @@
+import { SHOP_ITEMS } from '../cosmetics';
+import { ownsItem } from '../referrals';
 // Port of server/src/routes/messages.js. Mounted at /api/conversations/:id/messages.
 // Realtime: message events go to the conversation's current members (read from D1 at emit time). Each member gets
 // their own copy (serializeMessageForViewers: starred, poll `mine`, hidden-body blanking), built with a fixed query count.
@@ -49,8 +51,8 @@ function parseId(value: string | undefined) {
   return n;
 }
 
-const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id, command)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const insertMsgSql = `INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id, command, fx)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** Parses :id and checks membership (404 / 403). */
 async function ctx(c: Ctx) {
@@ -155,11 +157,15 @@ const attachmentSchema = z.object({
   name: z.string().trim().min(1).max(255),
   type: z.string().max(255),
 });
+/** Effects for a single message: two are free, the rest come with owning that send animation (the site owner has them all). */
+const FREE_FX = ['gentle', 'loud'];
+const ONE_FX = [...FREE_FX, ...Object.keys(SHOP_ITEMS.send)] as [string, ...string[]];
 const postSchema = z.object({
   body: z.string().trim().max(MESSAGE_MAX_LONG).default(''), // per-user cap (4000, or more with a perk): assertBodyFits
   replyToId: z.coerce.number().int().positive().nullable().optional(),
   attachment: attachmentSchema.nullable().optional(),
   clientId: z.string().max(64).nullable().optional(),
+  fx: z.enum(ONE_FX).nullable().optional(), // one-off send effect
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(MESSAGE_MAX_LONG) });
 /** 400 unless the body fits this user's cap (the longer_messages perk raises it). `user` must carry custom_roles_json. */
@@ -302,6 +308,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
       await floodGuard(c.env, me, 'msg', dupeOn ? simhash(text) : null);
     })() : null,
     moderationPlan(c, text),
+    (async () => { if (input.fx && !FREE_FX.includes(input.fx) && user.role !== 'owner' && !(await ownsItem(c.env, me, 'send', input.fx))) throw new HttpError(403, 'You do not own that effect yet'); })(),
   ]);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
   let status: string | null = mode ? 'pending' : null;
@@ -312,7 +319,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
 
   const t = now();
   const mid = (await run(db, insertMsgSql, convId, me, text, replyToId ?? null,
-    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId, fun?.command ?? null)).lastInsertRowid;
+    attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId, fun?.command ?? null, input.fx ?? null)).lastInsertRowid;
   const batched = batch(db, [
     stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),

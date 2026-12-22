@@ -19,6 +19,7 @@ import messagesRouter from './routes/messages.js';
 import uploadsRouter from './routes/uploads.js';
 import featuresRouter from './routes/features.js';
 import referralsRouter from './routes/referrals.js';
+import lootRouter from './routes/loot.js';
 import adminRouter from './routes/admin.js';
 import graphRouter from './routes/graph.js'; // ---- graph ----
 import adminConversationsRouter from './routes/admin-conversations.js';
@@ -107,6 +108,7 @@ export function createApp({ io } = {}) {
   app.use('/api/admin/graph', graphRouter); // ---- graph ---- social graph (view_user_graph)
   app.use('/api/admin/announcements', announcementsAdminRouter); // ---- announcements ---- broadcast only
   app.use('/api/admin', adminRouter);
+  app.use(lootRouter); // items + market: /api/loot
   app.use(referralsRouter); // member invites + credits: /api/referrals
   app.use(voiceRouter);
   app.use(featuresRouter);

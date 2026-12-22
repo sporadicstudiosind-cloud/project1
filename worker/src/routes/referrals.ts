@@ -26,7 +26,7 @@ async function overview(c: Ctx, me: number) {
       FROM referrals r JOIN users u ON u.id = r.invitee_id WHERE r.inviter_id = ? ORDER BY r.created_at DESC LIMIT 50`, me),
     first<any>(db, `SELECT u.*, ${crCol('u')} FROM referrals r JOIN users u ON u.id = r.inviter_id WHERE r.invitee_id = ? AND u.banned_at IS NULL`, me),
     all<any>(db, `SELECT u.*, ${crCol('u')}, SUM(l.amount) AS earned FROM credit_ledger l JOIN users u ON u.id = l.user_id
-      WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind != 'grant' AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`),
+      WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind NOT IN ('grant', 'sale') AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`),
     first<{ pfp_effect: string | null; name_color: string | null; cosmetics: string | null }>(db, 'SELECT pfp_effect, name_color, cosmetics FROM users WHERE id = ?', me),
     online(c),
   ]);
@@ -94,6 +94,7 @@ r.post('/api/referrals/item', requireAuth, async (c) => {
   if (id && !itemOf(kind, id)) throw new HttpError(400, 'That is not in the shop');
   if (id && !(await ownsItem(c.env, me, kind, id))) {
     if (itemOf(kind, id)!.goal) throw new HttpError(403, 'That one is unlocked with a group goal');
+    if (itemOf(kind, id)!.set) throw new HttpError(403, 'That one is unlocked by trading in a set of items');
     if (!buy) throw new HttpError(403, 'You do not own that yet');
     if (!(await buyItem(c.env, me, kind, id))) throw new HttpError(402, itemOf(kind, id)!.tier ? 'You do not have enough credits for that tag yet' : 'Not enough credits. Invite a friend to earn more.');
   }

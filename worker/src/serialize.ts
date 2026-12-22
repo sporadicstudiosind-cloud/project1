@@ -203,6 +203,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
       pinned: m.pinned_at != null ? { at: m.pinned_at, by: m.pinned_by } : null,
       forwarded: m.forwarded_from_id != null,
       clientId: m.client_id ?? null,
+    fx: m.fx ?? null,
       starred: starred.has(m.id),
       bookmarked: bookmarked.has(m.id),
       replyCount: replyCountMap.get(m.id) ?? 0,

@@ -327,7 +327,8 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const mediaOnly = !!msg.attachment?.type.startsWith('image/') && !msg.body && !msg.poll && !msg.deleted && !hiddenForMe
   // Shop looks. Polls and files in other people's bubbles use theme colours inside, so those keep the normal bubble.
   const tint = !gone && !mediaOnly && (mine || (!msg.poll && !msg.attachment)) ? safeColor(author.bubbleColor) : null
-  const sendFx = author.sendFx && SEND_FX.includes(author.sendFx) ? author.sendFx : null
+  const fxId = msg.fx ?? author.sendFx
+  const sendFx = fxId && SEND_FX.includes(fxId) ? fxId : null
   const mentioned = (msg.mentions ?? []).includes(me.id)
   const fxCard = msg.command && !gone ? msg.command : undefined
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { errorMessage, req } from '../../api'
 import { Icon } from '../Icon'
 import '../../schedulewheel.css'
@@ -54,8 +54,8 @@ export function HoldSendButton({
       className={`send-btn hold-send${holding ? ' is-holding' : ''}`}
       data-testid="message-send"
       aria-label="Send message"
-      aria-description={canSchedule ? 'Press and hold to schedule' : undefined}
-      title={canSchedule ? `${title} · hold to schedule` : title}
+      aria-description={canSchedule ? 'Press and hold for effects and scheduling' : undefined}
+      title={canSchedule ? `${title} · hold for effects or to schedule` : title}
       disabled={!canSend}
       style={{ ['--hold-ms' as string]: `${HOLD_MS}ms` }}
       onPointerDown={down}
@@ -188,11 +188,14 @@ export function ScheduleWheel({
   body,
   onClose,
   onScheduled,
+  top,
 }: {
   conversationId: number
   body: string
   onClose: () => void
   onScheduled: () => void
+  /** Shown above the wheel (send effects). */
+  top?: ReactNode
 }) {
   const today = useMemo(() => startOfDay(Date.now()), [])
   const dayLabels = useMemo(
@@ -253,7 +256,8 @@ export function ScheduleWheel({
   const summary = `${dayLabels[day]} at ${when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
 
   return (
-    <div className="sw-pop" ref={boxRef} role="dialog" aria-label="Schedule message" data-testid="schedule-wheel">
+    <div className="sw-pop" ref={boxRef} role="dialog" aria-label={top ? 'Send options' : 'Schedule message'} data-testid="schedule-wheel">
+      {top && <><div className="sw-head"><span className="sw-title">Send with an effect</span></div>{top}</>}
       <div className="sw-head">
         <span className="sw-title">Schedule message</span>
         <span className={`sw-summary${tooSoon ? ' is-bad' : ''}`}>{tooSoon ? 'That time has passed' : summary}</span>

@@ -15,7 +15,7 @@ import { SendFx } from '../chat/SendFx'
 import { loadThemeState, useThemeState } from '../themes/state'
 import { previewTokens } from '../themes/tokens'
 
-interface Entry { kind: GiftKind; id: string; name: string; what: string; price: number; owned: boolean; worn: boolean; pic: ReactNode; goal?: number; tier?: number }
+interface Entry { kind: GiftKind; id: string; name: string; what: string; price: number; owned: boolean; worn: boolean; pic: ReactNode; goal?: number; set?: string; tier?: number }
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 function FxDemo({ fx }: { fx: string }) {
@@ -70,7 +70,7 @@ export function ShopTab({ me, r, onClose }: { me: Me; r: Referrals; onClose: () 
   }
 
   const items = (kind: ItemKind, what: string, worn: (id: string, hex?: string) => boolean, pic: (x: Referrals['items'][number]) => ReactNode): Entry[] =>
-    r.items.filter((i) => i.kind === kind && !(gift && (i.goal || i.tier))).map((i) => ({ kind: kind as GiftKind, id: i.id, name: i.name, what, price: i.price, owned: i.owned, worn: worn(i.id), pic: pic(i), goal: i.goal, tier: i.tier }))
+    r.items.filter((i) => i.kind === kind && !(gift && (i.goal || i.tier || i.set))).map((i) => ({ kind: kind as GiftKind, id: i.id, name: i.name, what, price: i.price, owned: i.owned, worn: worn(i.id), pic: pic(i), goal: i.goal, tier: i.tier, set: i.set }))
   const themes: Entry[] = (state?.themes ?? []).filter((t) => !!t.price && (gift || !t.unlocked))
     .sort((a, b) => Number(b.requirement?.stat === 'shop') - Number(a.requirement?.stat === 'shop') || a.price! - b.price!)
     .map((t) => ({ kind: 'theme', id: t.id, name: t.name, what: 'A theme for the whole app', price: t.price!, owned: false, worn: false, pic: <span className="nx-shop-pic nx-shop-pic--theme" style={previewTokens(t.id, scheme) as CSSProperties} aria-hidden="true"><i /><i /></span> }))
@@ -107,13 +107,13 @@ export function ShopTab({ me, r, onClose }: { me: Me; r: Referrals; onClose: () 
           <h3>{s.title}</h3>
           <div className={s.wide ? 'nx-inv-colors' : s.title === 'Themes' ? 'nx-shop' : 'nx-inv-fx'} data-testid={`shop-${s.list[0].kind}`}>
             {s.list.map((e) => {
-              const status = gift ? `${e.price} credits` : e.worn ? 'On' : e.owned ? 'Owned' : e.goal ? 'Group goal' : e.tier ? `Have ${e.tier.toLocaleString()}, costs ${e.price.toLocaleString()}` : `${e.price} credits`
+              const status = gift ? `${e.price} credits` : e.worn ? 'On' : e.owned ? 'Owned' : e.goal ? 'Group goal' : e.set ? `${e.set} set` : e.tier ? `Have ${e.tier.toLocaleString()}, costs ${e.price.toLocaleString()}` : `${e.price} credits`
               const need = Math.max(e.price, e.tier ?? 0)
               const theme = e.kind === 'theme'
               return (
                 <button key={e.id} type="button" className={s.wide ? undefined : theme ? 'nx-shop-item' : 'nx-inv-fx-opt'} aria-pressed={gift ? undefined : e.worn} aria-label={`${e.name}, ${status}`}
                   disabled={busy} data-short={(gift || !e.owned) && r.credits < need ? '' : undefined} data-testid={theme ? `shop-theme-${e.id}` : `${e.kind}-${e.id}`}
-                  onClick={() => { if (e.goal && !e.owned) toast.info(`Get ${e.goal} people active in one of your groups in the same week to unlock this`); else if ((gift || !e.owned) && r.credits < need) { if (e.kind === 'sound') playTone(e.id as SoundTone, getNotifSettings().volume || 0.6); toast.info(`You need ${(need - r.credits).toLocaleString()} more credits for that`) } else void act(e) }}>
+                  onClick={() => { if (e.set && !e.owned) toast.info(`Trade in the ${e.set} set in Items to unlock this`); else if (e.goal && !e.owned) toast.info(`Get ${e.goal} people active in one of your groups in the same week to unlock this`); else if ((gift || !e.owned) && r.credits < need) { if (e.kind === 'sound') playTone(e.id as SoundTone, getNotifSettings().volume || 0.6); toast.info(`You need ${(need - r.credits).toLocaleString()} more credits for that`) } else void act(e) }}>
                   {e.kind === 'color' ? <>{e.pic}<span>{status}</span></> : s.wide ? <><strong>{e.name}</strong><span>{status}</span></>
                     : theme ? <>{e.pic}<span className="nx-shop-label"><strong>{e.name}</strong><span>{status}</span></span></>
                       : <><span className="nx-tile-pic">{e.pic}</span><strong>{e.name}</strong><span>{status}</span></>}

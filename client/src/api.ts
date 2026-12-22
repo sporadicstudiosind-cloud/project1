@@ -209,7 +209,7 @@ export const api = {
   sendMessage: (
     id: number,
     // ---- v3:COMPOSER ----
-    body: { body: string; replyToId?: number; attachment?: Attachment; clientId?: string },
+    body: { body: string; replyToId?: number; attachment?: Attachment; clientId?: string; fx?: string },
     // ---- end v3:COMPOSER ----
   ) => req<{ message: Message }>('POST', `/conversations/${id}/messages`, body),
   editMessage: (id: number, messageId: number, body: string) =>

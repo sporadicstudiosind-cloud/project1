@@ -31,7 +31,7 @@ function overview(io, me) {
     invitedBy: by ? toPublicUser(by) : null,
     earned, achievements: list,
     top: db.prepare(`SELECT u.*, SUM(l.amount) AS earned FROM credit_ledger l JOIN users u ON u.id = l.user_id
-      WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind != 'grant' AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`).all()
+      WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind NOT IN ('grant', 'sale') AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`).all()
       .map((u) => ({ user: toPublicUser(u), earned: u.earned })),
     effects: EFFECTS.map((id) => ({ id, price: EFFECT_PRICES[id], owned: owned.has(id) })),
     effect,
@@ -85,6 +85,7 @@ router.post('/api/referrals/item', requireAuth, validate(z.strictObject({ kind: 
   if (id && !itemOf(kind, id)) throw new HttpError(400, 'That is not in the shop');
   if (id && !ownsItem(me, kind, id)) {
     if (itemOf(kind, id).goal) throw new HttpError(403, 'That one is unlocked with a group goal');
+    if (itemOf(kind, id).set) throw new HttpError(403, 'That one is unlocked by trading in a set of items');
     if (!buy) throw new HttpError(403, 'You do not own that yet');
     if (!buyItem(me, kind, id)) throw new HttpError(402, itemOf(kind, id).tier ? 'You do not have enough credits for that tag yet' : 'Not enough credits. Invite a friend to earn more.');
   }

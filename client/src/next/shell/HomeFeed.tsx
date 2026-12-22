@@ -9,6 +9,7 @@ import { can } from '../../components/admin/access'
 import { hasConsoleSections } from '../../components/admin/AdminConsole'
 import { MegaphoneGlyph } from './icons'
 import { InviteCard } from './InviteSheet'
+import { FindCard } from './ItemsTab'
 import { HomeShop, OnlineNow } from './HomeShop'
 import { useServerMeta } from '../../components/shell/meta'
 
@@ -157,6 +158,7 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
         )}
       </header>
       <InviteCard onOpen={() => onAction({ kind: 'invite' })} />
+      <FindCard />
       {unread.length > 0 && (
         <section className="nx-home-sec">
           <h2>New for you <span className="nx-home-pill">{unread.length}</span></h2>

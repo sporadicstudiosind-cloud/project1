@@ -89,7 +89,7 @@ export const CREDIT_GOALS = [
   { id: 'cr2500', title: 'Credit Legend', emoji: '🏦', count: 2500 },
 ];
 export const ledgerOf = (userId) => db.prepare('SELECT kind, ref, amount FROM credit_ledger WHERE user_id = ?').all(userId);
-const earnedOf = (l) => l.reduce((n, x) => n + (x.kind === 'grant' ? 0 : Math.max(0, x.amount)), 0);
+const earnedOf = (l) => l.reduce((n, x) => n + (x.kind === 'grant' || x.kind === 'sale' ? 0 : Math.max(0, x.amount)), 0);
 
 export function achievements(userId) {
   let ledger = ledgerOf(userId);
@@ -159,7 +159,7 @@ export function giftInfo(kind, id) {
   if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
   const x = itemOf(kind, id);
   const label = { title: (n) => `the title "${n}"`, bubble: (n) => `${n} chat bubbles`, send: (n) => `the ${n} send animation`, sound: (n) => `the ${n} sound` }[kind];
-  return x && !x.goal ? { price: x.price, label: label(x.name) } : null;
+  return x && !x.goal && !x.set ? { price: x.price, label: label(x.name) } : null;
 }
 export function giveGift(from, to, kind, id) {
   const { price } = giftInfo(kind, id);

@@ -1,3 +1,5 @@
+import { SHOP_ITEMS } from '../cosmetics.js';
+import { ownsItem } from '../referrals.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db, tx, now } from '../db.js';
@@ -34,8 +36,8 @@ function parseId(value) {
   return n;
 }
 
-const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id, command)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const insertMsg = db.prepare(`INSERT INTO messages (conversation_id, user_id, body, reply_to_id, attachment_url, attachment_name, attachment_type, created_at, moderation_status, client_id, command, fx)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 const findMsg = db.prepare('SELECT * FROM messages WHERE id = ? AND conversation_id = ?');
 const replyTarget = db.prepare('SELECT conversation_id FROM messages WHERE id = ?');
 const findReaction = db.prepare('SELECT 1 AS hit FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?');
@@ -102,11 +104,15 @@ const attachmentSchema = z.object({
   name: z.string().trim().min(1).max(255),
   type: z.string().max(255),
 });
+/** Effects for a single message: two are free, the rest come with owning that send animation (the site owner has them all). */
+const FREE_FX = ['gentle', 'loud'];
+const ONE_FX = [...FREE_FX, ...Object.keys(SHOP_ITEMS.send)];
 const postSchema = z.object({
   body: z.string().trim().max(MESSAGE_MAX_LONG).default(''), // per-user cap (4000, or more with a perk) checked below
   replyToId: z.coerce.number().int().positive().nullable().optional(),
   attachment: attachmentSchema.nullable().optional(),
   clientId: z.string().trim().min(1).max(64).nullable().optional(),
+  fx: z.enum(ONE_FX).nullable().optional(), // one-off send effect
 });
 const editSchema = z.object({ body: z.string().trim().min(1).max(MESSAGE_MAX_LONG) });
 /** 400 unless the body fits this user's cap (longer_messages perk raises it). */
@@ -217,6 +223,8 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     if (!target || target.conversation_id !== convId) throw new HttpError(400, 'replyToId: not in this conversation');
   }
 
+  if (input.fx && !FREE_FX.includes(input.fx) && user.role !== 'owner' && !ownsItem(me, 'send', input.fx)) throw new HttpError(403, 'You do not own that effect yet');
+
   // Slow mode: group owner/admin, site admins and holders of the bypass_slow_mode perk are exempt.
   const exempt = (conv.type === 'group' && ['owner', 'admin'].includes(member.role)) || isSiteAdmin(user) || hasPerk(user.id, 'bypass_slow_mode');
   const slow = conv.slow_mode_seconds ?? 0;
@@ -256,7 +264,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     if (dup) return { id: dup.id, duplicate: true };
     const info = insertMsg.run(
       convId, me, body, replyToId ?? null,
-      attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId ?? null, fun?.command ?? null,
+      attachment?.url ?? null, attachment?.name ?? null, attachment?.type ?? null, t, status, clientId ?? null, fun?.command ?? null, input.fx ?? null,
     );
     const mid = Number(info.lastInsertRowid);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, convId);

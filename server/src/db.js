@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS blocks (
 // v3: chat + admin. Columns and tables used by routes/messages, conversations, users, features and admin.
 {
   const v3Msg = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  addCol('messages', v3Msg, 'fx', 'fx TEXT'); // one-off send effect
   addCol('messages', v3Msg, 'client_id', 'client_id TEXT');                       // sender-generated idempotency key
   const v3Mem = db.prepare('PRAGMA table_info(conversation_members)').all().map((c) => c.name);
   if (!v3Mem.includes('notify')) {
@@ -536,6 +537,20 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, kind, ref)
 ) WITHOUT ROWID;`);
+
+// ---- items ---- same as worker/migrations/0049_loot.sql (idempotent).
+db.exec(`CREATE TABLE IF NOT EXISTS loot (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  item TEXT NOT NULL,
+  source TEXT NOT NULL UNIQUE,
+  price INTEGER,
+  listed_at INTEGER,
+  mark TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_loot_owner ON loot(owner_id);
+CREATE INDEX IF NOT EXISTS idx_loot_market ON loot(listed_at) WHERE price IS NOT NULL;`);
 
 // ---- group invite links + goals ---- same as worker/migrations/0048_group_invites.sql (idempotent).
 addCol('conversations', db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name), 'invite_code', 'invite_code TEXT');

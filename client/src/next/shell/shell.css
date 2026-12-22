@@ -96,6 +96,7 @@
 .nx-special:hover { background: color-mix(in srgb, var(--ds-text) 6%, transparent); }
 .nx-special.is-active { background: var(--ds-accent-tint); }
 .nx-special-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--ds-surface-2); flex: none; }
+.nx-rule { height: 1px; margin: 8px 12px; border: 0; background: color-mix(in srgb, var(--ds-text) 10%, transparent); }
 .nx-special-label { flex: 1; font-weight: var(--ds-weight-medium); }
 .nx-archived-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: var(--ds-space-3); border: 0; background: transparent; color: var(--ds-text-muted); font: inherit; font-size: var(--ds-text-sm); cursor: pointer; border-radius: var(--ds-radius-1); }
 .nx-link { border: 0; background: transparent; color: var(--ds-accent-text); font: inherit; font-size: var(--ds-text-sm); padding: var(--ds-space-3); cursor: pointer; }

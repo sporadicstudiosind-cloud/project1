@@ -2,7 +2,7 @@
 // (item ids). Sounds are only owned: each device picks its own. Titles are a fixed list, so nobody can write their own.
 // Mirrored in server/src/cosmetics.js.
 export type ItemKind = 'title' | 'bubble' | 'send' | 'sound' | 'tag';
-export type Item = { name: string; price: number; hex?: string; goal?: number; tier?: number };
+export type Item = { name: string; price: number; hex?: string; goal?: number; set?: string; tier?: number };
 export const SHOP_ITEMS: Record<ItemKind, Record<string, Item>> = {
   title: {
     goose: { name: 'Silly Goose', price: 75 }, lurker: { name: 'Professional Lurker', price: 75 }, yapper: { name: 'Certified Yapper', price: 100 },
@@ -10,6 +10,9 @@ export const SHOP_ITEMS: Record<ItemKind, Record<string, Item>> = {
     snack: { name: 'Snack Dealer', price: 150 }, menace: { name: 'Group Chat Menace', price: 150 }, historian: { name: 'Meme Historian', price: 150 },
     main: { name: 'Main Character', price: 300 }, legend: { name: 'Local Legend', price: 400 },
     crew: { name: 'Inner Circle', price: 0, goal: 3 }, party: { name: 'Life of the Party', price: 0, goal: 20 }, // goal: unlocked by a group with this many active people, never sold
+    // set: earned by trading in a full set of items (loot).
+    snacklord: { name: 'Snack Lord', price: 0, set: 'Snacks' }, pondboss: { name: 'Pond Boss', price: 0, set: 'Pond' },
+    cadet: { name: 'Space Cadet', price: 0, set: 'Space' }, living: { name: 'Living Legend', price: 0, set: 'Legends' },
   },
   // Every bubble colour keeps white text readable (4.5:1 or better).
   bubble: {

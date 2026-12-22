@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Dialog, Icon, IconButton, Input, Popover, Switch, cx } from '../../ds'
 import { nameIn } from '../../conv'
@@ -14,6 +14,7 @@ import type { Attachment, Message } from '../../types'
 import { SuspendedBanner, useSuspendedUntil } from '../../components/moderation/suspension'
 import { useMentionAutocomplete } from '../../components/MentionPopup'
 import { EmojiPicker, useEmojiShortcodes } from '../../components/chat/EmojiPicker'
+import { FxPicker } from './SendFx'
 import { ScheduledChip } from '../../components/chat/Schedule'
 import { HoldSendButton, ScheduleWheel } from '../../components/chat/ScheduleWheel'
 import { VoiceRecorder } from '../../components/VoiceRecorder'
@@ -112,6 +113,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [gifOpen, setGifOpen] = useState(false)
   const [wheelOpen, setWheelOpen] = useState(false)
+  const closeWheel = useCallback(() => setWheelOpen(false), [])
   const [pollOpen, setPollOpen] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -264,13 +266,14 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
     actions.sendMessage(conversationId, input).catch((err: unknown) => setNotice(describeSendError(err)))
   }
 
-  const send = () => {
+  const send = (fx?: string) => {
     if (editing) { submitEdit(editing.messageId); return }
     if (!canSend) return
     const ready = staged.filter((s) => s.attachment)
     const batch: { input: SendInput; chip: Staged | null }[] =
       ready.length === 0 ? [{ input: { body }, chip: null }] : ready.map((s, i) => ({ input: { body: i === 0 ? body : '', attachment: s.attachment ?? undefined }, chip: s }))
     if (replyTo) batch[0].input.replyToId = replyTo.id
+    if (fx) batch[0].input.fx = fx
     setText('')
     setStaged([])
     setNotice(null)
@@ -465,11 +468,12 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           canSend={canSend || (!!editing && body.length > 0)}
           canSchedule={!!text.trim() && !off && editing === null && staged.length === 0}
           title={slowLeft > 0 ? `${slowKind === 'flood' ? 'Too fast' : 'Slow mode'}: ${slowLeft}s` : 'Send'}
-          onSend={send}
+          onSend={() => send()}
           onHold={() => setWheelOpen(true)}
         />
         {wheelOpen && (
-          <ScheduleWheel conversationId={conversationId} body={text} onClose={() => setWheelOpen(false)}
+          <ScheduleWheel conversationId={conversationId} body={text} onClose={closeWheel}
+            top={<FxPicker owner={appState.me?.role === 'owner'} onPick={(fx) => { setWheelOpen(false); if (fx) send(fx) }} />}
             onScheduled={() => { setText(''); setNotice(null); stopTyping() }} />
         )}
       </div>

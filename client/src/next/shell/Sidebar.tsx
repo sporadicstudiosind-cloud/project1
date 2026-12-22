@@ -496,34 +496,6 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
       </div>
 
       <div className="nx-convs" ref={listRef} onKeyDown={onListKey}>
-        {pinned.length > 0 && <div className="nx-section">Pinned</div>}
-        {pinned.length > 0 && <ul className="nx-ul" aria-label="Pinned conversations">{pinned.map((c) => row(c, true))}</ul>}
-        {folders.map((f) => (
-          <FolderBlock key={f.id} folder={f} rows={inFolder(f)} first={folders[0].id === f.id} last={folders[folders.length - 1].id === f.id}
-            dropping={dropFolder === f.id} dropProps={dropProps(f.id)} render={(c) => row(c, false)} filtering={!!q || tab !== 'all'} />
-        ))}
-        {others.length > 0 && (pinned.length > 0 || folders.length > 0) && <div className={`nx-section${dropFolder === 0 ? ' is-drop' : ''}`} {...dropProps(null)}>Chats</div>}
-        {others.length > 0 && <ul className="nx-ul" aria-label="Conversations">{others.map((c) => row(c, false))}</ul>}
-        {none && (
-          <div className="nx-empty">
-            <div className="nx-empty-title">{all.length === 0 ? 'Start a conversation' : 'Nothing to show'}</div>
-            <div className="nx-empty-body">{emptyText}</div>
-            {all.length === 0 && <button type="button" className="ds-btn ds-btn--primary ds-btn--sm" onClick={() => onDialog({ kind: 'newDm' })}>New direct message</button>}
-          </div>
-        )}
-        {!q && all.length > 0 && (
-          <button type="button" className="nx-folder-add" data-testid="folder-new" onClick={() => void newFolder()}>
-            <Icon name="plus" size={14} /> New category
-          </button>
-        )}
-        {archivedCount > 0 && (
-          <button type="button" className="nx-archived-toggle" data-testid="archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
-            <Icon name="chevron-right" size={14} style={{ transform: showArchived ? 'rotate(90deg)' : undefined }} />
-            Archived ({archivedCount})
-          </button>
-        )}
-        {archivedRows.length > 0 && <ul className="nx-ul" aria-label="Archived conversations">{archivedRows.map((c) => row(c, false))}</ul>}
-
         {box && (
           <button
             type="button"
@@ -553,6 +525,35 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             {general.unreadCount > 0 && <span data-testid="general-channel-unread" aria-hidden="true"><Badge kind="unread">{general.unreadCount}</Badge></span>}
           </button>
         )}
+        {(box || (general && !general.archived)) && all.length > 0 && <hr className="nx-rule" />}
+        {pinned.length > 0 && <div className="nx-section">Pinned</div>}
+        {pinned.length > 0 && <ul className="nx-ul" aria-label="Pinned conversations">{pinned.map((c) => row(c, true))}</ul>}
+        {folders.map((f) => (
+          <FolderBlock key={f.id} folder={f} rows={inFolder(f)} first={folders[0].id === f.id} last={folders[folders.length - 1].id === f.id}
+            dropping={dropFolder === f.id} dropProps={dropProps(f.id)} render={(c) => row(c, false)} filtering={!!q || tab !== 'all'} />
+        ))}
+        {others.length > 0 && (pinned.length > 0 || folders.length > 0) && <div className={`nx-section${dropFolder === 0 ? ' is-drop' : ''}`} {...dropProps(null)}>Chats</div>}
+        {others.length > 0 && <ul className="nx-ul" aria-label="Conversations">{others.map((c) => row(c, false))}</ul>}
+        {none && (
+          <div className="nx-empty">
+            <div className="nx-empty-title">{all.length === 0 ? 'Start a conversation' : 'Nothing to show'}</div>
+            <div className="nx-empty-body">{emptyText}</div>
+            {all.length === 0 && <button type="button" className="ds-btn ds-btn--primary ds-btn--sm" onClick={() => onDialog({ kind: 'newDm' })}>New direct message</button>}
+          </div>
+        )}
+        {!q && all.length > 0 && (
+          <button type="button" className="nx-folder-add" data-testid="folder-new" onClick={() => void newFolder()}>
+            <Icon name="plus" size={14} /> New category
+          </button>
+        )}
+        {archivedCount > 0 && (
+          <button type="button" className="nx-archived-toggle" data-testid="archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
+            <Icon name="chevron-right" size={14} style={{ transform: showArchived ? 'rotate(90deg)' : undefined }} />
+            Archived ({archivedCount})
+          </button>
+        )}
+        {archivedRows.length > 0 && <ul className="nx-ul" aria-label="Archived conversations">{archivedRows.map((c) => row(c, false))}</ul>}
+
         {general?.archived && (
           <button type="button" className="nx-link" data-testid="show-general" onClick={() => void setConversationPrefs(general.id, { archived: false }).catch((e) => toast.error(errorMessage(e)))}>
             Show #general

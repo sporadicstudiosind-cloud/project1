@@ -334,6 +334,8 @@ export interface Message {
   bookmarked?: boolean
   /** Number of messages whose reply_to_id is this message. */
   replyCount?: number
+  /** Send effect picked for just this message. */
+  fx?: string | null
   /** Client-generated id echoed back for the sender's optimistic reconciliation. */
   clientId?: string | null
   /** Optimistic send in flight (client only). Same type as the COMPOSER declaration, so both merge. */

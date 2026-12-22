@@ -240,6 +240,8 @@ interface SendInput {
   body: string
   replyToId?: number
   attachment?: Attachment
+  /** Send effect for just this message. */
+  fx?: string
 }
 
 /** Inputs of messages still pending or failed, keyed by clientId, so Retry re-sends the same request. */
@@ -288,6 +290,7 @@ function buildPending(conversationId: number, me: Me, clientId: string, input: S
     pinned: null,
     forwarded: false,
     clientId,
+    fx: input.fx ?? null,
     pending: true,
     failed: false,
     error: null,

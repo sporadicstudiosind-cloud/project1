@@ -13,6 +13,7 @@
   box-shadow: 0 30px 70px -28px light-dark(rgba(42, 31, 69, .5), rgba(0, 0, 0, .85));
   transform-origin: bottom right;
 }
+.sw-pop { max-height: calc(100dvh - 160px); overflow-y: auto; }
 .sw-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; padding: 0 4px; }
 .sw-title { font-family: var(--font-display); font-weight: 750; font-size: 16px; }
 .sw-summary { font-size: 13px; color: var(--accent-text); font-weight: 600; }

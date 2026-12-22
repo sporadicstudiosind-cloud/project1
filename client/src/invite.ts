@@ -20,7 +20,7 @@ export interface Referrals {
   effects: { id: EffectId; price: number; owned: boolean }[]
   effect: string | null
   colors: { id: string; hex: string; price: number; owned: boolean }[]
-  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean; /** Unlocked by a group with this many active people, never sold. */ goal?: number; /** Credits you must hold to get it. */ tier?: number }[]
+  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean; /** Unlocked by a group with this many active people, never sold. */ goal?: number; /** Earned by trading in this set of items. */ set?: string; /** Credits you must hold to get it. */ tier?: number }[]
   wearing: { title?: string; bubble?: string; send?: string; tag?: string }
   /** The name colour I wear (#rrggbb). */
   color: string | null
@@ -73,7 +73,7 @@ export const openGift = (userId: number) => { giftTarget = userId; openCredits('
 export async function buyTheme(theme: string) { set(await req<Referrals>('POST', '/referrals/theme', { theme })) }
 /** Opens the Credits sheet from anywhere (1.5+ design only: classic has no shop, so callers check hasShop). */
 export const CREDITS_EVENT = 'sillychat:credits'
-export type CreditsTab = 'invite' | 'shop' | 'goals' | 'top'
+export type CreditsTab = 'invite' | 'shop' | 'items' | 'goals' | 'top'
 export const openCredits = (tab: CreditsTab = 'shop') => { window.dispatchEvent(new CustomEvent<CreditsTab>(CREDITS_EVENT, { detail: tab })) }
 export const hasShop = () => document.querySelector('.nx-root') !== null
 export const inviteLink = (code: string) => `${location.origin}/?i=${code}`

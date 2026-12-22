@@ -8,6 +8,9 @@ export const SHOP_ITEMS = {
     snack: { name: 'Snack Dealer', price: 150 }, menace: { name: 'Group Chat Menace', price: 150 }, historian: { name: 'Meme Historian', price: 150 },
     main: { name: 'Main Character', price: 300 }, legend: { name: 'Local Legend', price: 400 },
     crew: { name: 'Inner Circle', price: 0, goal: 3 }, party: { name: 'Life of the Party', price: 0, goal: 20 }, // goal: unlocked by a group with this many active people, never sold
+    // set: earned by trading in a full set of items (loot).
+    snacklord: { name: 'Snack Lord', price: 0, set: 'Snacks' }, pondboss: { name: 'Pond Boss', price: 0, set: 'Pond' },
+    cadet: { name: 'Space Cadet', price: 0, set: 'Space' }, living: { name: 'Living Legend', price: 0, set: 'Legends' },
   },
   // Every bubble colour keeps white text readable (4.5:1 or better).
   bubble: {

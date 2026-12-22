@@ -38,9 +38,10 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   expect(await b.evaluate(async () => (await (await fetch('/api/referrals')).json()).credits)).toBe(50);
 
   await a.reload(); await expect(a.getByTestId('home-shop')).toBeVisible(); await expect(a.getByTestId('home-online')).toContainText('Newbie');
-  // Sidebar reads top to bottom: chats first, #general last (it was flipped by a CSS class shared with the chat list).
+  // Sidebar reads top to bottom: suggestion box, #general, then chats.
   const y = async (sel: string) => (await a.locator(sel).first().boundingBox())!.y;
-  expect(await y('.nx-convs .nx-ul')).toBeLessThan(await y('[data-testid="general-channel"]'));
+  expect(await y('[data-testid="suggestion-box"]')).toBeLessThan(await y('[data-testid="general-channel"]'));
+  expect(await y('[data-testid="general-channel"]')).toBeLessThan(await y('.nx-convs .nx-ul'));
   await a.waitForTimeout(700); await shot(a, 'home-after');
   await a.emulateMedia({ colorScheme: 'dark' }); await a.waitForTimeout(500); await shot(a, 'home-dark'); await a.emulateMedia({ colorScheme: 'light' });
   await b.waitForTimeout(300); await shot(b, 'phone-after');

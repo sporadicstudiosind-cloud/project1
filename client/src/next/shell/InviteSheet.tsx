@@ -5,6 +5,8 @@ import { copyText } from '../../components/admin/feat/clipboard'
 import { Avatar, Button, Icon, Sheet, Tabs } from '../../ds'
 import { currentSubscription, enablePush, fetchPushKey, pushSupport } from '../../push'
 import { getNotifSettings } from '../../notifications/settings'
+import { loadLoot, resetLoot } from '../../loot'
+import { ItemsTab } from './ItemsTab'
 import { inviteLink, loadReferrals, resetReferrals, useReferrals, type CreditsTab } from '../../invite'
 import { socket } from '../../socket'
 import type { Me, PublicUser } from '../../types'
@@ -123,14 +125,15 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
   const [qr, setQr] = useState(false)
   const [tab, setTab] = useState<string>(startTab)
 
-  useEffect(() => { resetReferrals() }, [me.id])
+  useEffect(() => { resetReferrals(); resetLoot() }, [me.id])
   useEffect(() => { if (open) setTab(startTab) }, [open, startTab])
   useEffect(() => { if (open) { setError(null); loadReferrals().catch((e) => setError(errorMessage(e))) } }, [open])
   // A friend joined or became active: say so, and refresh.
   useEffect(() => {
-    const on = (e: { kind: 'joined' | 'reward' | 'grant' | 'gift'; name: string; credits?: number; item?: string; theme?: boolean }) => {
+    const on = (e: { kind: 'joined' | 'reward' | 'grant' | 'gift' | 'sale'; name: string; credits?: number; item?: string; theme?: boolean }) => {
       if (e.theme) void loadThemeState(true).catch(() => undefined)
-      toast.success(e.kind === 'gift' ? `${e.name} gave you ${e.item}! It is in your shop.` : e.kind === 'grant' ? `You got ${e.credits?.toLocaleString()} credits from the owner` : e.kind === 'reward' ? `+${e.credits} credits: ${e.name} is chatting now` : `${e.name} joined from your invite`)
+      if (e.kind === 'sale') void loadLoot().catch(() => undefined)
+      toast.success(e.kind === 'sale' ? `${e.name} bought your ${e.item}: +${e.credits?.toLocaleString()} credits` : e.kind === 'gift' ? `${e.name} gave you ${e.item}! It is in your shop.` : e.kind === 'grant' ? `You got ${e.credits?.toLocaleString()} credits from the owner` : e.kind === 'reward' ? `+${e.credits} credits: ${e.name} is chatting now` : `${e.name} joined from your invite`)
       void loadReferrals().catch(() => undefined)
     }
     socket.on('referral:update', on)
@@ -146,10 +149,10 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
         {r && (
           <>
             <div className="nx-inv-balance"><strong data-testid="invite-credits">{r.credits.toLocaleString()}</strong><span>credits to spend<br />{r.earned.toLocaleString()} earned in total</span></div>
-            <Tabs aria-label="Credits" value={tab} onChange={setTab} tabs={[{ id: 'invite', label: 'Invite' }, { id: 'shop', label: 'Shop' }, { id: 'goals', label: 'Goals' }, { id: 'top', label: 'Ranks' }]} />
+            <Tabs aria-label="Credits" value={tab} onChange={setTab} tabs={[{ id: 'invite', label: 'Invite' }, { id: 'shop', label: 'Shop' }, { id: 'items', label: 'Items' }, { id: 'goals', label: 'Goals' }, { id: 'top', label: 'Ranks' }]} />
             {tab === 'invite' && (<>
             <section className="nx-inv-hero">
-              <p>You get <b>{r.rewards.inviter} credits</b> and your friend gets <b>{r.rewards.invitee}</b> once they've sent {r.rewards.messages} messages.</p>
+              <p>You get <b>{r.rewards.inviter} credits</b> and your friend gets <b>{r.rewards.invitee}</b> once they've sent {r.rewards.messages} messages. You also get a Legends item, which can't be found any other way, and an extra daily item whenever they chat.</p>
               <input className="nx-inv-link" readOnly value={link} aria-label="Your invite link" data-testid="invite-link" onFocus={(e) => e.currentTarget.select()} />
               <div className="nx-inv-actions">
                 <Button data-testid="invite-copy" onClick={() => void copyLink(r.code)}>Copy link</Button>
@@ -177,6 +180,7 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
 
             </>)}
             {tab === 'shop' && <ShopTab me={me} r={r} onClose={onClose} />}
+            {tab === 'items' && <ItemsTab r={r} onInvite={() => setTab('invite')} />}
             {tab === 'goals' && (
               <ul className="nx-inv-goals" data-testid="credits-goals">
                 {[...r.achievements].sort((a, b) => Number(a.done) - Number(b.done) || b.progress / b.count - a.progress / a.count).map((a) => (
