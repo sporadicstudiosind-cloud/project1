@@ -9,6 +9,7 @@ import { can } from '../../components/admin/access'
 import { hasConsoleSections } from '../../components/admin/AdminConsole'
 import { MegaphoneGlyph } from './icons'
 import { InviteCard } from './InviteSheet'
+import { HomeShop, OnlineNow } from './HomeShop'
 import { useServerMeta } from '../../components/shell/meta'
 
 /** "5m", "3h", "2d", else a short date. */
@@ -162,6 +163,8 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
           <div className="nx-feed">{unread.map((c, i) => <FeedCard key={c.id} conv={c} me={me} now={now} i={i} />)}</div>
         </section>
       )}
+      <OnlineNow list={all} meId={me.id} />
+      <HomeShop me={me} />
       <section className="nx-home-sec">
         <h2>Recent</h2>
         {recent.length ? (

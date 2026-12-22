@@ -37,7 +37,15 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   await b.reload(); await b.waitForTimeout(1500);
   expect(await b.evaluate(async () => (await (await fetch('/api/referrals')).json()).credits)).toBe(50);
 
-  await a.reload(); await a.getByTestId('more-menu').click(); await a.getByTestId('credits-button').click();
+  await a.reload(); await expect(a.getByTestId('home-shop')).toBeVisible(); await expect(a.getByTestId('home-online')).toContainText('Newbie');
+  // Sidebar reads top to bottom: chats first, #general last (it was flipped by a CSS class shared with the chat list).
+  const y = async (sel: string) => (await a.locator(sel).first().boundingBox())!.y;
+  expect(await y('.nx-convs .nx-ul')).toBeLessThan(await y('[data-testid="general-channel"]'));
+  await a.waitForTimeout(700); await shot(a, 'home-after');
+  await a.emulateMedia({ colorScheme: 'dark' }); await a.waitForTimeout(500); await shot(a, 'home-dark'); await a.emulateMedia({ colorScheme: 'light' });
+  await b.waitForTimeout(300); await shot(b, 'phone-after');
+  await a.getByTestId('wallet').click(); await expect(a.getByTestId('effect-gold')).toBeVisible(); await a.keyboard.press('Escape');
+  await a.getByTestId('more-menu').click(); await a.getByTestId('credits-button').click();
   await expect(a.getByTestId('invite-credits')).toHaveText(/^(12[5-9]|1[3-9]\d|[2-9]\d\d)$/);
   await a.getByRole('tab', { name: 'Shop' }).click(); await a.waitForTimeout(300); await shot(a, 'shop');
   await a.getByTestId('effect-glow').click(); await a.getByRole('button', { name: 'Get it' }).click();

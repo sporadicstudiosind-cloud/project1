@@ -6,14 +6,14 @@ import { Avatar, Button, Icon, Sheet, Tabs } from '../../ds'
 import { currentSubscription, enablePush, fetchPushKey, pushSupport } from '../../push'
 import { getNotifSettings } from '../../notifications/settings'
 import { openSettings } from '../../components/settings/SettingsLauncher'
-import { inviteLink, loadReferrals, resetReferrals, useReferrals, wearEffect, type EffectId } from '../../invite'
+import { inviteLink, loadReferrals, resetReferrals, useReferrals, wearEffect, type EffectId, type CreditsTab } from '../../invite'
 import { socket } from '../../socket'
 import type { Me, PublicUser } from '../../types'
 import { confirmDialog, toast } from '../../ui'
 import './invite.css'
 
 const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-const NAMES: Record<EffectId, string> = { glow: 'Glow', pulse: 'Pulse', ice: 'Ice', fire: 'Fire', rainbow: 'Rainbow', gold: 'Gold' }
+export const EFFECT_NAMES: Record<EffectId, string> = { glow: 'Glow', pulse: 'Pulse', ice: 'Ice', fire: 'Fire', rainbow: 'Rainbow', gold: 'Gold' }
 
 async function copyLink(code: string) {
   if (await copyText(inviteLink(code))) toast.success('Invite link copied')
@@ -117,14 +117,15 @@ export function InviteCard({ onOpen }: { onOpen: () => void }) {
 
 const STATUS = { pending: 'Joined, not chatting yet', rewarded: 'Active', same_device: 'Same device, no credits' } as const
 
-export function InviteSheet({ me, open, onClose }: { me: Me; open: boolean; onClose: () => void }) {
+export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me; open: boolean; startTab?: CreditsTab; onClose: () => void }) {
   const r = useReferrals()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [qr, setQr] = useState(false)
-  const [tab, setTab] = useState('invite')
+  const [tab, setTab] = useState<string>(startTab)
 
   useEffect(() => { resetReferrals() }, [me.id])
+  useEffect(() => { if (open) setTab(startTab) }, [open, startTab])
   useEffect(() => { if (open) { setError(null); loadReferrals().catch((e) => setError(errorMessage(e))) } }, [open])
   // A friend joined or became active: say so, and refresh.
   useEffect(() => {
@@ -140,7 +141,7 @@ export function InviteSheet({ me, open, onClose }: { me: Me; open: boolean; onCl
   const pick = async (id: EffectId | null) => {
     const e = r?.effects.find((x) => x.id === id)
     const buy = !!e && !e.owned
-    if (buy && !(await confirmDialog({ title: `Get ${NAMES[e.id]} for ${e.price} credits?`, body: 'It is yours to keep, and everyone sees it around your picture.', confirmLabel: 'Get it' }))) return
+    if (buy && !(await confirmDialog({ title: `Get ${EFFECT_NAMES[e.id]} for ${e.price} credits?`, body: 'It is yours to keep, and everyone sees it around your picture.', confirmLabel: 'Get it' }))) return
     setBusy(true)
     try { actions.applyUser(await wearEffect(id, buy)) } catch (err) { toast.error(errorMessage(err)) } finally { setBusy(false) }
   }
@@ -193,7 +194,7 @@ export function InviteSheet({ me, open, onClose }: { me: Me; open: boolean; onCl
                 {r.effects.map((e) => (
                   <button key={e.id} type="button" className="nx-inv-fx-opt" aria-pressed={r.effect === e.id} disabled={busy || (!e.owned && r.credits < e.price)} data-testid={`effect-${e.id}`} onClick={() => void pick(e.id)}>
                     <Avatar size="lg" name={me.displayName} src={me.avatarUrl ?? undefined} color={me.avatarColor} effect={e.id} />
-                    <strong>{NAMES[e.id]}</strong><span>{r.effect === e.id ? 'Wearing' : e.owned ? 'Owned' : `${e.price} credits`}</span>
+                    <strong>{EFFECT_NAMES[e.id]}</strong><span>{r.effect === e.id ? 'Wearing' : e.owned ? 'Owned' : `${e.price} credits`}</span>
                   </button>
                 ))}
               </div>

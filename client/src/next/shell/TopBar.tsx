@@ -4,6 +4,7 @@ import { openProfile } from '../../components/UserLink'
 import { openPanel } from '../../components/panel/panelState'
 import type { Conversation, Me } from '../../types'
 import { Avatar, Button, Icon, IconButton } from '../../ds'
+import { openCredits, useReferrals } from '../../invite'
 import type { Dialog } from '../../types'
 import { ChatActions } from './ChatDock'
 
@@ -23,6 +24,12 @@ interface Props {
   onDialog: (d: Dialog) => void
 }
 
+function Wallet() {
+  const r = useReferrals()
+  if (!r) return null
+  return <button type="button" className="nx-wallet" data-testid="wallet" aria-label={`Shop, ${r.credits} credits`} onClick={() => openCredits('shop')}><Icon name="crown" size={16} />{r.credits} <span>Shop</span></button>
+}
+
 /** Floating global top bar. Blends with the chat header: avatar, name, members online, search-in-chat, pinned count. */
 export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpand, onSearch, onPinned, onExitSpectate, blocked, staff, onDialog }: Props) {
   const state = useAppState()
@@ -32,7 +39,7 @@ export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpa
     <IconButton label="Show sidebar" className="nx-top-lead" data-testid="sidebar-expand" onClick={onExpand}><Icon name="chevron-right" size={20} /></IconButton>
   ) : null
 
-  if (!conv) return <header className="nx-topbar nx-liquid" data-testid="chat-header">{lead}<span className="nx-top-hello">Home</span></header>
+  if (!conv) return <header className="nx-topbar nx-liquid" data-testid="chat-header">{lead}<span className="nx-top-hello">Home</span><Wallet /></header>
 
   const title = convTitle(conv, me.id)
   const avatar = convAvatar(conv, me.id)

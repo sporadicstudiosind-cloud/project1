@@ -184,7 +184,7 @@ r.post('/register', async (c) => {
 
 // POST /api/auth/login
 r.post('/login', async (c) => {
-  rateLimit(c, 'login', 20, 'Too many login attempts, please try again later');
+  rateLimit(c, 'login', 60, 'Too many login attempts, please try again later');
   const { username, password } = await body(c, loginSchema);
   const user = await first<UserRow>(c.env.DB, 'SELECT * FROM users WHERE username = ? COLLATE NOCASE', username);
   // Always run one PBKDF2 verification so unknown usernames are not distinguishable by timing.

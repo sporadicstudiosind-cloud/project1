@@ -495,7 +495,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
         ))}
       </div>
 
-      <div className="nx-list" ref={listRef} onKeyDown={onListKey}>
+      <div className="nx-convs" ref={listRef} onKeyDown={onListKey}>
         {pinned.length > 0 && <div className="nx-section">Pinned</div>}
         {pinned.length > 0 && <ul className="nx-ul" aria-label="Pinned conversations">{pinned.map((c) => row(c, true))}</ul>}
         {folders.map((f) => (

@@ -47,4 +47,9 @@ export async function wearEffect(effect: EffectId | null, buy = false): Promise<
   return user
 }
 export async function buyTheme(theme: string) { set(await req<Referrals>('POST', '/referrals/theme', { theme })) }
+/** Opens the Credits sheet from anywhere (1.5+ design only: classic has no shop, so callers check hasShop). */
+export const CREDITS_EVENT = 'sillychat:credits'
+export type CreditsTab = 'invite' | 'shop' | 'goals' | 'top'
+export const openCredits = (tab: CreditsTab = 'shop') => { window.dispatchEvent(new CustomEvent<CreditsTab>(CREDITS_EVENT, { detail: tab })) }
+export const hasShop = () => document.querySelector('.nx-root') !== null
 export const inviteLink = (code: string) => `${location.origin}/?i=${code}`

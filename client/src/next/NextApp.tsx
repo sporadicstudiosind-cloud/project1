@@ -11,6 +11,7 @@ import { toast } from '../ui'
 import type { Dialog, Me } from '../types'
 import { OPEN_ADMIN_EVENT } from '../components/panel/panelEvents'
 import { ProfileLayer } from '../components/panel/ProfileCard'
+import { CREDITS_EVENT, type CreditsTab } from '../invite'
 import { useSettingsEvents } from '../components/settings/SettingsLauncher'
 import type { SettingsTab } from '../components/settings/tabs'
 import { readStoredTab } from '../components/sidebar/sidebarPrefs'
@@ -48,7 +49,7 @@ const AdminApp = lazy(() =>
 )
 interface AdminProps { me: Me; onClose: () => void; initialUserId?: number; initialTab?: string }
 
-type NextDialog = Dialog | { kind: 'pinned' } | { kind: 'notifs' }
+type NextDialog = Dialog | { kind: 'credits'; tab: CreditsTab } | { kind: 'pinned' } | { kind: 'notifs' }
 
 /** 1.4's motion setting is Auto/Full/Lite per device; 1.5 adds MAX. A stored 'sc-motion' (or a user field) wins. */
 function motionTier(me: Me): 'lite' | 'full' | 'max' {
@@ -125,6 +126,12 @@ export default function NextApp({ me }: { me: Me }) {
     window.addEventListener(SPECTATE_EVENT, onSpectate)
     window.addEventListener(VIEW_AS_EVENT, onViewAs)
     return () => { window.removeEventListener(SPECTATE_EVENT, onSpectate); window.removeEventListener(VIEW_AS_EVENT, onViewAs) }
+  }, [])
+
+  useEffect(() => {
+    const on = (e: Event) => { setSettings(null); setNavOpen(false); setDialog({ kind: 'credits', tab: (e as CustomEvent<CreditsTab>).detail }) }
+    window.addEventListener(CREDITS_EVENT, on)
+    return () => window.removeEventListener(CREDITS_EVENT, on)
   }, [])
 
   // A chat change closes the mobile slide-over.
@@ -210,7 +217,7 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
         {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}
         {dialog?.kind === 'discover' && <DiscoverDialog onClose={close} />}
-        <InviteSheet me={me} open={dialog?.kind === 'invite'} onClose={close} />
+        <InviteSheet me={me} open={dialog?.kind === 'invite' || dialog?.kind === 'credits'} startTab={dialog?.kind === 'credits' ? dialog.tab : 'invite'} onClose={close} />
         {dialog?.kind === 'search' && <SearchModal me={me} onClose={close} />}
         {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={close} />}
         {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={close} />}

@@ -1,3 +1,4 @@
+import { hasShop, openCredits } from '../../invite'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { VerifiedTick } from '../VerifiedTick'
 import { createPortal } from 'react-dom'
@@ -222,6 +223,11 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
             {error && <div className="form-error">{error}</div>}
 
             <div className="pc-actions">
+              {hasShop() && (isMe || (user.pfpEffect && user.pfpEffect !== me?.pfpEffect)) && (
+                <button type="button" className="btn ghost small" data-testid="profile-shop" onClick={() => { onClose(); openCredits('shop') }}>
+                  {isMe ? 'Picture effects' : 'Get this effect'}
+                </button>
+              )}
               {!isMe && (
                 <button
                   type="button"

@@ -1,3 +1,6 @@
+import { THEME_BY_ID } from '../../next/themes/data'
+import { hasShop } from '../../invite'
+import { openSettings } from '../settings/SettingsLauncher'
 import { useEffect, useState } from 'react'
 import { api, errorMessage, req } from '../../api'
 import { SWATCH } from '../../palette'
@@ -49,7 +52,8 @@ export function ChatThemePicker({ conv }: { conv: Conversation }) {
           Default
         </button>
         {options.map((o) => {
-          const sw = SWATCH[o.id] ?? SWATCH.bubblegum
+          const seed = THEME_BY_ID[o.id]?.light
+          const sw = SWATCH[o.id] ?? (seed ? [seed[0], seed[1], seed[3], seed[5]] : SWATCH.bubblegum)
           const active = current === o.id
           return (
             <button
@@ -69,6 +73,7 @@ export function ChatThemePicker({ conv }: { conv: Conversation }) {
           )
         })}
       </div>
+      {hasShop() && <button type="button" className="btn ghost small" style={{ marginTop: 10 }} data-testid="chat-theme-more" onClick={() => openSettings('appearance')}>Get more themes</button>}
     </section>
   )
 }

@@ -1,3 +1,4 @@
+import { hasShop, openCredits } from '../../invite'
 import { useEffect, useState, type FormEvent } from 'react'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
@@ -67,6 +68,7 @@ export function ProfileSection({ me }: { me: Me }) {
     <div className="settings-section-body">
       <h3 className="settings-h">Profile</h3>
       <AvatarUploader me={me} />
+      {hasShop() && <button type="button" className="btn ghost small" data-testid="settings-effects" style={{ justifySelf: 'start' }} onClick={() => openCredits('shop')}>Add a picture effect</button>}
       <form className="stack" onSubmit={save} data-testid="settings-profile-form">
         <label className="field">
           <span className="label">Display name</span>
