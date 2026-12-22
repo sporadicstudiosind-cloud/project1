@@ -1,6 +1,6 @@
 // The item economy: free daily finds, invite-only items, a member market and sets. Mirrored in worker/src/loot.ts.
 // Nothing random is ever paid for: finds are free, and on the market you see exactly what you buy.
-// Credits leave through the market fee; they enter through sets, which use the items up.
+// The market takes no fee: the seller gets the full price. Credits enter through sets, which use the items up.
 import crypto from 'node:crypto';
 import { db, now, tx } from './db.js';
 
@@ -14,9 +14,6 @@ export const SETS = {
 const SET_OF = Object.fromEntries(Object.entries(SETS).flatMap(([s, d]) => Object.keys(d.items).map((i) => [i, s])));
 export const lootName = (item) => { const [n, e] = SETS[SET_OF[item]].items[item]; return `${e} ${n}`; };
 export const capOf = (item) => SETS[SET_OF[item]].cap;
-export const FEE = 0.1;
-/** What the seller gets. */
-export const netOf = (price) => price - Math.max(1, Math.ceil(price * FEE));
 
 export const CHAT_NEEDED = 5; // messages today for a find
 export const FRIEND_NEEDED = 3; // messages today for an invited friend to count
@@ -91,10 +88,10 @@ export const buyLoot = (me, id, price) => tx(() => {
   const it = get(`SELECT l.item, l.owner_id FROM loot l JOIN users u ON u.id = l.owner_id WHERE l.id = ?2 AND l.price = ?3 AND l.owner_id != ?1 AND ${VISIBLE}`, me, id, price);
   if (!it) return 'gone';
   if (get('SELECT COALESCE(SUM(amount), 0) AS n FROM credit_ledger WHERE user_id = ?', me).n < price) return 'poor';
-  const mark = crypto.randomUUID(), net = netOf(price);
+  const mark = crypto.randomUUID();
   run('UPDATE loot SET owner_id = ?, price = NULL, listed_at = NULL, mark = ? WHERE id = ?', me, mark, id);
-  pay(me, 'buy', mark, -price); pay(it.owner_id, 'sale', mark, net);
-  return { seller: it.owner_id, item: it.item, net };
+  pay(me, 'buy', mark, -price); pay(it.owner_id, 'sale', mark, price);
+  return { seller: it.owner_id, item: it.item };
 });
 
 /** Trades in one of each item in a set for credits and the set's title. The items are used up. */

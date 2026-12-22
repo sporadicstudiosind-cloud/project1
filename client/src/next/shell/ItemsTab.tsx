@@ -48,7 +48,7 @@ export function ItemsTab({ r, onInvite }: { r: Referrals; onInvite: () => void }
   const sell = async (item: string) => {
     const info = itemInfo(l, item)!, one = mine(item).find((x) => x.price === null)
     if (!one) return
-    const raw = await promptDialog({ title: `Sell ${info.name}`, label: `Price in credits (up to ${info.set.cap.toLocaleString()}, the market keeps 10%)`, placeholder: String(Math.round(info.set.cap / 2)), confirmLabel: 'Put up for sale', testid: 'sell-price' })
+    const raw = await promptDialog({ title: `Sell ${info.name}`, label: `Price in credits (up to ${info.set.cap.toLocaleString()})`, placeholder: String(Math.round(info.set.cap / 2)), confirmLabel: 'Put up for sale', testid: 'sell-price' })
     if (raw === null) return
     const price = Number(raw.replace(/[\s,]/g, ''))
     if (!Number.isInteger(price) || price < 2 || price > info.set.cap) { toast.error(`Pick a whole number from 2 to ${info.set.cap.toLocaleString()}`); return }

@@ -32,7 +32,7 @@ test('items, market and send effects', async ({ browser }) => {
   await a.evaluate(() => window.dispatchEvent(new CustomEvent('sillychat:credits', { detail: 'items' })));
   const buy = a.locator('[data-testid^="buy-"]').first(); await buy.scrollIntoViewIfNeeded(); await a.waitForTimeout(400); await shot(a, 'loot-items');
   await buy.click(); await a.getByRole('button', { name: 'Buy', exact: true }).click(); await expect(a.getByText(/is yours/)).toBeVisible();
-  await expect(b.getByText(/bought your .*\+36 credits/)).toBeVisible();
+  await expect(b.getByText(/bought your .*\+40 credits/)).toBeVisible();
   await a.keyboard.press('Escape');
 
   // Hold to send with an effect. The owner has them all; Trader only has the free two.

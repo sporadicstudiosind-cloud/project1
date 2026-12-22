@@ -29,7 +29,7 @@ router.post('/api/loot/buy', requireAuth, validate(z.strictObject({ id, price: i
   if (done === 'poor') throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
   const io = req.app.get('io');
   const name = db.prepare('SELECT display_name FROM users WHERE id = ?').get(req.user.id).display_name;
-  if (io) emitToUser(io, done.seller, 'referral:update', { kind: 'sale', name, credits: done.net, item: lootName(done.item) });
+  if (io) emitToUser(io, done.seller, 'referral:update', { kind: 'sale', name, credits: req.body.price, item: lootName(done.item) });
   res.json(lootState(req.user.id));
 });
 router.post('/api/loot/set', requireAuth, validate(z.strictObject({ set: z.enum(Object.keys(SETS)) })), (req, res) => {

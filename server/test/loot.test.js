@@ -47,7 +47,7 @@ for (const [name, L] of Object.entries(impls)) describe(`items (${name})`, () =>
     expect(await L.claimLoot(b.id)).toHaveLength(2); // today's find + one for being invited
   });
 
-  it('moves an item and the credits together, minus the fee, and only once', async () => {
+  it('moves an item and the credits together at the full price, and only once', async () => {
     const [s, b, poor] = [await join(), await join(), await join()];
     const id = give(s.id, 'duck'); fund(b.id, 250);
     const start = (await s.agent.get('/api/referrals')).body.earned, had = bal(s.id);
@@ -58,9 +58,9 @@ for (const [name, L] of Object.entries(impls)) describe(`items (${name})`, () =>
     expect(await L.buyLoot(poor.id, id, 100)).toBe('poor');
     expect(await L.buyLoot(b.id, id, 1)).toBe('gone');
     expect(await L.buyLoot(s.id, id, 100)).toBe('gone');
-    expect(await L.buyLoot(b.id, id, 100)).toEqual({ seller: s.id, item: 'duck', net: 90 });
+    expect(await L.buyLoot(b.id, id, 100)).toEqual({ seller: s.id, item: 'duck' });
     expect(await L.buyLoot(b.id, id, 100)).toBe('gone');
-    expect([bal(s.id), bal(b.id), bal(poor.id), owner(id)]).toEqual([had + 90, 150, 0, b.id]);
+    expect([bal(s.id), bal(b.id), bal(poor.id), owner(id)]).toEqual([had + 100, 150, 0, b.id]);
     // Sales do not count as earned, so trading with yourself cannot climb the ranks.
     expect((await s.agent.get('/api/referrals')).body.earned).toBe(start);
     // Blocked people do not see each other's items.

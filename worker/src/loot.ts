@@ -1,6 +1,6 @@
 // The item economy: free daily finds, invite-only items, a member market and sets. Mirrored in server/src/loot.js.
 // Nothing random is ever paid for: finds are free, and on the market you see exactly what you buy.
-// Credits leave through the market fee; they enter through sets, which use the items up.
+// The market takes no fee: the seller gets the full price. Credits enter through sets, which use the items up.
 import type { Env } from './env';
 import { all, batch, first, now, run, stmt } from './db';
 
@@ -15,9 +15,6 @@ export const SETS: Record<string, SetDef> = {
 const SET_OF: Record<string, string> = Object.fromEntries(Object.entries(SETS).flatMap(([s, d]) => Object.keys(d.items).map((i) => [i, s])));
 export const lootName = (item: string) => { const [n, e] = SETS[SET_OF[item]].items[item]; return `${e} ${n}`; };
 export const capOf = (item: string) => SETS[SET_OF[item]].cap;
-export const FEE = 0.1;
-/** What the seller gets. */
-export const netOf = (price: number) => price - Math.max(1, Math.ceil(price * FEE));
 
 export const CHAT_NEEDED = 5; // messages today for a find
 export const FRIEND_NEEDED = 3; // messages today for an invited friend to count
@@ -89,19 +86,19 @@ export async function sellLoot(env: Env, me: number, id: number, price: number |
 }
 
 /** One transaction: the item moves only if it is still for sale at the price shown and the buyer can pay; the credits follow the item. */
-export async function buyLoot(env: Env, me: number, id: number, price: number): Promise<{ seller: number; item: string; net: number } | 'gone' | 'poor'> {
+export async function buyLoot(env: Env, me: number, id: number, price: number): Promise<{ seller: number; item: string } | 'gone' | 'poor'> {
   const it = await first<{ item: string; owner_id: number }>(env.DB, `SELECT l.item, l.owner_id FROM loot l JOIN users u ON u.id = l.owner_id WHERE l.id = ?2 AND l.price = ?3 AND l.owner_id != ?1
     AND u.banned_at IS NULL AND u.name_held_at IS NULL AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ?1 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?1))`, me, id, price);
   if (!it) return 'gone';
-  const mark = crypto.randomUUID(), t = now(), net = netOf(price);
+  const mark = crypto.randomUUID(), t = now();
   const pay = 'INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM loot WHERE id = ?6 AND mark = ?3)';
   const [moved] = await batch(env.DB, [
     stmt(env.DB, `UPDATE loot SET owner_id = ?1, price = NULL, listed_at = NULL, mark = ?2 WHERE id = ?3 AND price = ?4 AND owner_id = ?5
       AND (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?4`, me, mark, id, price, it.owner_id),
     stmt(env.DB, pay, me, 'buy', mark, -price, t, id),
-    stmt(env.DB, pay, it.owner_id, 'sale', mark, net, t, id),
+    stmt(env.DB, pay, it.owner_id, 'sale', mark, price, t, id),
   ]);
-  if (moved.meta.changes) return { seller: it.owner_id, item: it.item, net };
+  if (moved.meta.changes) return { seller: it.owner_id, item: it.item };
   return (await first(env.DB, 'SELECT 1 AS x FROM loot WHERE id = ? AND price = ? AND owner_id = ?', id, price, it.owner_id)) ? 'poor' : 'gone';
 }
 

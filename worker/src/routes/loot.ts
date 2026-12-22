@@ -31,7 +31,7 @@ r.post('/api/loot/buy', requireAuth, async (c) => {
   const done = await buyLoot(c.env, u.id, x.id, x.price);
   if (done === 'gone') throw new HttpError(409, 'Someone else got it, or the price changed');
   if (done === 'poor') throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
-  later(c, emitToUser(c.env, done.seller, 'referral:update', { kind: 'sale', name: u.display_name, credits: done.net, item: lootName(done.item) }));
+  later(c, emitToUser(c.env, done.seller, 'referral:update', { kind: 'sale', name: u.display_name, credits: x.price, item: lootName(done.item) }));
   return state(c);
 });
 r.post('/api/loot/set', requireAuth, async (c) => {
