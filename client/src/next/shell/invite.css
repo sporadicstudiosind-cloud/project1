@@ -68,3 +68,6 @@
 .nx-crew-n { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--ds-surface-2); color: var(--ds-text-muted); font-weight: 800; }
 [data-done] > .nx-crew-n { background: var(--ds-accent); color: var(--ds-on-accent, #fff); }
 .nx-empty .ds-btn { margin-top: 12px; }
+.nx-crew-add { margin-top: 14px; }
+.nx-crew-add h3 { margin: 0 0 6px; font-size: var(--ds-text-md, 16px); }
+.nx-crew-add .input { width: 100%; }

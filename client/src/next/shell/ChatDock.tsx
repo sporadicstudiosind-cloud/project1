@@ -8,6 +8,7 @@ import type { Conversation, Dialog } from '../../types'
 import { toast } from '../../ui'
 import { Badge, Icon, IconButton } from '../../ds'
 import { ConvMenuFloat, openChatTheme } from './convActions'
+import { openAddPeople } from './GroupCrew'
 import { CallButton } from './CallBar'
 import { BookmarkGlyph, InfoGlyph } from './icons'
 
@@ -30,6 +31,7 @@ export function ChatActions({ conv, meId, blocked, staff, mobile, onDialog, onPi
   return (
     <div className="nx-top-actions">
       <CallButton conv={conv} />
+      {!mobile && isGroup && b('add-people', 'Add people', <Icon name="plus" size={20} />, openAddPeople)}
       {b('chat-search', 'Search messages', <Icon name="search" size={20} />, () => onDialog({ kind: 'search' }))}
       {(!mobile || pins > 0) && b('pinned-count', pins > 0 ? `Pinned messages, ${pins}` : 'Pinned messages', <Icon name="pin" size={20} />, onPinned, pins > 0 && <span className="nx-pin-badge"><Badge kind="soft">{pins}</Badge></span>)}
       {!mobile && b('dock-saved', 'Saved messages', <BookmarkGlyph size={20} />, () => onDialog({ kind: 'saved' }))}
@@ -41,7 +43,7 @@ export function ChatActions({ conv, meId, blocked, staff, mobile, onDialog, onPi
       {/* Phones: tapping the chat name opens the details. */}
       {!mobile && b('panel-toggle', panel.open ? 'Hide details' : 'Chat details', <InfoGlyph size={20} />, () => togglePanel(), undefined, panel.open)}
       <IconButton label="More" data-testid="chat-menu" className="nx-act" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m ? null : el)) }}><Icon name="more" size={20} /></IconButton>
-      {menu && <ConvMenuFloat anchor={menu} onClose={() => setMenu(null)} conv={conv} meId={meId} blocked={blocked} staff={staff} variant="header" onDetails={() => openPanel('info')} />}
+      {menu && <ConvMenuFloat anchor={menu} onClose={() => setMenu(null)} conv={conv} meId={meId} blocked={blocked} staff={staff} variant="header" extra={mobile && isGroup ? [{ id: 'add', label: 'Add people', icon: <Icon name="plus" size={16} />, testid: 'conv-add-people', onSelect: openAddPeople }] : undefined} onDetails={() => openPanel('info')} />}
     </div>
   )
 }

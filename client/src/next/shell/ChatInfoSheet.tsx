@@ -15,7 +15,7 @@ import { toast } from '../../ui'
 import { Button, Icon, Sheet, Tabs } from '../../ds'
 import { leaveGroup, openChatTheme } from './convActions'
 import { toggleBlockUser } from '../../components/ConvMenu'
-import { GroupCrew } from './GroupCrew'
+import { AddPeople, GroupCrew } from './GroupCrew'
 import { ArchiveGlyph } from './icons'
 import '../../components/panel/panel.css'
 
@@ -73,7 +73,7 @@ export function ChatInfoSheet({ conv, meId, blocked, staff, onGroupSettings }: {
   )
 
   const tabs = [
-    { id: 'info', label: 'Info', content: <>{actionsBar}{isGroup && <GroupCrew conv={conv} />}<InfoTab conv={conv} meId={meId} /></> },
+    { id: 'info', label: 'Info', content: <>{actionsBar}{isGroup && <><AddPeople conv={conv} /><GroupCrew conv={conv} /></>}<InfoTab conv={conv} meId={meId} /></> },
     { id: 'media', label: 'Media & files', content: <MediaTab conversationId={conv.id} /> },
     { id: 'starred', label: 'Starred', content: <StarredTab conversationId={conv.id} meId={meId} /> },
     ...(threadOpen && panel.thread

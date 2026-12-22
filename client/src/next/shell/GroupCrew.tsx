@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
-import { errorMessage } from '../../api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { actions } from '../../actions'
+import { api, errorMessage } from '../../api'
 import { copyText } from '../../components/admin/feat/clipboard'
+import { openPanel } from '../../components/panel/panelState'
+import { UserResults } from '../../components/UserResults'
+import { useUserSearch } from '../../hooks'
 import { fetchCrew, groupLink, setGroupLink, type Crew } from '../../groupInvite'
 import type { Conversation } from '../../types'
 import { confirmDialog, toast } from '../../ui'
@@ -46,6 +50,45 @@ export function EmptyGroupInvite({ conv }: { conv: Conversation }) {
   return crew && <InviteButton conv={conv} crew={crew} onCode={(code) => setCrew({ ...crew, code })} />
 }
 
+// "Add people" in the top bar opens the chat info at the picker, whether or not the panel is already open.
+const ADD_EVENT = 'sillychat:add-people'
+let wantAdd = false
+export function openAddPeople() { wantAdd = true; openPanel('info'); window.dispatchEvent(new Event(ADD_EVENT)) }
+
+/** Chat info, top of a group: search someone and tap to add them (owner and admins). Everyone else has the link below. */
+export function AddPeople({ conv }: { conv: Conversation }) {
+  const search = useUserSearch()
+  const box = useRef<HTMLElement>(null)
+  const [busy, setBusy] = useState(false)
+  const can = conv.myRole === 'owner' || conv.myRole === 'admin'
+  const memberIds = useMemo(() => conv.members.map((m) => m.id), [conv.members])
+  useEffect(() => {
+    const go = () => {
+      if (!wantAdd) return
+      wantAdd = false
+      box.current?.scrollIntoView({ block: 'start' })
+      box.current?.querySelector('input')?.focus()
+    }
+    const t = window.setTimeout(go, 60) // after the sheet has taken focus
+    window.addEventListener(ADD_EVENT, go)
+    return () => { window.clearTimeout(t); window.removeEventListener(ADD_EVENT, go) }
+  }, [])
+  const add = async (id: number, name: string) => {
+    if (busy) return
+    setBusy(true)
+    try { actions.upsertConversation((await api.addMembers(conv.id, [id])).conversation); search.setQuery(''); toast.success(`${name} is in the group`) } catch (e) { fail(e) } finally { setBusy(false) }
+  }
+  return (
+    <section className="nx-crew-add" ref={box}>
+      <h3>Add people</h3>
+      {can ? <>
+        <input className="input" type="search" data-testid="crew-add-search" placeholder="Search by name" aria-label="Search people to add" value={search.query} onChange={(e) => search.setQuery(e.target.value)} />
+        {search.query.trim() && <UserResults query={search.query} results={search.results} loading={search.loading} excludeIds={memberIds} onPick={(u) => void add(u.id, u.displayName)} />}
+      </> : <p className="nx-muted-text">Only the owner and admins can add people directly. You can still share the group link below if it is on.</p>}
+    </section>
+  )
+}
+
 /** Chat info: the group's link and its weekly goals. */
 export function GroupCrew({ conv }: { conv: Conversation }) {
   const { crew, setCrew, error, load } = useCrew(conv.id)
@@ -63,7 +106,7 @@ export function GroupCrew({ conv }: { conv: Conversation }) {
   return (
     <div className="nx-crew" data-testid="group-crew">
       <section>
-        <h3>Invite people</h3>
+        <h3>Invite with a link</h3>
         <p className="nx-muted-text">{crew.code ? 'Anyone with this link can join, even without an account yet. You get the usual invite credits for new people.'
           : crew.canManage ? 'Make a link anyone can join with, even without an account yet.' : 'The group link is off. The owner or an admin can turn it on.'}</p>
         {crew.code && <input className="nx-inv-link" readOnly value={groupLink(crew.code, crew.ref)} aria-label="Group link" data-testid="group-link" onFocus={(e) => e.currentTarget.select()} />}

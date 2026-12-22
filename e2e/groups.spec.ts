@@ -52,6 +52,19 @@ test('group link, joining, goals and removal', async ({ browser }) => {
   expect((await call(a, 'DELETE', `/conversations/${conv.id}/members/${kicked}`)).status).toBe(204);
   expect((await call(people[0], 'POST', `/group-invites/${crew.code}`)).status).toBe(403);
   expect((await call(a, 'POST', `/conversations/${conv.id}/members`, { userIds: [kicked] })).status).toBe(200);
+  // The same in the UI: top bar button -> search -> tap.
+  expect((await call(a, 'DELETE', `/conversations/${conv.id}/members/${kicked}`)).status).toBe(204);
+  await a.keyboard.press('Escape'); await a.getByTestId('add-people').click();
+  await expect(a.getByTestId('crew-add-search')).toBeFocused();
+  await a.getByTestId('crew-add-search').fill((await call(people[0], 'GET', '/auth/me')).body.user.username);
+  await a.locator('.nx-crew-add').getByText('Pal 0').first().click();
+  await expect(a.getByText('Pal 0 is in the group')).toBeVisible(); await shot(a, 'group-add');
+  await people[0].reload(); await people[0].waitForTimeout(1200);
+  await people[0].evaluate((n) => [...document.querySelectorAll<HTMLElement>('.nx-convs button')].find((x) => x.textContent?.includes(n))?.click(), groupName);
+  // Phones: in the menu, so the group name keeps its room. Plain members are told who can add.
+  await people[0].getByTestId('chat-menu').click(); await people[0].getByTestId('conv-add-people').click();
+  await expect(people[0].getByText('Only the owner and admins can add people directly')).toBeInViewport(); await people[0].waitForTimeout(400); await shot(people[0], 'group-phone');
+  await people[0].keyboard.press('Escape');
   // An existing account is asked first, and leaving by choice does not ban.
   const other = (await call(people[1], 'GET', '/auth/me')).body.user.id as number;
   expect((await call(people[1], 'DELETE', `/conversations/${conv.id}/members/${other}`)).status).toBe(204);
