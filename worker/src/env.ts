@@ -33,6 +33,8 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;        // default: the site origin
   KLIPY_API_KEY?: string;        // GIF search key (fallback when the admin has not set one)
+  TURN_KEY_ID?: string;          // Cloudflare Realtime TURN key (secrets); voice calls are off when either is missing
+  TURN_KEY_TOKEN?: string;
   KLIPY_BASE_URL?: string;       // tests / local fake; default https://api.klipy.com
 }
 

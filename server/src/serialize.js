@@ -35,6 +35,8 @@ export const deletedAuthor = () => ({
 });
 
 /** `reveal`: the account itself and staff views (admin panel) see the real name of a name-held account. */
+/** A role's name colour wins over one bought in the shop. */
+const withNameColor = (roles, u) => ({ ...roles, nameColor: roles.nameColor ?? u.name_color ?? null });
 export function toPublicUser(u, { reveal = false } = {}) {
   if (!u) return null;
   if (isNameHeld(u) && !reveal) return hiddenUser(u);
@@ -45,7 +47,7 @@ export function toPublicUser(u, { reveal = false } = {}) {
     role: u.role ?? 'user', customStatus: customStatusOf(u),
     bannerColor: u.banner_color ?? null, // ---- prefs ----
     pfpEffect: u.pfp_effect ?? null, // avatar effect: bought with invite credits
-    ...publicCustomRoles(u.id), // customRoles (badges, highest first) + nameColor
+    ...withNameColor(publicCustomRoles(u.id), u), // customRoles (badges, highest first) + nameColor
   };
 }
 export const toMe = (u) => ({

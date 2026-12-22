@@ -1,3 +1,5 @@
+import voiceRoutes from './routes/voice';
+import { voiceConfigured } from './voice';
 import { Hono } from 'hono';
 import type { AppEnv, Env } from './env';
 import { HttpError, tokenFromRequest, later, type Ctx } from './http';
@@ -30,7 +32,7 @@ import { THEME_IDS } from './themes';
 import themeRoutes from './routes/themes';
 import suggestionRoutes from './routes/suggestions'; // ---- algo ----
 import adminXRoutes from './routes/admin-x'; // ---- 1.5 admin ----
-import { siteGate, markDbLimit, restingPageFor } from './site-control'; // ---- 1.5 site control ----
+import { siteGate, markDbLimit, restingPageFor, getSite } from './site-control'; // ---- 1.5 site control ----
 import announcementRoutes, { announcementAdminRoutes } from './routes/announcements'; // ---- announcements ----
 
 export { ChatHub } from './hub';
@@ -131,6 +133,7 @@ app.get('/api/meta', async (c) => {
     welcomeMessage: s.welcome_message ?? '',
     maintenance: maintenanceOf(s),
     realtime: 'ws',
+    callsEnabled: voiceConfigured(c.env) && !(await getSite(c.env)).killSwitches.calls,
     pushEnabled: !!vapidConfig(c.env, new URL(c.req.url).origin),
   });
 });
@@ -143,6 +146,7 @@ app.route('/', suggestionRoutes); // ---- algo ---- full paths: /api/conversatio
 app.route('/api/conversations/:id/messages', messageRoutes);
 app.route('/api/conversations', conversationRoutes);
 app.route('/api/push', pushRoutes);
+app.route('/', voiceRoutes);
 app.route('/api/uploads', uploadRoutes);
 app.route('/', emojiRoutes); // ---- emoji ---- GET /api/emoji, POST/DELETE /api/admin/emoji (before the admin router)
 app.route('/api/admin/conversations', adminConversationRoutes); // list filters + detail view; unmatched paths fall through

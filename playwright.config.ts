@@ -45,7 +45,7 @@ export default defineConfig({
       // The e2e database is deleted on every run so tests start from a clean state.
       command:
         'rm -f /tmp/claude-0/sc-e2e.db* && mkdir -p /tmp/claude-0/sc-e2e-uploads && npm run build -w client && ' +
-        `PORT=${PORT} NODE_ENV=test DB_PATH=/tmp/claude-0/sc-e2e.db UPLOAD_DIR=/tmp/claude-0/sc-e2e-uploads JWT_SECRET=e2e ` +
+        `PORT=${PORT} NODE_ENV=test DB_PATH=/tmp/claude-0/sc-e2e.db UPLOAD_DIR=/tmp/claude-0/sc-e2e-uploads JWT_SECRET=e2e VOICE_DIRECT=1 ` +
         `OPENROUTER_BASE_URL=http://localhost:${FAKE_OR_PORT} node --no-warnings server/src/index.js`,
       url: `http://localhost:${PORT}/api/health`,
       reuseExistingServer: false,

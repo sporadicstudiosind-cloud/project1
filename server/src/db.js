@@ -517,6 +517,7 @@ CREATE INDEX IF NOT EXISTS idx_chat_folders_user ON chat_folders(user_id, positi
 // ---- referrals + credits ---- same as worker/migrations/0045_referrals.sql (idempotent).
 addCol('users', db.prepare('PRAGMA table_info(users)').all().map((c) => c.name), 'ref_code', 'ref_code TEXT');
 addCol('users', db.prepare('PRAGMA table_info(users)').all().map((c) => c.name), 'pfp_effect', 'pfp_effect TEXT');
+addCol('users', db.prepare('PRAGMA table_info(users)').all().map((c) => c.name), 'name_color', 'name_color TEXT');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ref_code ON users(ref_code) WHERE ref_code IS NOT NULL;
 CREATE TABLE IF NOT EXISTS referrals (
   invitee_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

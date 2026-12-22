@@ -415,12 +415,17 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 @keyframes ds-mono-bop { 30% { transform: scale(1.18) rotate(-6deg); } 60% { transform: scale(.94) rotate(3deg); } }
 [data-motion="lite"] .ds-avatar--mono:hover > span[aria-hidden] { animation: none; }
 /* Grantable profile-picture effects */
-.ds-avatar[data-fx]::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; z-index: -1; }
+/* A ring around the picture: the middle is cut out, so a monogram stays visible too. */
+.ds-avatar[data-fx]::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none; z-index: -1; -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); }
 .ds-avatar[data-fx="glow"] { box-shadow: 0 0 0 2px var(--ds-surface), 0 0 14px 3px color-mix(in srgb, var(--ds-accent) 70%, transparent); }
 .ds-avatar[data-fx="rainbow"]::after { background: conic-gradient(#ff5f6d, #ffc371, #47e891, #22d3ee, #7b5cff, #ff5f6d); animation: ds-fx-spin 3s linear infinite; }
 .ds-avatar[data-fx="fire"]::after { background: conic-gradient(from 180deg, #ff3d00, #ffb300, #ff6d00, #ff3d00); filter: blur(1.5px); animation: ds-fx-flicker 1.2s ease-in-out infinite alternate; }
 .ds-avatar[data-fx="ice"]::after { background: conic-gradient(#e0f7ff, #7dd3fc, #38bdf8, #e0f7ff); animation: ds-fx-spin 6s linear infinite; }
 .ds-avatar[data-fx="gold"]::after { background: conic-gradient(#fde68a, #f59e0b, #fff7d6, #d97706, #fde68a); animation: ds-fx-spin 4s linear infinite; }
+.ds-avatar[data-fx="ocean"]::after { background: conic-gradient(#0ea5e9, #14b8a6, #1d4ed8, #67e8f9, #0ea5e9); animation: ds-fx-spin 7s linear infinite; }
+.ds-avatar[data-fx="toxic"]::after { background: conic-gradient(#a3e635, #166534, #d9f99d, #22c55e, #a3e635); filter: blur(1px); animation: ds-fx-spin 5s linear infinite reverse; }
+.ds-avatar[data-fx="neon"]::after { background: linear-gradient(135deg, #ff2bd6 45%, #00e5ff 55%); filter: drop-shadow(0 0 5px #ff2bd6); animation: ds-fx-spin 2.4s linear infinite; }
+.ds-avatar[data-fx="galaxy"]::after { background: radial-gradient(circle at 20% 12%, #fff 0 1.5px, transparent 2px), radial-gradient(circle at 88% 34%, #fff 0 1px, transparent 1.6px), radial-gradient(circle at 62% 95%, #fff 0 1.5px, transparent 2px), radial-gradient(circle at 6% 70%, #fff 0 1px, transparent 1.6px), conic-gradient(#312e81, #a21caf, #0f172a, #2563eb, #312e81); animation: ds-fx-spin 12s linear infinite; }
 .ds-avatar[data-fx="pulse"] { animation: ds-fx-pulse 1.8s ease-in-out infinite; }
 .ds-avatar[data-fx] { isolation: isolate; }
 @keyframes ds-fx-spin { to { transform: rotate(360deg); } }

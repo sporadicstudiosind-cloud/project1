@@ -12,7 +12,7 @@ import { getAllSettings } from './settings';
 import { EMBEDDED } from './embedded-assets';
 
 export type Lockdown = 'off' | 'staff-only' | 'resting';
-export const FEATURES = ['uploads', 'gifs', 'polls', 'dms', 'ai'] as const;
+export const FEATURES = ['uploads', 'gifs', 'polls', 'dms', 'ai', 'calls'] as const;
 export type Feature = (typeof FEATURES)[number];
 export interface SiteConfig {
   lockdown: Lockdown;

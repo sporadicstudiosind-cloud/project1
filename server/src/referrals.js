@@ -9,8 +9,14 @@ export const REWARD_INVITER = 100;
 export const REWARD_INVITEE = 50;
 export const NEEDED = 5;
 export const DAILY_MAX = 20;
-export const EFFECT_PRICES = { glow: 50, pulse: 100, ice: 200, fire: 300, rainbow: 400, gold: 500 };
+export const EFFECT_PRICES = { glow: 50, pulse: 100, ocean: 150, ice: 200, toxic: 250, fire: 300, neon: 350, rainbow: 400, gold: 500, galaxy: 750 };
 const REF_CODE_RE = /^[a-z0-9]{4,16}$/;
+/** Name colours. A custom role's name colour wins over these. */
+export const NAME_COLORS = {
+  cherry: { hex: '#e11d48', price: 100 }, tangerine: { hex: '#ea580c', price: 100 }, lemon: { hex: '#ca8a04', price: 100 },
+  lime: { hex: '#4d9c0f', price: 100 }, mint: { hex: '#0d9f84', price: 150 }, sky: { hex: '#0284c7', price: 150 },
+  royal: { hex: '#4f46e5', price: 200 }, grape: { hex: '#9333ea', price: 200 }, bubblegum: { hex: '#db2777', price: 200 },
+};
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const newCode = () => [...crypto.randomBytes(7)].map((b) => ALPHABET[b % ALPHABET.length]).join('');
 
@@ -82,7 +88,7 @@ export const CREDIT_GOALS = [
   { id: 'cr2500', title: 'Credit Legend', emoji: '🏦', count: 2500 },
 ];
 export const ledgerOf = (userId) => db.prepare('SELECT kind, ref, amount FROM credit_ledger WHERE user_id = ?').all(userId);
-const earnedOf = (l) => l.reduce((n, x) => n + Math.max(0, x.amount), 0);
+const earnedOf = (l) => l.reduce((n, x) => n + (x.kind === 'grant' ? 0 : Math.max(0, x.amount)), 0);
 
 export function achievements(userId) {
   let ledger = ledgerOf(userId);
@@ -120,4 +126,17 @@ export function buyTheme(userId, id) {
   db.prepare(`INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
     SELECT ?1, 'theme', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`).run(userId, id, -price, now(), price);
   return !!db.prepare("SELECT 1 FROM credit_ledger WHERE user_id = ? AND kind = 'theme' AND ref = ?").get(userId, id);
+}
+
+export function buyColor(userId, id) {
+  const { price } = NAME_COLORS[id];
+  db.prepare(`INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
+    SELECT ?1, 'color', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`).run(userId, id, -price, Date.now(), price);
+  return ownsColor(userId, id);
+}
+export const ownsColor = (userId, id) => !!db.prepare("SELECT 1 FROM credit_ledger WHERE user_id = ? AND kind = 'color' AND ref = ?").get(userId, id);
+export function grantCredits(userId, amount) {
+  const r = db.prepare(`INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at)
+    SELECT ?1, 'grant', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) + ?3 >= 0`).run(userId, crypto.randomUUID(), amount, Date.now());
+  return r.changes ? db.prepare('SELECT SUM(amount) AS n FROM credit_ledger WHERE user_id = ?').get(userId).n : null;
 }

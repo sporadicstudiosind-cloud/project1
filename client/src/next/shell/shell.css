@@ -249,7 +249,7 @@
    1.5 layout v2 (owner feedback): one sidebar, no rail, no dock, an attached
    Liquid Glass top bar, gradients instead of outlines.
    ===================================================================== */
-.nx-root { --nx-rail: 0px; --nx-sbw: 312px; --nx-topbar-h: 64px; }
+.nx-root { --nx-rail: 0px; --nx-sbw: var(--nx-side, 312px); --nx-topbar-h: 64px; }
 .nx-rail, .nx-dock-wrap { display: none !important; }
 .nx-nav { width: 0; }
 .nx-sidebar {
@@ -304,7 +304,7 @@
 .nx-userbar { border: 0 !important; background: linear-gradient(135deg, color-mix(in srgb, var(--ds-accent) 12%, var(--ds-surface)), color-mix(in srgb, var(--ds-accent-3) 10%, var(--ds-surface))) !important; box-shadow: var(--ds-shadow-2); }
 
 /* Wider, useful side sheets (chat info, settings, notifications). */
-.ds-sheet--right { width: min(520px, 100vw) !important; }
+.ds-sheet--right, .ds-sheet--left { width: min(var(--sheet-w, 560px), 100vw) !important; }
 
 /* Admin opens full screen, dropping from the top where its button lives. */
 .adm-root { animation: nx-drop-in var(--ds-dur-slow) var(--ds-ease-emphasized); transform-origin: top left; }
@@ -524,3 +524,9 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
   .nx-row-pin { right: 40px; }
   .nx-row:hover .nx-row-body, .nx-row:focus-within .nx-row-body { padding-right: 68px; }
 }
+
+.nx-top-actions + .nx-wallet { margin-left: 0; flex: none; }
+.nx-wallet.is-compact { width: 40px; padding: 0; justify-content: center; }
+/* The pane is a column (call strip, then the chat): the chat takes what is left. */
+.nx-pane > .nx-call { flex: none; }
+.nx-pane > .nx-chat { flex: 1 1 0; height: auto; min-height: 0; }

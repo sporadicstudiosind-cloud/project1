@@ -1,3 +1,5 @@
+import voiceRouter from './routes/voice.js';
+import { voiceConfigured } from './voice.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
@@ -80,6 +82,7 @@ export function createApp({ io } = {}) {
       moderationEnabled: !!getSetting('moderation_enabled') && anyProviderConfigured(),
       aiProviders: getSetting('moderation_enabled') ? configuredProviderLabels() : [],
       gifsEnabled: gifsEnabled(),
+      callsEnabled: voiceConfigured(),
       pushEnabled: !!vapidConfig('https://localhost'),
     });
   });
@@ -103,6 +106,7 @@ export function createApp({ io } = {}) {
   app.use('/api/admin/announcements', announcementsAdminRouter); // ---- announcements ---- broadcast only
   app.use('/api/admin', adminRouter);
   app.use(referralsRouter); // member invites + credits: /api/referrals
+  app.use(voiceRouter);
   app.use(featuresRouter);
   app.use(gifsRouter);
   // User uploads are untrusted: sandbox them (no script, no same-origin access) and force download for

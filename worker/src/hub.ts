@@ -16,7 +16,8 @@ import { SPECTATOR_KEY } from './spectate'; // ---- spectate ----
 // by spectate:join after a permission check. An in-memory index (convId → sockets), rebuilt from the attachments after
 // hibernation, lets send() forward a conversation's events to its spectators with no D1 query.
 
-type Attachment = { userId: number; staff: boolean; spectate?: number | null };
+type Attachment = { userId: number; staff: boolean; spectate?: number | null; call?: number | null; callAt?: number };
+const CALL_STALE_MS = 95_000; // three missed heartbeats
 /** Events forwarded to spectators of the conversation named by the payload's conversationId. */
 const SPECTATE_EVENTS = new Set(['message:new', 'message:updated', 'message:replies', 'message:votes', 'conversation:read', 'conversation:delivered']);
 
@@ -246,16 +247,113 @@ export class ChatHub extends DurableObject<Env> {
     for (const ws of this.socketsOf(userId)) { try { ws.close(4001, reason); } catch { /* ignore */ } }
   }
 
+  // ---- voice ---- Who is in a call lives on the sockets (attachment `call`), so it survives hibernation. A socket that has
+  // not sent a heartbeat for CALL_STALE_MS is treated as gone.
+  private callLog = new Map<number, number>(); // conversation -> last "started a voice call" (memory only)
+  private inCall(convId: number, except?: WebSocket) {
+    const t = Date.now();
+    return this.ctx.getWebSockets().filter((ws) => {
+      if (ws === except || ws.readyState !== WebSocket.OPEN) return false;
+      const a = ws.deserializeAttachment() as Attachment | null;
+      return a?.call === convId && t - (a.callAt ?? 0) < CALL_STALE_MS;
+    });
+  }
+  private callUsers(convId: number, except?: WebSocket) {
+    return [...new Set(this.inCall(convId, except).map((ws) => (ws.deserializeAttachment() as Attachment).userId))];
+  }
+  private emitWs(ws: WebSocket, event: string, data: unknown) { this.sendRaw(ws, JSON.stringify({ event, data })); }
+  private async announceCall(convId: number, except?: WebSocket) {
+    const members = await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', convId);
+    await this.send(members.map((m) => m.user_id), 'call:state', { conversationId: convId, users: this.callUsers(convId, except) });
+    return members.map((m) => m.user_id);
+  }
+  /** Takes a socket out of its call; with `reason`, tells that client why. */
+  private async leaveCall(ws: WebSocket, reason?: string) {
+    const a = ws.deserializeAttachment() as Attachment | null;
+    const convId = a?.call;
+    if (!a || !convId) return;
+    try { ws.serializeAttachment({ ...a, call: null, callAt: undefined } satisfies Attachment); } catch { /* closing */ }
+    if (reason) this.emitWs(ws, 'call:ended', { conversationId: convId, reason });
+    await this.announceCall(convId, ws.readyState === WebSocket.OPEN ? undefined : ws);
+  }
+  private async onCallJoin(ws: WebSocket, userId: number, data: any) {
+    const conversationId = Number(data?.conversationId);
+    const fail = (reason: string) => this.emitWs(ws, 'call:ended', { conversationId, reason });
+    if (!Number.isInteger(conversationId) || conversationId <= 0) return fail('Invalid chat');
+    const g = await this.guard(userId, 'rx');
+    if (!g.ok) return fail(g.error);
+    const { voiceBlock, relayServers, logCall, CALL_MAX } = await import('./voice');
+    const blocked = await voiceBlock(this.env, userId, conversationId);
+    if (blocked) return fail(blocked);
+    const iceServers = await relayServers(this.env);
+    if (!iceServers) return fail('Voice calls are not available right now');
+    // One call per person: joining here leaves any other call or tab.
+    for (const other of this.socketsOf(userId)) {
+      if (other !== ws && (other.deserializeAttachment() as Attachment | null)?.call) await this.leaveCall(other, 'You joined from another tab');
+    }
+    if ((ws.deserializeAttachment() as Attachment | null)?.call) await this.leaveCall(ws);
+    // No awaits between the head count and taking the seat.
+    const peers = this.callUsers(conversationId).filter((id) => id !== userId);
+    if (peers.length >= CALL_MAX) return fail(`This call is full (${CALL_MAX} people)`);
+    ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), call: conversationId, callAt: Date.now() } satisfies Attachment);
+    this.emitWs(ws, 'call:joined', { conversationId, iceServers, peers });
+    const members = await this.announceCall(conversationId);
+    if (peers.length || data?.rejoin) return;
+    if (members.length === 2) await this.send(members.filter((id) => id !== userId), 'call:ring', { conversationId, from: userId });
+    if (Date.now() - (this.callLog.get(conversationId) ?? 0) < 60_000) return;
+    this.callLog.set(conversationId, Date.now());
+    const { row, viewers } = await logCall(this.env, userId, conversationId);
+    if (!row) return;
+    const { serializeMessageForViewers } = await import('./serialize');
+    await this.send(viewers.map((v) => v.id), 'message:new', null, await serializeMessageForViewers(this.env, row, viewers, new Set(await this.online())));
+  }
+  /** Relays WebRTC setup between two people in the same call. Anything else is dropped. */
+  private onCallSignal(ws: WebSocket, userId: number, data: any) {
+    const convId = (ws.deserializeAttachment() as Attachment | null)?.call;
+    const to = Number(data?.to);
+    if (!convId || !to || to === userId) return;
+    const d = data.description, c = data.candidate;
+    const payload: Record<string, unknown> = { conversationId: convId, from: userId };
+    if (d && (d.type === 'offer' || d.type === 'answer') && typeof d.sdp === 'string') payload.description = { type: d.type, sdp: d.sdp };
+    else if (c && typeof c.candidate === 'string') payload.candidate = { candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null };
+    else return;
+    for (const peer of this.inCall(convId)) {
+      if ((peer.deserializeAttachment() as Attachment).userId === to) this.emitWs(peer, 'call:signal', payload);
+    }
+  }
+  private async onCallBeat(ws: WebSocket, userId: number) {
+    const a = ws.deserializeAttachment() as Attachment | null;
+    if (!a?.call) return this.emitWs(ws, 'call:ended', { conversationId: null, reason: 'The call ended' });
+    ws.serializeAttachment({ ...a, callAt: Date.now() } satisfies Attachment);
+    const { voiceBlock } = await import('./voice');
+    const blocked = await voiceBlock(this.env, userId, a.call);
+    if (blocked) await this.leaveCall(ws, blocked);
+  }
+  /** Calls going on in this user's chats (after a page load). No D1 query when nobody is in a call. */
+  private async onCallSync(ws: WebSocket, userId: number) {
+    const ids = new Set<number>();
+    for (const s of this.ctx.getWebSockets()) { const c = (s.deserializeAttachment() as Attachment | null)?.call; if (c) ids.add(c); }
+    const active: Record<number, number[]> = {};
+    for (const id of ids) { const users = this.callUsers(id); if (users.length && await this.isMember(id, userId)) active[id] = users; }
+    this.emitWs(ws, 'call:list', { active });
+  }
+
   // ---- client messages ----
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     const a = ws.deserializeAttachment() as Attachment | null;
-    if (!a || typeof message !== 'string' || message.length > 4096) return;
+    if (!a || typeof message !== 'string' || message.length > (message.startsWith('{"event":"call:signal"') ? 16_384 : 4096)) return;
     let msg: { event?: string; data?: any };
     try { msg = JSON.parse(message); } catch { return; }
     try {
       if (msg.event === 'typing') await this.onTyping(a.userId, msg.data);
       else if (msg.event === 'message:delivered') await this.onDelivered(a.userId, msg.data);
+      // ---- voice ----
+      else if (msg.event === 'call:join') await this.onCallJoin(ws, a.userId, msg.data);
+      else if (msg.event === 'call:leave') await this.leaveCall(ws);
+      else if (msg.event === 'call:signal') this.onCallSignal(ws, a.userId, msg.data);
+      else if (msg.event === 'call:beat') await this.onCallBeat(ws, a.userId);
+      else if (msg.event === 'call:sync') await this.onCallSync(ws, a.userId);
       else if (msg.event === 'spectate:join') await this.onSpectateJoin(ws, a, msg.data); // ---- spectate ----
       else if (msg.event === 'spectate:leave') {
         const cid = a.spectate;
@@ -278,6 +376,7 @@ export class ChatHub extends DurableObject<Env> {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (!a) return;
     if (a.spectate) this.spectators().get(a.spectate)?.delete(ws); // ---- spectate ----
+    if (a.call) await this.leaveCall(ws); // ---- voice ----
     const remaining = this.socketsOf(a.userId).filter((s) => s !== ws && s.readyState === WebSocket.OPEN);
     if (remaining.length) return;
     const lastSeen = Date.now();

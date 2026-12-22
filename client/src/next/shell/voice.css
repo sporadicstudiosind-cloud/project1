@@ -1,0 +1,15 @@
+.nx-call { flex: none; display: flex; align-items: center; gap: 10px; margin: 10px var(--ds-space-4) 0; padding: 8px 10px 8px 14px; border-radius: 22px; background: var(--ds-surface); border: 1px solid var(--ds-border); color: var(--ds-text); }
+.nx-call-people { display: flex; gap: 6px; }
+.nx-call-who { display: grid; border-radius: 50%; outline: 3px solid transparent; outline-offset: 1px; transition: outline-color .12s; }
+.nx-call-who[data-testid]:not([data-connected]) { opacity: .5; }
+.nx-call-who[data-speaking] { outline-color: var(--ds-success, #16a34a); }
+.nx-call-title { flex: 1; min-width: 0; display: grid; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nx-call-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-text-sm); }
+.nx-call-title span { font-size: 12px; color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
+.nx-call-mute.is-on { background: var(--ds-danger); color: #fff; }
+.nx-call-join { flex: none; }
+.nx-ring { position: fixed; z-index: 1200; top: calc(16px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 26px; background: var(--ds-surface); color: var(--ds-text); box-shadow: var(--ds-shadow-3); }
+.nx-ring-text { flex: 1; min-width: 0; display: grid; }
+.nx-ring-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-ring-text span { font-size: var(--ds-text-sm); color: var(--ds-text-muted); }
+@media (max-width: 640px) { .nx-call { margin-inline: 8px; gap: 6px; } }

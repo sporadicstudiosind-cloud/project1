@@ -1,5 +1,6 @@
 // 1.5 admin API. Mounted at /api/admin/x by index.ts (before the 1.4 admin router). Same auth, hierarchy (canActOn) and
 // audit helpers as routes/admin.ts. Mute/ban reuse the 1.4 columns, announcements reuse routes/announcements.ts.
+import { EFFECT_PRICES, grantCredits, type Effect } from '../referrals';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
@@ -58,7 +59,7 @@ r.post('/users/:id/next-access', async (c) => {
 });
 
 // ---------- profile picture effects (owner only) ----------
-export const PFP_EFFECTS = ['glow', 'rainbow', 'fire', 'ice', 'gold', 'pulse'] as const;
+export const PFP_EFFECTS = Object.keys(EFFECT_PRICES) as [Effect, ...Effect[]];
 r.post('/users/:id/pfp-effect', async (c) => {
   const me = c.get('user');
   if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
@@ -70,6 +71,20 @@ r.post('/users/:id/pfp-effect', async (c) => {
   const [u, on] = await Promise.all([userRow(c.env.DB, id), online(c)]);
   later(c, (async () => emitToUser(c.env, id, 'account:updated', toMe(u!, on, await permissionsFor(c.env, u!))))());
   return c.json({ user: toPublicUser(u, on, { reveal: true }) });
+});
+
+// ---------- credits (owner only): give some, or take some back with a negative amount ----------
+r.post('/users/:id/credits', async (c) => {
+  const me = c.get('user');
+  if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
+  const { amount } = await body(c, z.strictObject({ amount: z.number().int().min(-10_000).max(10_000).refine((n) => n !== 0) }));
+  const id = idParam(c, 'id');
+  if (!(await userRow(c.env.DB, id))) throw new HttpError(404, 'User not found');
+  const credits = await grantCredits(c.env, id, amount);
+  if (credits === null) throw new HttpError(400, 'They do not have that many credits');
+  await audit(c.env, me.id, 'user.credits', 'user', id, { amount });
+  if (amount > 0) later(c, emitToUser(c.env, id, 'referral:update', { kind: 'grant', name: '', credits: amount }));
+  return c.json({ credits });
 });
 
 // ---------- sanctions ----------

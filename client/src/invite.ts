@@ -3,7 +3,7 @@ import { req } from './api'
 import type { Me, PublicUser } from './types'
 
 /* Member invites and credits (server: referrals). An invite link is <site>/?i=<code>. */
-export type EffectId = 'glow' | 'pulse' | 'ice' | 'fire' | 'rainbow' | 'gold'
+export type EffectId = 'glow' | 'pulse' | 'ice' | 'fire' | 'rainbow' | 'gold' | 'ocean' | 'toxic' | 'neon' | 'galaxy'
 export interface Inviter { displayName: string; avatarUrl: string | null; avatarColor: string }
 export interface Referrals {
   code: string
@@ -16,6 +16,9 @@ export interface Referrals {
   top: { user: PublicUser; earned: number }[]
   effects: { id: EffectId; price: number; owned: boolean }[]
   effect: string | null
+  colors: { id: string; hex: string; price: number; owned: boolean }[]
+  /** The name colour I wear (#rrggbb). */
+  color: string | null
 }
 
 // ---- the link someone arrived with: remembered until they sign up, and taken out of the address bar ----
@@ -39,10 +42,16 @@ let data: Referrals | null = null
 const subs = new Set<() => void>()
 const set = (d: Referrals | null) => { data = d; subs.forEach((f) => f()) }
 export const useReferrals = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => data)
+export const hasReferrals = () => data !== null
 export const resetReferrals = () => set(null)
 export async function loadReferrals() { set(await req<Referrals>('GET', '/referrals')) }
 export async function wearEffect(effect: EffectId | null, buy = false): Promise<Me> {
   const { user, ...rest } = await req<Referrals & { user: Me }>('POST', '/referrals/effect', { effect, ...(buy ? { buy } : {}) })
+  set(rest)
+  return user
+}
+export async function wearColor(color: string | null, buy = false): Promise<Me> {
+  const { user, ...rest } = await req<Referrals & { user: Me }>('POST', '/referrals/color', { color, ...(buy ? { buy } : {}) })
   set(rest)
   return user
 }

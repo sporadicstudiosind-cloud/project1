@@ -1,3 +1,4 @@
+import { ResizeEdge, useWidth } from '../ds/resize'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { otherMember, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
@@ -33,6 +34,7 @@ import { useCollapsed, setCollapsed, useIsMobile } from './shell/hooks'
 import { NotificationsSheet, PinnedSheet, SettingsSheet } from './shell/Sheets'
 import { InviteSheet } from './shell/InviteSheet'
 import { NextSidebar } from './shell/Sidebar'
+import { CallBar, IncomingCall } from './shell/CallBar'
 import { TopBar } from './shell/TopBar'
 import { HomeFeed } from './shell/HomeFeed'
 import { UserBar } from './shell/UserBar'
@@ -67,6 +69,7 @@ export default function NextApp({ me }: { me: Me }) {
   const mobile = useIsMobile()
   const collapsedPref = useCollapsed()
   const collapsed = collapsedPref && !mobile
+  const [sideW, setSideW] = useWidth('sc-width-chats', 240, () => Math.min(560, window.innerWidth * 0.45))
   const [tab, setTab] = useState<SidebarTab>(readStoredTab)
   const [dialog, setDialog] = useState<NextDialog | null>(null)
   const [settings, setSettings] = useState<{ tab: SettingsTab; seq: number } | null>(null)
@@ -157,7 +160,7 @@ export default function NextApp({ me }: { me: Me }) {
 
   return (
     <ToastProvider>
-      <div className="nx-root ds-root" data-collapsed={collapsed ? '' : undefined} data-mobile={mobile ? '' : undefined}>
+      <div className="nx-root ds-root" data-collapsed={collapsed ? '' : undefined} data-mobile={mobile ? '' : undefined} style={sideW && !mobile ? { ['--nx-side' as string]: `${sideW}px` } : undefined}>
         <AnnouncementBanner />
         <ViewAsBanner />
         <div className="nx-shell">
@@ -167,6 +170,7 @@ export default function NextApp({ me }: { me: Me }) {
               <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => setNavOpen(false)}
                 onHome={() => { void actions.openConversation(null); setNavOpen(false) }} homeActive={!active}
                 showAdmin={showAdmin} adminCount={can(me, 'review_flags') ? flags : 0} onAdmin={() => { setDialog({ kind: 'admin' }); setNavOpen(false) }} />
+              {!mobile && !collapsed && <ResizeEdge edge="right" className="nx-side-edge" label="Resize chat list" measure={() => sideW ?? 312} onWidth={setSideW} />}
               <UserBar me={me} onSettings={(t) => openSettings(t)} onNotifs={() => setDialog({ kind: 'notifs' })} />
             </div>
           </div>
@@ -189,6 +193,7 @@ export default function NextApp({ me }: { me: Me }) {
                 onDialog={onDialog}
               />
               <div className="nx-pane">
+                <CallBar me={me} />
                 {active ? (
                   <ChatPane key={active.id} conversationId={active.id} />
                 ) : (
@@ -222,6 +227,7 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={close} />}
         {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={close} />}
         {dialog?.kind === 'group' && <GroupSettings conversationId={dialog.conversationId} me={me} onClose={close} />}
+        <IncomingCall />
         <ProfileLayer />
       </div>
     </ToastProvider>

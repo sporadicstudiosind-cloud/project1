@@ -1,3 +1,4 @@
+import { attachVoice } from './voice.js';
 import { db } from './db.js';
 import { COOKIE_NAME, parseCookie, verifyToken, tokenMatchesUser } from './security.js';
 import { can } from './permissions.js';
@@ -169,6 +170,8 @@ export function attachSocket(io) {
     } catch {
       // Connection stays usable even if bookkeeping fails; presence may be stale.
     }
+
+    attachVoice(io, socket, userId); // ---- voice ----
 
     socket.on('typing', (payload) => {
       try {

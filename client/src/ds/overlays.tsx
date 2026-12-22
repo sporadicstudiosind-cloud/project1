@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { Portal, cx, useDismiss, useFocusTrap, useScrollLock } from './util'
 import { Button, IconButton } from './controls'
 import { Icon } from './icons'
+import { ResizeEdge, useWidth } from './resize'
 
 /* ---------------- Popover ---------------- */
 export type PopoverPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end'
@@ -119,9 +120,16 @@ export interface SheetProps {
   onClose: () => void
   title: string
   side?: 'right' | 'left' | 'bottom'
+  /** Default width in px of a side sheet. Sheets with the same `sizeKey` share the width people dragged them to. */
+  width?: number
+  sizeKey?: string
   children?: ReactNode
 }
-export function Sheet({ open, onClose, title, side = 'right', children }: SheetProps) {
+const sheetMax = () => window.innerWidth - 40
+export function Sheet({ open, onClose, title, side = 'right', width: base = 560, sizeKey = 'panel', children }: SheetProps) {
+  const [dragged, setWidth] = useWidth(`sc-width-${sizeKey}`, 360, sheetMax)
+  const width = dragged ?? base
+  const wide = width > base + 60
   const ref = useRef<HTMLDivElement>(null)
   const tid = useId()
   useScrollLock(open)
@@ -137,14 +145,18 @@ export function Sheet({ open, onClose, title, side = 'right', children }: SheetP
     <Portal>
       <div className={cx('ds-overlay ds-overlay--sheet ds-root', `ds-overlay--sheet-${side}`)}
         onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
-        <div ref={ref} className={cx('ds-sheet ds-glass', `ds-sheet--${side}`)} role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1}>
+        <div ref={ref} className={cx('ds-sheet ds-glass', `ds-sheet--${side}`)} role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1} style={side === 'bottom' ? undefined : { ['--sheet-w' as string]: `${width}px` }}>
           {side === 'bottom' && <div className="ds-sheet-grab" aria-hidden="true" />}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--ds-space-4)' }}>
             <h2 className="ds-dialog-title" id={tid} style={{ margin: 0 }}>{title}</h2>
-            <IconButton label="Close" size="sm" onClick={onClose}><Icon name="close" size={18} /></IconButton>
+            <div className="ds-sheet-tools">
+              {side !== 'bottom' && <IconButton label={wide ? 'Make smaller' : 'Make bigger'} size="sm" className="ds-sheet-grow" data-testid="sheet-grow" onClick={() => setWidth(wide ? null : Math.max(base + 100, window.innerWidth * 0.72))}><Icon name={wide ? 'shrink' : 'expand'} size={18} /></IconButton>}
+              <IconButton label="Close" size="sm" onClick={onClose}><Icon name="close" size={18} /></IconButton>
+            </div>
           </div>
           {children}
         </div>
+        {side !== 'bottom' && <div className="ds-sheet-edge" data-side={side} style={{ ['--sheet-w' as string]: `${width}px` }}><ResizeEdge edge={side === 'right' ? 'left' : 'right'} label={`Resize ${title}`} measure={() => ref.current?.offsetWidth ?? width} onWidth={setWidth} /></div>}
       </div>
     </Portal>
   )

@@ -4,7 +4,8 @@ import { openProfile } from '../../components/UserLink'
 import { openPanel } from '../../components/panel/panelState'
 import type { Conversation, Me } from '../../types'
 import { Avatar, Button, Icon, IconButton } from '../../ds'
-import { openCredits, useReferrals } from '../../invite'
+import { useEffect } from 'react'
+import { hasReferrals, loadReferrals, openCredits, useReferrals } from '../../invite'
 import type { Dialog } from '../../types'
 import { ChatActions } from './ChatDock'
 
@@ -24,10 +25,11 @@ interface Props {
   onDialog: (d: Dialog) => void
 }
 
-function Wallet() {
+function Wallet({ compact }: { compact?: boolean }) {
+  useEffect(() => { if (!hasReferrals()) void loadReferrals().catch(() => undefined) }, [])
   const r = useReferrals()
   if (!r) return null
-  return <button type="button" className="nx-wallet" data-testid="wallet" aria-label={`Shop, ${r.credits} credits`} onClick={() => openCredits('shop')}><Icon name="crown" size={16} />{r.credits} <span>Shop</span></button>
+  return <button type="button" className={`nx-wallet${compact ? ' is-compact' : ''}`} data-testid="wallet" aria-label={`Shop, ${r.credits} credits`} onClick={() => openCredits('shop')}><Icon name="crown" size={16} />{!compact && <>{r.credits} <span>Shop</span></>}</button>
 }
 
 /** Floating global top bar. Blends with the chat header: avatar, name, members online, search-in-chat, pinned count. */
@@ -78,7 +80,10 @@ export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpa
           <IconButton label="Search messages" data-testid="chat-search" onClick={onSearch}><Icon name="search" size={20} /></IconButton>
         </div>
       ) : (
+        <>
         <ChatActions conv={conv} meId={me.id} blocked={blocked} staff={staff} mobile={mobile} onDialog={onDialog} onPinned={onPinned} />
+        <Wallet compact={mobile} />
+        </>
       )}
     </header>
   )

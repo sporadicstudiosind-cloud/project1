@@ -160,7 +160,7 @@ export function previewParts(conv: Conversation, meId: number): PreviewParts {
   if (msg.deleted) return { who: '', text: 'Message deleted', kind: 'deleted' }
   if (msg.moderation?.hidden) return { who: '', text: 'Message hidden by moderation', kind: 'hidden' }
 
-  const who = msg.userId === meId ? 'You' : conv.type === 'group' ? nameIn(conv, msg.userId, msg.author.displayName) : ''
+  const who = msg.kind === 'system' ? '' : msg.userId === meId ? 'You' : conv.type === 'group' ? nameIn(conv, msg.userId, msg.author.displayName) : ''
   const body = stripMarkdown(msg.body || '')
 
   if (msg.poll) {

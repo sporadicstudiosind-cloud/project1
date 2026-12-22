@@ -117,6 +117,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
         <ul>
           <li>Photos, voice messages and other files you upload are stored so others in the chat can see them.</li>
           <li>Admins can delete any uploaded file, and can clear out old files or files nothing uses anymore. When that happens, the file disappears from the message.</li>
+          <li>Voice calls are not recorded. The sound passes through Cloudflare's relay, so people in a call cannot see each other's IP address. We keep only a note in the chat that a call started.</li>
           <li>The owner can set voice messages to delete themselves automatically after a while.</li>
         </ul>
 
@@ -156,7 +157,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
 
         <h2>Changes and contact</h2>
         <p>If this policy changes, the updated version will be posted here. Questions? Contact the site owner.</p>
-        <p className="pp-foot">Last updated {new Date(2026, 10, 30).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}.</p>
+        <p className="pp-foot">Last updated {new Date(2026, 11, 22).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}.</p>
       </article>
     </div>
   )

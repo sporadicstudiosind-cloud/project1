@@ -54,5 +54,26 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   await a.getByRole('tab', { name: 'Ranks' }).click(); await expect(a.getByTestId('credits-top')).toContainText('You'); await shot(a, 'ranks');
   await a.getByRole('tab', { name: 'Shop' }).click(); await a.getByTestId('credits-themes').click();
   await expect(a.getByTestId('theme-prism')).toBeVisible(); await a.getByTestId('theme-buy-vapor').scrollIntoViewIfNeeded(); await a.waitForTimeout(500); await shot(a, 'themes');
+  // Any side panel can be dragged wider and remembers it.
+  const w = async () => Math.round((await a.locator('.ds-sheet--right').boundingBox())!.width);
+  await a.keyboard.press('Escape'); await a.getByTestId('more-menu').waitFor();
+  await a.evaluate(() => window.dispatchEvent(new CustomEvent('sillychat:credits', { detail: 'shop' }))); await a.waitForTimeout(500);
+  const before = await w();
+  const edge = (await a.locator('.ds-sheet-edge [data-testid="resize-edge"]').boundingBox())!;
+  await a.mouse.move(edge.x + 7, 400); await a.mouse.down(); await a.mouse.move(edge.x - 143, 400, { steps: 4 }); await a.mouse.up();
+  expect(await w()).toBe(before + 150); await shot(a, 'shop-wide');
+  await a.keyboard.press('Escape'); await a.locator('.nx-side-edge').focus(); await a.keyboard.press('ArrowRight');
+  expect(Math.round((await a.locator('.nx-sidebar').boundingBox())!.width)).toBe(352);
+  // The owner gives credits; they can be spent on a name colour but do not count toward Ranks.
+  const bid = await b.evaluate(async () => (await (await fetch('/api/auth/me')).json()).user.id);
+  const give = (amount: number) => a.evaluate(async ([id, n]) => (await fetch(`/api/admin/x/users/${id}/credits`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: n }) })).status, [bid, amount]);
+  expect(await give(500)).toBe(200); await expect(b.getByText('You got 500 credits from the owner')).toBeVisible();
+  expect(await give(-5000)).toBe(400);
+  expect(await b.evaluate(async (id) => (await fetch(`/api/admin/x/users/${id}/credits`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"amount":5}' })).status, bid)).toBe(403);
+  expect(await b.evaluate(async () => { const r = await (await fetch('/api/referrals')).json(); return [r.credits, r.earned]; })).toEqual([550, 50]);
+  await b.evaluate(() => window.dispatchEvent(new CustomEvent('sillychat:credits', { detail: 'shop' })));
+  await b.getByTestId('color-grape').click(); await b.getByRole('button', { name: 'Get it' }).click();
+  await expect(b.getByTestId('color-grape')).toHaveAttribute('aria-pressed', 'true'); await shot(b, 'shop-phone');
+  expect(await b.evaluate(async () => (await (await fetch('/api/auth/me')).json()).user.nameColor)).toBe('#9333ea');
   expect(errors).toEqual([]);
 });

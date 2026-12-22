@@ -11,8 +11,14 @@ export const REWARD_INVITER = 100;
 export const REWARD_INVITEE = 50;
 export const NEEDED = 5;
 export const DAILY_MAX = 20; // paid invites per inviter per 24 h; the rest are paid later
-export const EFFECT_PRICES = { glow: 50, pulse: 100, ice: 200, fire: 300, rainbow: 400, gold: 500 } as const;
+export const EFFECT_PRICES = { glow: 50, pulse: 100, ocean: 150, ice: 200, toxic: 250, fire: 300, neon: 350, rainbow: 400, gold: 500, galaxy: 750 } as const;
 export type Effect = keyof typeof EFFECT_PRICES;
+/** Name colours. A custom role's name colour wins over these. */
+export const NAME_COLORS: Record<string, { hex: string; price: number }> = {
+  cherry: { hex: '#e11d48', price: 100 }, tangerine: { hex: '#ea580c', price: 100 }, lemon: { hex: '#ca8a04', price: 100 },
+  lime: { hex: '#4d9c0f', price: 100 }, mint: { hex: '#0d9f84', price: 150 }, sky: { hex: '#0284c7', price: 150 },
+  royal: { hex: '#4f46e5', price: 200 }, grape: { hex: '#9333ea', price: 200 }, bubblegum: { hex: '#db2777', price: 200 },
+};
 export const REF_CODE_RE = /^[a-z0-9]{4,16}$/;
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alikes: i l o 0 1
@@ -90,7 +96,7 @@ export const CREDIT_GOALS = [
 ];
 export type Ledger = { kind: string; ref: string; amount: number };
 export const ledgerOf = (env: Env, userId: number) => all<Ledger>(env.DB, 'SELECT kind, ref, amount FROM credit_ledger WHERE user_id = ?', userId);
-export const earnedOf = (l: Ledger[]) => l.reduce((n, x) => n + Math.max(0, x.amount), 0);
+export const earnedOf = (l: Ledger[]) => l.reduce((n, x) => n + (x.kind === 'grant' ? 0 : Math.max(0, x.amount)), 0) // credits the owner hands out can be spent, but do not rank;
 
 /** Pays achievements not paid yet and returns the full list with progress. Only what was really earned pays (not gifts). */
 export async function achievements(env: Env, userId: number) {
@@ -132,4 +138,22 @@ export async function buyTheme(env: Env, userId: number, id: string): Promise<bo
   await run(env.DB, `INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
     SELECT ?1, 'theme', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`, userId, id, -price, now(), price);
   return !!(await first(env.DB, "SELECT 1 AS x FROM credit_ledger WHERE user_id = ? AND kind = 'theme' AND ref = ?", userId, id));
+}
+
+/** Buys a name colour, like an effect. True when it is owned afterwards. */
+export async function buyColor(env: Env, userId: number, id: string): Promise<boolean> {
+  const price = NAME_COLORS[id].price;
+  await run(env.DB, `INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
+    SELECT ?1, 'color', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`, userId, id, -price, now(), price);
+  return ownsColor(env, userId, id);
+}
+export const ownsColor = async (env: Env, userId: number, id: string) =>
+  !!(await first(env.DB, "SELECT 1 AS x FROM credit_ledger WHERE user_id = ? AND kind = 'color' AND ref = ?", userId, id));
+
+/** Owner grant (or, with a negative amount, takes credits back without going below 0). Returns the new balance, or null when refused. */
+export async function grantCredits(env: Env, userId: number, amount: number): Promise<number | null> {
+  const res = await env.DB.prepare(`INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at)
+    SELECT ?1, 'grant', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) + ?3 >= 0`).bind(userId, crypto.randomUUID(), amount, now()).run();
+  if (!res.meta.changes) return null;
+  return (await first<{ n: number }>(env.DB, 'SELECT SUM(amount) AS n FROM credit_ledger WHERE user_id = ?', userId))!.n;
 }

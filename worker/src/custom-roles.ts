@@ -88,7 +88,7 @@ export function publicCustomRoles(u: any) {
   const roles = rolesOf(u);
   return {
     customRoles: roles.map((r) => ({ id: r.id, name: r.name, symbol: r.symbol, color: r.color })),
-    nameColor: roles.find((r) => r.perks.custom_name_color)?.color ?? null,
+    nameColor: roles.find((r) => r.perks.custom_name_color)?.color ?? u.name_color ?? null, // or the colour bought in the shop
   };
 }
 

@@ -1,0 +1,11 @@
+.ds-resize { position: absolute; top: 0; bottom: 0; width: 14px; z-index: 3; cursor: col-resize; touch-action: none; outline: none; }
+.ds-resize::after { content: ""; position: absolute; left: 5px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: color-mix(in srgb, var(--ds-text) 26%, transparent); transition: height .15s, margin .15s, background .15s; }
+.ds-resize:hover::after, .ds-resize:focus-visible::after, [data-resizing] .ds-resize:active::after { height: 88px; margin-top: -44px; background: var(--ds-accent); }
+[data-resizing], [data-resizing] * { cursor: col-resize !important; user-select: none !important; }
+.ds-sheet-tools { display: flex; gap: 4px; flex: none; }
+@media (max-width: 767px) { .ds-resize, .ds-sheet-grow { display: none !important; } }
+.ds-sheet-edge { position: absolute; top: 0; bottom: 0; width: 0; }
+.ds-sheet-edge[data-side="right"] { right: min(var(--sheet-w), 100vw); }
+.ds-sheet-edge[data-side="left"] { left: min(var(--sheet-w), 100vw); }
+.ds-sheet-edge .ds-resize { left: -7px; }
+.nx-side-edge { right: -7px; }

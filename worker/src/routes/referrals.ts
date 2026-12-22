@@ -8,7 +8,7 @@ import { toMe, toPublicUser } from '../serialize';
 import { emitToUser } from '../hub';
 import { crCol } from '../custom-roles';
 import {
-  achievements, buyTheme, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals, type Effect,
+  achievements, buyColor, buyTheme, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals, type Effect,
 } from '../referrals';
 
 // Member invites + credits. Port of server/src/routes/referrals.js.
@@ -25,8 +25,8 @@ async function overview(c: Ctx, me: number) {
       FROM referrals r JOIN users u ON u.id = r.invitee_id WHERE r.inviter_id = ? ORDER BY r.created_at DESC LIMIT 50`, me),
     first<any>(db, `SELECT u.*, ${crCol('u')} FROM referrals r JOIN users u ON u.id = r.inviter_id WHERE r.invitee_id = ? AND u.banned_at IS NULL`, me),
     all<any>(db, `SELECT u.*, ${crCol('u')}, SUM(l.amount) AS earned FROM credit_ledger l JOIN users u ON u.id = l.user_id
-      WHERE l.amount > 0 AND u.banned_at IS NULL AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`),
-    first<{ pfp_effect: string | null }>(db, 'SELECT pfp_effect FROM users WHERE id = ?', me),
+      WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind != 'grant' AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`),
+    first<{ pfp_effect: string | null; name_color: string | null }>(db, 'SELECT pfp_effect, name_color FROM users WHERE id = ?', me),
     online(c),
   ]);
   const owned = new Set(ledger.filter((l) => l.kind === 'effect').map((l) => l.ref));
@@ -40,6 +40,8 @@ async function overview(c: Ctx, me: number) {
     top: top.map((u) => ({ user: toPublicUser(u, on), earned: u.earned })),
     effects: EFFECTS.map((id) => ({ id, price: EFFECT_PRICES[id], owned: owned.has(id) })),
     effect: cur?.pfp_effect ?? null,
+    colors: Object.entries(NAME_COLORS).map(([id, x]) => ({ id, ...x, owned: ledger.some((l) => l.kind === 'color' && l.ref === id) })),
+    color: cur?.name_color ?? null,
   };
 }
 
@@ -62,6 +64,21 @@ r.post('/api/referrals/effect', requireAuth, async (c) => {
     if (!(await buyEffect(c.env, me, effect))) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
   }
   await run(c.env.DB, 'UPDATE users SET pfp_effect = ? WHERE id = ?', effect, me);
+  const [u, on] = await Promise.all([first<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, me), online(c)]);
+  const user = toMe(u, on, await permissionsFor(c.env, u));
+  later(c, emitToUser(c.env, me, 'account:updated', user));
+  return c.json({ user, ...(await overview(c, me)) });
+});
+
+// Name colour, same rules as effects.
+r.post('/api/referrals/color', requireAuth, async (c) => {
+  const me = c.get('user').id;
+  const { color, buy } = await body(c, z.strictObject({ color: z.enum(Object.keys(NAME_COLORS) as [string, ...string[]]).nullable(), buy: z.boolean().optional() }));
+  if (color && !(await ownsColor(c.env, me, color))) {
+    if (!buy) throw new HttpError(403, 'You do not own that colour yet');
+    if (!(await buyColor(c.env, me, color))) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+  }
+  await run(c.env.DB, 'UPDATE users SET name_color = ? WHERE id = ?', color ? NAME_COLORS[color].hex : null, me);
   const [u, on] = await Promise.all([first<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, me), online(c)]);
   const user = toMe(u, on, await permissionsFor(c.env, u));
   later(c, emitToUser(c.env, me, 'account:updated', user));
