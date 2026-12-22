@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Avatar, Badge, Button, Icon, Input, Switch } from '../../../ds'
+import { Avatar, Badge, Button, Icon, Input } from '../../../ds'
 import { adminApi, adminUx2Api, type UserFilter } from '../../../adminApi'
 
 import { assignableRoles, can, canActOn, ROLE_LABEL, useSafety } from '../../../components/admin/access'
@@ -79,10 +79,6 @@ export function People({ me, onOpenUser }: { me: Me; onOpenUser: (id: number) =>
     }
   }
   const exportCsv = () => run(() => adminUx2Api.downloadCsv(adminUx2Api.usersCsvPath(q, filter), 'users.csv'))
-  const toggleNext = async (u: Row, on: boolean) => {
-    const r = await run(() => xApi.setNextAccess(u.id, on), on ? `${u.displayName} can try SillyChat Next` : `${u.displayName} stays on 1.4`)
-    if (r !== undefined) list.setData((d) => (d ? { ...d, users: d.users.map((x) => (x.id === u.id ? ({ ...x, nextAccess: on } as AdminUser) : x)) } : d))
-  }
   const roleChoices = assignableRoles(me.role)
 
   return (
@@ -130,11 +126,6 @@ export function People({ me, onOpenUser }: { me: Me; onOpenUser: (id: number) =>
                   </strong>
                   <span className="adm-sub">@{u.username} · joined {ago(u.createdAt)} · {num(u.messageCount)} messages</span>
                 </div>
-                {me.role === 'owner' && (
-                  <span onClick={(e) => e.stopPropagation()} title="Let this person try SillyChat Next">
-                    <Switch checked={!!u.nextAccess} disabled={busy} onChange={(on) => void toggleNext(u, on)} aria-label={`Next access for ${u.displayName}`} />
-                  </span>
-                )}
                 <Icon name="more" size={18} />
               </div>
             )

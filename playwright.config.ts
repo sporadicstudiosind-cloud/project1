@@ -15,6 +15,8 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   use: {
     baseURL: `http://localhost:${PORT}`,
+    // 1.5 is the default UI now. These specs drive classic 1.4 unless they set sc-next=1 themselves.
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'sc-next', value: '0' }] }] },
     trace: 'off',
     video: 'off',
     screenshot: 'only-on-failure',

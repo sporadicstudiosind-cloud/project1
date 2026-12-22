@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon, Tabs, type MotionTier, type Scheme } from '../../ds'
 import { api, errorMessage } from '../../api'
+import { buyTheme, loadReferrals, useReferrals } from '../../invite'
+import { confirmDialog, toast } from '../../ui'
 import { useResolvedTheme, useThemeSetting, type ThemeSetting } from '../../theme'
 import type { ThemeInfo, ThemeState } from '../../palette'
 import type { Me } from '../../types'
 import { applyMotion, applyUltra, storedMotion, storedUltra, type UltraFx } from './apply'
 import { DEFAULT_THEME_ID, REGULAR_THEMES, ULTRA_GATE_ID, ULTRA_THEMES, themeDef, type ThemeDef } from './data'
-import { maxGate, themeGate, useApplyTheme, useThemeState } from './state'
+import { loadThemeState, maxGate, themeGate, useApplyTheme, useThemeState } from './state'
 import { previewTokens } from './tokens'
 import './themes.css'
 
@@ -39,12 +41,15 @@ function Preview({ def, scheme, live, colorId }: { def: ThemeDef; scheme: Scheme
   )
 }
 
-function Card({ def, scheme, live, gate, active, busy, onPick }: {
+function Card({ def, scheme, live, gate, active, busy, credits, onPick, onBuy }: {
+  credits: number | null; onBuy: () => void
   def: ThemeDef; scheme: Scheme; live: boolean; gate: ReturnType<typeof themeGate>; active: boolean; busy: boolean; onPick: () => void
 }) {
   const info: ThemeInfo | null = gate.info
   const req = info?.requirement
   const locked = !gate.unlocked
+  const price = info?.price ?? null
+  const shop = req?.stat === 'shop'
   const pct = req && info?.progress != null ? Math.round((info.progress / req.count) * 100) : 0
   return (
     <li className="tp-item">
@@ -63,8 +68,8 @@ function Card({ def, scheme, live, gate, active, busy, onPick }: {
         {locked && (
           <span className="tp-how">
             {info?.achievement && <span className="tp-badge is-locked" data-testid={`badge-${def.id}`}>{info.achievement.emoji} {info.achievement.title}</span>}
-            <span className="tp-req">{req ? req.label : 'Locked'}{def.kind === 'ultra' ? ', or get a gift from staff' : ''}</span>
-            {req && (
+            <span className="tp-req">{shop ? 'Only in the shop' : req ? req.label : 'Locked'}{def.kind === 'ultra' ? ', or get a gift from staff' : ''}</span>
+            {req && !shop && (
               <>
                 <span className="tp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={req.count} aria-valuenow={info?.progress ?? 0}><span style={{ width: `${pct}%` }} /></span>
                 <span className="tp-count">{info?.progress ?? 0} / {req.count}{req.stat === 'all' ? ' achievements' : ''}</span>
@@ -73,6 +78,11 @@ function Card({ def, scheme, live, gate, active, busy, onPick }: {
           </span>
         )}
       </button>
+      {locked && price !== null && credits !== null && (
+        <button type="button" className="tp-buy" data-testid={`theme-buy-${def.id}`} disabled={busy || credits < price} onClick={onBuy}>
+          {credits < price ? `${price} credits` : `Get for ${price} credits`}
+        </button>
+      )}
     </li>
   )
 }
@@ -106,6 +116,8 @@ const MOTION_COPY: Record<MotionTier, string> = {
 
 export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo }: ThemePickerProps) {
   const { state, error } = useThemeState(demo?.state)
+  const wallet = useReferrals()
+  useEffect(() => { if (!demo) loadReferrals().catch(() => undefined) }, [demo])
   const scheme = useResolvedTheme()
   const [mode, setMode] = useThemeSetting()
   const [chosen, setChosen] = useState<string | null | undefined>(demo?.selected)
@@ -142,9 +154,21 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
   const savePref = (prefs: { motion?: MotionTier; ultra?: UltraFx }) => { if (demo) return; api.updateMe({ prefs }).then(({ user }) => onSaved?.(user), () => undefined) }
   const setMotion = (t: MotionTier) => { if (t === 'max' && !max.unlocked) return; applyMotion(t); setTier(t); savePref({ motion: t }) }
 
+  const buy = async (d: ThemeDef, price: number) => {
+    if (!(await confirmDialog({ title: `Get ${d.name} for ${price} credits?`, body: 'It is yours to keep and switches on right away.', confirmLabel: 'Get it' }))) return
+    setErr(null); setBusy(true)
+    try { await buyTheme(d.id); await loadThemeState(true) } catch (e) { setErr(errorMessage(e)); setBusy(false); return }
+    toast.success(`${d.name} is yours`)
+    await pick(d.id)
+  }
+  const mine = REGULAR_THEMES.filter((d) => themeGate(state, d.id).unlocked)
+  const locked = REGULAR_THEMES.filter((d) => !mine.includes(d))
+  const shopFirst = [...locked].sort((a, b) => Number(themeGate(state, b.id).info?.requirement?.stat === 'shop') - Number(themeGate(state, a.id).info?.requirement?.stat === 'shop'))
+
   const grid = (list: ThemeDef[]) => (
     <ul className="tp-grid">
-      {list.map((d) => <Card key={d.id} def={d} scheme={scheme} live={live} gate={themeGate(state, d.id)} active={colorId === d.id} busy={busy} onPick={() => void pick(d.id)} />)}
+      {list.map((d) => <Card key={d.id} def={d} scheme={scheme} live={live} gate={themeGate(state, d.id)} active={colorId === d.id} busy={busy} onPick={() => void pick(d.id)}
+        credits={wallet?.credits ?? null} onBuy={() => void buy(d, themeGate(state, d.id).info?.price ?? 0)} />)}
     </ul>
   )
 
@@ -177,8 +201,14 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
 
       {(err || error) && <p className="tp-error" role="alert">{err ?? 'Could not load your unlocks. Showing free themes only.'}</p>}
 
-      <h3 className="tp-h">Themes <small>{REGULAR_THEMES.length} to choose from, each with light and dark</small></h3>
-      {grid(REGULAR_THEMES)}
+      <h3 className="tp-h">Your themes <small>{mine.length} of {REGULAR_THEMES.length}, each with light and dark</small></h3>
+      {grid(mine)}
+      {shopFirst.length > 0 && (
+        <>
+          <h3 className="tp-h">Get more themes <small>Earn them by chatting, or spend credits{wallet ? <>. You have <b data-testid="theme-credits">{wallet.credits}</b></> : null}</small></h3>
+          {grid(shopFirst)}
+        </>
+      )}
 
       <h3 className="tp-h">ULTRA effects <small>A live scene layered over any theme above, in that theme's colours. It reacts when you type and send. {live ? '' : 'Switch Graphics to Full or MAX to see it move.'}</small></h3>
       {!ultraGate.unlocked && state && <p className="tp-unlock">ULTRA unlocks when you earn every achievement, or when staff gift it to you.</p>}

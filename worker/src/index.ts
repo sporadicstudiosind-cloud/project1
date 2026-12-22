@@ -15,6 +15,7 @@ import conversationRoutes from './routes/conversations';
 import messageRoutes from './routes/messages';
 import uploadRoutes, { serveUpload } from './routes/uploads';
 import featureRoutes from './routes/features';
+import referralRoutes from './routes/referrals';
 import gifRoutes from './routes/gifs';
 import pushRoutes from './routes/push';
 import { vapidConfig } from './push';
@@ -151,6 +152,7 @@ app.route('/api/admin/announcements', announcementAdminRoutes); // ---- announce
 app.route('/api/admin/x', adminXRoutes); // ---- 1.5 admin ---- before the 1.4 admin router
 app.route('/api/admin', adminRoutes);
 app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
+app.route('/', referralRoutes); // member invites + credits: /api/referrals
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)
 app.route('/', gifRoutes); // full /api/gifs/... paths (KLIPY search, trending)
 app.get('/uploads/:key', serveUpload);

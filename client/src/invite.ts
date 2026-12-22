@@ -1,0 +1,50 @@
+import { useSyncExternalStore } from 'react'
+import { req } from './api'
+import type { Me, PublicUser } from './types'
+
+/* Member invites and credits (server: referrals). An invite link is <site>/?i=<code>. */
+export type EffectId = 'glow' | 'pulse' | 'ice' | 'fire' | 'rainbow' | 'gold'
+export interface Inviter { displayName: string; avatarUrl: string | null; avatarColor: string }
+export interface Referrals {
+  code: string
+  credits: number
+  rewards: { inviter: number; invitee: number; messages: number }
+  friends: { user: PublicUser; status: 'pending' | 'rewarded' | 'same_device'; joinedAt: number }[]
+  invitedBy: PublicUser | null
+  earned: number
+  achievements: { id: string; title: string; emoji: string; label: string; progress: number; count: number; reward: number; done: boolean }[]
+  top: { user: PublicUser; earned: number }[]
+  effects: { id: EffectId; price: number; owned: boolean }[]
+  effect: string | null
+}
+
+// ---- the link someone arrived with: remembered until they sign up, and taken out of the address bar ----
+const KEY = 'sc-ref'
+let ref: string | null = null
+try {
+  const url = new URL(location.href)
+  const i = (url.searchParams.get('i') ?? '').toLowerCase()
+  if (/^[a-z0-9]{4,16}$/.test(i)) { ref = i; localStorage.setItem(KEY, i) } else ref = localStorage.getItem(KEY)
+  if (url.searchParams.has('i')) { url.searchParams.delete('i'); history.replaceState(history.state, '', url) }
+} catch { /* storage blocked: `ref` still works for this visit */ }
+export const savedRef = () => ref
+export function clearRef() { ref = null; try { localStorage.removeItem(KEY) } catch { /* blocked */ } }
+export async function fetchInviter(): Promise<Inviter | null> {
+  if (!ref) return null
+  try { return (await req<{ inviter: Inviter | null }>('GET', `/referrals/code/${ref}`)).inviter } catch { return null }
+}
+
+// ---- my invites ----
+let data: Referrals | null = null
+const subs = new Set<() => void>()
+const set = (d: Referrals | null) => { data = d; subs.forEach((f) => f()) }
+export const useReferrals = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => data)
+export const resetReferrals = () => set(null)
+export async function loadReferrals() { set(await req<Referrals>('GET', '/referrals')) }
+export async function wearEffect(effect: EffectId | null, buy = false): Promise<Me> {
+  const { user, ...rest } = await req<Referrals & { user: Me }>('POST', '/referrals/effect', { effect, ...(buy ? { buy } : {}) })
+  set(rest)
+  return user
+}
+export async function buyTheme(theme: string) { set(await req<Referrals>('POST', '/referrals/theme', { theme })) }
+export const inviteLink = (code: string) => `${location.origin}/?i=${code}`

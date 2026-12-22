@@ -17,6 +17,8 @@ import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } 
 import { eraseAccount, kickAccountPurge } from '../account-purge.js'; // ---- account purge ----
 import { bannedDevice, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from '../devices.js'; // ---- device ban ----
 
+import { recordReferral } from '../referrals.js';
+
 const router = Router();
 
 const AVATAR_PALETTE = [
@@ -31,6 +33,7 @@ const registerSchema = z.object({
   username: usernameSchema,
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
+  ref: z.string().trim().toLowerCase().max(16).optional(), // a member's invite link code; a bad one is ignored
   inviteCode: z.string().trim().max(64).optional(), // required when registration_mode is 'invite' (not for the first user)
 });
 const loginSchema = z.object({
@@ -74,6 +77,16 @@ const sensitiveLimiter = rateLimit({
   message: { error: 'Too many attempts, please try again later' },
 });
 
+// Roomier than sensitiveLimiter: a whole school or household can share one IP.
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 40,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Too many sign-ups from this network, please try again in 15 minutes' },
+});
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -96,8 +109,8 @@ function consumeInvite(code) {
 
 // POST /api/auth/register
 // registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed' (403). The first account is always allowed.
-router.post('/register', sensitiveLimiter, validate(registerSchema), async (req, res) => {
-  const { username, password, displayName, inviteCode } = req.body;
+router.post('/register', registerLimiter, validate(registerSchema), async (req, res) => {
+  const { username, password, displayName, inviteCode, ref } = req.body;
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
     throw new HttpError(409, 'Username is already taken');
   }
@@ -149,6 +162,10 @@ router.post('/register', sensitiveLimiter, validate(registerSchema), async (req,
       .run(generalId, id, `👋 Welcome ${user.display_name}! Say hi`, t).lastInsertRowid);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, generalId);
     emitMessageToMembers(req.app.get('io'), generalId, 'message:new', mid);
+  }
+  if (ref) {
+    const inviter = recordReferral(ref, user, deviceId); // before linkDevice: it looks for earlier accounts
+    if (inviter) emitToUser(req.app.get('io'), inviter.id, 'referral:update', { kind: 'joined', name: user.display_name });
   }
   linkDevice(deviceId, id);
   setSession(res, id);

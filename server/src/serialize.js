@@ -44,6 +44,7 @@ export function toPublicUser(u, { reveal = false } = {}) {
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
     role: u.role ?? 'user', customStatus: customStatusOf(u),
     bannerColor: u.banner_color ?? null, // ---- prefs ----
+    pfpEffect: u.pfp_effect ?? null, // avatar effect: bought with invite credits
     ...publicCustomRoles(u.id), // customRoles (badges, highest first) + nameColor
   };
 }

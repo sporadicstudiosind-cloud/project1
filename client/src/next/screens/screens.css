@@ -118,3 +118,5 @@
 }
 .sc-login .ds-blob--3 { background: var(--ds-bg-glow-2); }
 .sc-login { --sc-logo-a: #22d3ee; --sc-logo-b: #10b981; }
+
+.sc-inviter { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ds-text); }

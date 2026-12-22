@@ -6,8 +6,12 @@ import { THEMES, ULTRA_GATE_ID, themeDef } from './data'
 
 /** One /themes request per page load (1.4 asks the same endpoint from the gallery). Call refreshThemeState to re-ask. */
 let pending: Promise<ThemeState> | null = null
+const listeners = new Set<(s: ThemeState) => void>() // open pickers, told when a purchase re-asks
 export function loadThemeState(force = false): Promise<ThemeState> {
-  if (!pending || force) pending = fetchThemes().catch((e) => { pending = null; throw e })
+  if (!pending || force) {
+    pending = fetchThemes().catch((e) => { pending = null; throw e })
+    void pending.then((s) => listeners.forEach((f) => f(s)), () => undefined)
+  }
   return pending
 }
 
@@ -52,7 +56,8 @@ export function useThemeState(override?: ThemeState): { state: ThemeState | null
     if (override) return
     let live = true
     loadThemeState().then((s) => { if (live) setState(s) }, () => { if (live) setError(true) })
-    return () => { live = false }
+    listeners.add(setState)
+    return () => { live = false; listeners.delete(setState) }
   }, [override])
   return { state: override ?? state, error }
 }

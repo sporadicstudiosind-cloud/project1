@@ -3,19 +3,17 @@ import { ViewAsBanner } from './components/ViewAsBanner'
 import { setSidebarCollapsed, useSidebarCollapsed } from './sidebarCollapse'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
-// 1.5: lazy so 1.4 users download none of it.
+// 1.5: lazy so classic (1.4) users download none of it.
 const NextApp = lazy(() => import('./next/NextApp'))
-// 1.5 opt-in. ?next=0 always switches back to 1.4 on this device (escape hatch); ?next=1 turns it on, owner only.
+// 1.5 is the default for everyone. ?next=0 (or Settings > Appearance) switches this device to classic 1.4; ?next=1 back.
 const nextLocal = (): string | null => { try { return localStorage.getItem('sc-next') } catch { return null } }
-const nextOn = (user: Me) => {
+const nextOn = (_user: Me) => {
   try {
     const q = new URLSearchParams(location.search).get('next')
     if (q === '0') localStorage.setItem('sc-next', '0')
-    if (q === '1' && user.role === 'owner') localStorage.setItem('sc-next', '1')
+    if (q === '1') localStorage.setItem('sc-next', '1')
   } catch { /* storage blocked */ }
-  const local = nextLocal()
-  if (local === '0') return false
-  return (user as any).nextAccess === true || local === '1'
+  return nextLocal() !== '0'
 }
 import './App.css'
 import { actions } from './actions'

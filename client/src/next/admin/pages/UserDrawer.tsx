@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Avatar, Button, Input, Sheet, Switch, TextArea } from '../../../ds'
+import { Avatar, Button, Input, Sheet, TextArea } from '../../../ds'
 import { adminApi, adminUx2Api, type AdminUserPatch } from '../../../adminApi'
 import { ApiError, req } from '../../../api'
 import { assignableRoles, can, hierarchyReason, ROLE_LABEL, useSafety } from '../../../components/admin/access'
@@ -46,10 +46,9 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   const [peek, setPeek] = useState(false)
   const [showAlts, setShowAlts] = useState(false)
   const [showTimeline, setShowTimeline] = useState(false)
-  const [nextAccess, setNextAccess] = useState<boolean | null>(null)
   const [fx, setFx] = useState<string | null | undefined>(undefined)
 
-  useEffect(() => { if (user) { setName(user.displayName); setHandle(user.username); setNextAccess(user.nextAccess ?? null) } }, [user?.id, user?.displayName, user?.username]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (user) { setName(user.displayName); setHandle(user.username) } }, [user?.id, user?.displayName, user?.username]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.error) return <div className="adm-drawer-body" data-testid="admin-user-drawer"><Problem message={detail.error} onRetry={detail.reload} /></div>
   if (!user) return <div className="adm-drawer-body" data-testid="admin-user-drawer"><p className="adm-sub">Loading...</p></div>
@@ -104,10 +103,6 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
     const r = await run(() => xApi.setPfpEffect(userId, e), e ? `Gave ${e} effect` : 'Effect removed')
     if (r !== undefined) setFx(e)
   }
-  const toggleNext = async (on: boolean) => {
-    const r = await run(() => xApi.setNextAccess(userId, on), on ? 'Next access is on' : 'Next access is off')
-    if (r !== undefined) setNextAccess(on)
-  }
   const assignable = assignableRoles(me.role)
   const canBan = can(me, 'ban_users') && reach
   const canSuspend = can(me, 'suspend_users') && reach
@@ -142,7 +137,6 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
       </div>
       {me.role === 'owner' && (
         <div className="adm-section">
-          <Switch checked={!!nextAccess} disabled={busy} onChange={(on) => void toggleNext(on)} label="Next access: let this person try SillyChat Next" />
           <div className="adm-fx" data-testid="admin-pfp-effect">
             <span className="adm-sub">Profile picture effect</span>
             <div className="adm-fx-row">

@@ -5,7 +5,7 @@ import { getAllSettings } from './settings';
 
 // Theme catalog and unlock rules. Mirrors server/src/themes.js; palettes live in client/src/themes.css.
 // 'all' is Ultra's requirement: every other achievement (see achieved/progressOf). Mirrored in server/src/themes.js.
-type Req = { stat: 'messages' | 'reactions' | 'people' | 'groups' | 'replies' | 'gifs' | 'days' | 'all'; count: number; label: string };
+type Req = { stat: 'messages' | 'reactions' | 'people' | 'groups' | 'replies' | 'gifs' | 'days' | 'all' | 'shop'; count: number; label: string };
 export const THEMES: { id: string; name: string; req: Req | null; achievement?: { title: string; emoji: string } }[] = [
   { id: 'bubblegum', name: 'Bubblegum', req: null },
   { id: 'ocean', name: 'Ocean', req: null },
@@ -22,6 +22,13 @@ export const THEMES: { id: string; name: string; req: Req | null; achievement?: 
   { id: 'citrus', name: 'Citrus', req: null },
   { id: 'cocoa', name: 'Cocoa', req: null },
   { id: 'grape', name: 'Grape Soda', req: null },
+  // 1.7 shop themes: only with credits (or a staff gift). Not achievements, so ULTRA does not need them.
+  { id: 'sakura', name: 'Sakura', req: { stat: 'shop', count: 200, label: '200 credits' } },
+  { id: 'blueberry', name: 'Blueberry', req: { stat: 'shop', count: 200, label: '200 credits' } },
+  { id: 'lava', name: 'Lava Lamp', req: { stat: 'shop', count: 300, label: '300 credits' } },
+  { id: 'vapor', name: 'Vaporwave', req: { stat: 'shop', count: 400, label: '400 credits' } },
+  { id: 'noir', name: 'Noir', req: { stat: 'shop', count: 400, label: '400 credits' } },
+  { id: 'prism', name: 'Prism', req: { stat: 'shop', count: 600, label: '600 credits' } },
   { id: 'lagoon', name: 'Lagoon', req: { stat: 'messages', count: 100, label: 'Send 100 messages' }, achievement: { title: 'Chatterbox', emoji: '🐠' } },
   { id: 'cherry', name: 'Cherry Soda', req: { stat: 'reactions', count: 100, label: 'React to 100 messages' }, achievement: { title: 'Reaction Machine', emoji: '🍒' } },
   { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
@@ -40,20 +47,28 @@ export const THEME_IDS = THEMES.map((t) => t.id);
 type Theme = (typeof THEMES)[number];
 
 /** The achievements Ultra ('all') needs: every other theme with a stat requirement. Free themes and Ultra itself are excluded. */
-const otherAchievements = (id: string) => THEMES.filter((t) => t.req && t.req.stat !== 'all' && t.id !== id);
+const otherAchievements = (id: string) => THEMES.filter((t) => t.req && t.req.stat !== 'all' && t.req.stat !== 'shop' && t.id !== id);
+
+/** What a theme costs in credits; null = not for sale (free, or ULTRA, which has to be earned). */
+export const themePrice = (t: Theme): number | null => {
+  if (!t.req || t.req.stat === 'all') return null;
+  if (t.req.stat === 'shop') return t.req.count;
+  return (t.req.stat === 'messages' && t.req.count >= 500) || (t.req.stat === 'days' && t.req.count >= 30) ? 300 : 150;
+};
 
 /** Has the user earned this theme? A staff grant counts; stats are checked against the count. */
 export function achieved(t: Theme, stats: Record<string, number>, granted: string[]): boolean {
   if (!t.req) return true;
   if (granted.includes(t.id)) return true;
   if (t.req.stat === 'all') return otherAchievements(t.id).every((o) => achieved(o, stats, granted));
-  return stats[t.req.stat] >= t.req.count;
+  return (stats[t.req.stat] ?? -1) >= t.req.count;
 }
 
 /** Progress toward the requirement (null for free themes). Ultra counts the other achievements met. */
 export function progressOf(t: Theme, stats: Record<string, number>, granted: string[]): number | null {
   if (!t.req) return null;
   if (granted.includes(t.id)) return t.req.count;
+  if (t.req.stat === 'shop') return null;
   if (t.req.stat === 'all') return otherAchievements(t.id).filter((o) => achieved(o, stats, granted)).length;
   return Math.min(stats[t.req.stat], t.req.count);
 }
@@ -105,10 +120,12 @@ export function parseGranted(raw: string | null | undefined): string[] {
 }
 
 export async function themeState(env: Env, userId: number) {
-  const [stats, s, g] = await Promise.all([
+  const [stats, s, g, bought] = await Promise.all([
     themeStats(env, userId), getAllSettings(env),
     first<{ granted_themes: string | null }>(env.DB, 'SELECT granted_themes FROM users WHERE id = ?', userId),
+    all<{ ref: string }>(env.DB, "SELECT ref FROM credit_ledger WHERE user_id = ? AND kind = 'theme'", userId),
   ]);
+  const owned = new Set(bought.map((b) => b.ref));
   const granted = parseGranted(g?.granted_themes);
   const unlockAll = s.themes_unlock_all === true;
   const themes = THEMES.map((t) => {
@@ -116,7 +133,8 @@ export async function themeState(env: Env, userId: number) {
     return {
       id: t.id, name: t.name, requirement: t.req, achievement: t.achievement ?? null,
       progress: progressOf(t, stats, granted),
-      unlocked: unlockAll || achieved(t, stats, granted),
+      unlocked: unlockAll || owned.has(t.id) || achieved(t, stats, granted),
+      price: themePrice(t), owned: owned.has(t.id),
       granted: isGranted,
     };
   });
@@ -140,6 +158,7 @@ export async function themesUnlockedForAll(env: Env, userIds: number[]): Promise
 async function themesUnlockedForAllUncached(env: Env, userIds: number[]): Promise<string[]> {
   const ok = new Set(THEME_IDS);
   const rows = await all<any>(env.DB, `SELECT u.id, u.created_at, u.granted_themes,
+    (SELECT json_group_array(l.ref) FROM credit_ledger l WHERE l.user_id = u.id AND l.kind = 'theme') AS bought,
     (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user') AS messages,
     (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS reactions,
     (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
@@ -151,7 +170,8 @@ async function themesUnlockedForAllUncached(env: Env, userIds: number[]): Promis
   for (const r of rows) {
     const stats: Record<string, number> = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, replies: r.replies, gifs: r.gifs, days: Math.floor((Date.now() - r.created_at) / 86400000) };
     const granted = parseGranted(r.granted_themes);
-    for (const t of THEMES) if (!achieved(t, stats, granted)) ok.delete(t.id);
+    const owned = parseGranted(r.bought);
+    for (const t of THEMES) if (!owned.includes(t.id) && !achieved(t, stats, granted)) ok.delete(t.id);
   }
   return [...ok];
 }

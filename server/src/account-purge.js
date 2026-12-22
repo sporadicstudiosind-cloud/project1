@@ -68,7 +68,7 @@ export const USER_TABLES = [
   ['message_mentions', 'user_id'], ['suggestion_votes', 'user_id'], ['push_subscriptions', 'user_id'],
   ['scheduled_messages', 'user_id'], ['user_custom_roles', 'user_id'], ['user_notes', 'user_id'],
   ['moderation_flags', 'user_id'], ['blocks', 'blocker_id'], ['blocks', 'blocked_id'], ['device_links', 'user_id'],
-  ['conversation_members', 'user_id'],
+  ['conversation_members', 'user_id'], ['referrals', 'invitee_id'], ['referrals', 'inviter_id'], ['credit_ledger', 'user_id'],
 ];
 /** Author/actor columns that an account delete sets to NULL (ON DELETE SET NULL); explicit for orphans. */
 const SET_NULL = [

@@ -73,7 +73,7 @@ describe('achievements and badges', () => {
     for (const id of ['matcha', 'lagoon', 'cherry', 'candy', 'space', 'ember']) expect(ts.find((t) => t.id === id)).toBeTruthy();
     expect(ts.find((t) => t.id === 'matcha').requirement).toBeNull();
     expect(ts.find((t) => t.id === 'lagoon')).toMatchObject({ requirement: { stat: 'messages', count: 100 }, achievement: { title: 'Chatterbox', emoji: '🐠' } });
-    for (const t of ts.filter((x) => x.requirement)) expect(t.achievement.emoji).toBeTruthy();
+    for (const t of ts.filter((x) => x.requirement && x.requirement.stat !== 'shop')) expect(t.achievement.emoji).toBeTruthy();
   });
 
   it('shows earned badges on the public profile via grant and stats', async () => {

@@ -18,6 +18,13 @@ export const THEMES = [
   { id: 'citrus', name: 'Citrus', req: null },
   { id: 'cocoa', name: 'Cocoa', req: null },
   { id: 'grape', name: 'Grape Soda', req: null },
+  // 1.7 shop themes: only with credits (or a staff gift). Not achievements, so ULTRA does not need them.
+  { id: 'sakura', name: 'Sakura', req: { stat: 'shop', count: 200, label: '200 credits' } },
+  { id: 'blueberry', name: 'Blueberry', req: { stat: 'shop', count: 200, label: '200 credits' } },
+  { id: 'lava', name: 'Lava Lamp', req: { stat: 'shop', count: 300, label: '300 credits' } },
+  { id: 'vapor', name: 'Vaporwave', req: { stat: 'shop', count: 400, label: '400 credits' } },
+  { id: 'noir', name: 'Noir', req: { stat: 'shop', count: 400, label: '400 credits' } },
+  { id: 'prism', name: 'Prism', req: { stat: 'shop', count: 600, label: '600 credits' } },
   { id: 'lagoon', name: 'Lagoon', req: { stat: 'messages', count: 100, label: 'Send 100 messages' }, achievement: { title: 'Chatterbox', emoji: '🐠' } },
   { id: 'cherry', name: 'Cherry Soda', req: { stat: 'reactions', count: 100, label: 'React to 100 messages' }, achievement: { title: 'Reaction Machine', emoji: '🍒' } },
   { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
@@ -35,7 +42,14 @@ export const THEMES = [
 export const THEME_IDS = THEMES.map((t) => t.id);
 
 /** The achievements Ultra ('all') needs: every other theme with a stat requirement. Free themes and Ultra itself are excluded. */
-const otherAchievements = (id) => THEMES.filter((t) => t.req && t.req.stat !== 'all' && t.id !== id);
+const otherAchievements = (id) => THEMES.filter((t) => t.req && t.req.stat !== 'all' && t.req.stat !== 'shop' && t.id !== id);
+
+/** What a theme costs in credits; null = not for sale (free, or ULTRA, which has to be earned). */
+export const themePrice = (t) => {
+  if (!t.req || t.req.stat === 'all') return null;
+  if (t.req.stat === 'shop') return t.req.count;
+  return (t.req.stat === 'messages' && t.req.count >= 500) || (t.req.stat === 'days' && t.req.count >= 30) ? 300 : 150;
+};
 
 /** Has the user earned this theme? A staff grant counts; stats are checked against the count. */
 export function achieved(t, stats, granted) {
@@ -49,6 +63,7 @@ export function achieved(t, stats, granted) {
 export function progressOf(t, stats, granted) {
   if (!t.req) return null;
   if (granted.includes(t.id)) return t.req.count;
+  if (t.req.stat === 'shop') return null;
   if (t.req.stat === 'all') return otherAchievements(t.id).filter((o) => achieved(o, stats, granted)).length;
   return Math.min(stats[t.req.stat], t.req.count);
 }
@@ -78,13 +93,15 @@ export function grantedThemes(userId) {
 export function themeState(userId) {
   const stats = themeStats(userId);
   const granted = grantedThemes(userId);
+  const owned = new Set(db.prepare("SELECT ref FROM credit_ledger WHERE user_id = ? AND kind = 'theme'").all(userId).map((r) => r.ref));
   const unlockAll = getSetting('themes_unlock_all') === true;
   const themes = THEMES.map((t) => {
     const isGranted = !!t.req && granted.includes(t.id);
     return {
       id: t.id, name: t.name, requirement: t.req, achievement: t.achievement ?? null,
       progress: progressOf(t, stats, granted),
-      unlocked: unlockAll || achieved(t, stats, granted),
+      unlocked: unlockAll || owned.has(t.id) || achieved(t, stats, granted),
+      price: themePrice(t), owned: owned.has(t.id),
       granted: isGranted,
     };
   });
@@ -100,6 +117,7 @@ export function themesUnlockedForAll(userIds) {
   if (getSetting('themes_unlock_all') === true) return new Set(THEME_IDS);
   const ok = new Set(THEME_IDS);
   const rows = db.prepare(`SELECT u.id, u.created_at, u.granted_themes,
+    (SELECT json_group_array(l.ref) FROM credit_ledger l WHERE l.user_id = u.id AND l.kind = 'theme') AS bought,
     (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.deleted_at IS NULL AND m.kind = 'user') AS messages,
     (SELECT COUNT(DISTINCT r.message_id) FROM reactions r WHERE r.user_id = u.id) AS reactions,
     (SELECT COUNT(DISTINCT b.user_id) FROM conversation_members b WHERE b.user_id != u.id
@@ -111,7 +129,8 @@ export function themesUnlockedForAll(userIds) {
   for (const r of rows) {
     const stats = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, replies: r.replies, gifs: r.gifs, days: Math.floor((Date.now() - r.created_at) / 86400000) };
     const granted = parseGranted(r.granted_themes);
-    for (const t of THEMES) if (!achieved(t, stats, granted)) ok.delete(t.id);
+    const owned = parseGranted(r.bought);
+    for (const t of THEMES) if (!owned.includes(t.id) && !achieved(t, stats, granted)) ok.delete(t.id);
   }
   for (const f of free) ok.add(f);
   return ok;

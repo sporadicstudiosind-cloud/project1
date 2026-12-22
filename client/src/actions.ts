@@ -1,3 +1,4 @@
+import { clearRef, savedRef } from './invite'
 import { api, ApiError } from './api'
 import { requestNotificationPermission } from './notify'
 import { loadBlocks } from './featureActions'
@@ -344,12 +345,15 @@ export const actions = {
   // ---- v3:SHELL ----
   async register(username: string, password: string, displayName?: string, inviteCode?: string): Promise<void> {
     void requestNotificationPermission()
+    const ref = savedRef()
     const { user, latestAnnouncementId } = await api.register({
       username,
       password,
       ...(displayName ? { displayName } : {}),
       ...(inviteCode ? { inviteCode } : {}),
+      ...(ref ? { ref } : {}),
     })
+    clearRef()
     store.dispatch({ type: 'me', me: user })
     setLatestAnnouncementId(latestAnnouncementId) // ---- announcements ----
     await afterAuth()

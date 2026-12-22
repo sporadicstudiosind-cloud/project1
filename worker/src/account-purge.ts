@@ -25,7 +25,7 @@ const USER_TABLES: [string, string][] = [
   ['message_mentions', 'user_id'], ['suggestion_votes', 'user_id'], ['push_subscriptions', 'user_id'],
   ['scheduled_messages', 'user_id'], ['user_custom_roles', 'user_id'], ['user_notes', 'user_id'],
   ['moderation_flags', 'user_id'], ['blocks', 'blocker_id'], ['blocks', 'blocked_id'], ['device_links', 'user_id'],
-  ['conversation_members', 'user_id'],
+  ['conversation_members', 'user_id'], ['referrals', 'invitee_id'], ['referrals', 'inviter_id'], ['credit_ledger', 'user_id'],
 ];
 const SET_NULL: [string, string][] = [
   ['moderation_flags', 'reporter_id'], ['moderation_flags', 'reviewed_by'], ['message_edits', 'editor_id'],

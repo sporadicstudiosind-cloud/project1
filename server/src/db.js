@@ -513,3 +513,24 @@ CREATE INDEX IF NOT EXISTS idx_chat_folders_user ON chat_folders(user_id, positi
   const cols = db.prepare('PRAGMA table_info(conversation_members)').all().map((c) => c.name);
   addCol('conversation_members', cols, 'folder_id', 'folder_id INTEGER');
 }
+
+// ---- referrals + credits ---- same as worker/migrations/0045_referrals.sql (idempotent).
+addCol('users', db.prepare('PRAGMA table_info(users)').all().map((c) => c.name), 'ref_code', 'ref_code TEXT');
+addCol('users', db.prepare('PRAGMA table_info(users)').all().map((c) => c.name), 'pfp_effect', 'pfp_effect TEXT');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ref_code ON users(ref_code) WHERE ref_code IS NOT NULL;
+CREATE TABLE IF NOT EXISTS referrals (
+  invitee_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  inviter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  eligible INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  rewarded_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_referrals_inviter ON referrals(inviter_id, created_at);
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, kind, ref)
+) WITHOUT ROWID;`);

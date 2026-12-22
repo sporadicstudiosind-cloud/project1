@@ -11,6 +11,10 @@ export interface ThemeInfo {
   /** Unlocked manually by staff. */
   granted?: boolean
   achievement?: { title: string; emoji: string } | null
+  /** Credits to unlock it; null = not for sale. */
+  price?: number | null
+  /** Bought with credits. */
+  owned?: boolean
 }
 export interface ThemeState {
   themes: ThemeInfo[]
@@ -93,7 +97,7 @@ export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
   let state: ThemeState
   try { state = await fetchThemes() } catch { return }
   if (state.unlockAll) return
-  const earned = state.themes.filter((t) => t.unlocked && t.requirement).map((t) => t.id)
+  const earned = state.themes.filter((t) => t.unlocked && t.requirement && !t.owned).map((t) => t.id)
   const raw = store.get(SEEN)
   store.set(SEEN, JSON.stringify(earned))
   if (raw === null) return

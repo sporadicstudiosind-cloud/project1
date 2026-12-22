@@ -24,7 +24,7 @@ export function ThemeGallery({ me }: { me: Me }) {
   const selected = me.theme ?? null
 
   useEffect(() => {
-    fetchThemes().then(setState).catch((e) => setError(errorMessage(e)))
+    fetchThemes().then((s) => setState({ ...s, themes: s.themes.filter((t) => t.requirement?.stat !== 'shop') })).catch((e) => setError(errorMessage(e)))
   }, [])
 
   const pick = async (id: string | null) => {

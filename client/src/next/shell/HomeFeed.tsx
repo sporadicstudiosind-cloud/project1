@@ -8,6 +8,7 @@ import { api } from '../../api'
 import { can } from '../../components/admin/access'
 import { hasConsoleSections } from '../../components/admin/AdminConsole'
 import { MegaphoneGlyph } from './icons'
+import { InviteCard } from './InviteSheet'
 import { useServerMeta } from '../../components/shell/meta'
 
 /** "5m", "3h", "2d", else a short date. */
@@ -57,7 +58,7 @@ function FeedCard({ conv, me, now, i }: { conv: Conversation; me: Me; now: numbe
 
 /** What a Home widget does; NextApp wires each to the right dialog / sheet. */
 export type HomeAction =
-  | { kind: 'newDm' | 'newGroup' | 'discover' | 'search' | 'saved' | 'announcements' | 'notifs' }
+  | { kind: 'newDm' | 'newGroup' | 'discover' | 'invite' | 'search' | 'saved' | 'announcements' | 'notifs' }
   | { kind: 'settings'; tab?: 'profile' | 'appearance' | 'notifications' | 'privacy' | 'account' }
   | { kind: 'admin'; tab?: string }
 
@@ -66,6 +67,7 @@ const WIDGETS: WidgetDef[] = [
   { id: 'newDm', label: 'New chat', icon: 'chat', action: { kind: 'newDm' } },
   { id: 'newGroup', label: 'New group', icon: 'users', action: { kind: 'newGroup' } },
   { id: 'discover', label: 'Discover', icon: 'sparkle', action: { kind: 'discover' } },
+  { id: 'invite', label: 'Credits', icon: 'crown', action: { kind: 'invite' } },
   { id: 'search', label: 'Search', icon: 'search', action: { kind: 'search' } },
   { id: 'saved', label: 'Saved', icon: 'star', action: { kind: 'saved' } },
   { id: 'news', label: 'News', icon: 'megaphone', action: { kind: 'announcements' } },
@@ -81,8 +83,8 @@ const WIDGETS: WidgetDef[] = [
   { id: 'site', label: 'Site controls', icon: 'settings', staff: true, show: (m) => can(m, 'manage_settings'), action: { kind: 'admin', tab: 'site' } },
   { id: 'usage', label: 'DB usage', icon: 'clock', staff: true, show: (m) => can(m, 'view_system'), action: { kind: 'admin', tab: 'system' } },
 ]
-const USER_DEFAULT = ['newDm', 'newGroup', 'discover', 'search']
-const STAFF_DEFAULT = ['admin', 'reports', 'newDm', 'search']
+const USER_DEFAULT = ['newDm', 'newGroup', 'invite', 'discover', 'search']
+const STAFF_DEFAULT = ['admin', 'reports', 'newDm', 'invite', 'search']
 
 /** Home: what's new across every chat, plus customizable quick widgets. Replaces 1.4's static welcome panel in 1.5. */
 export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a: HomeAction) => void; flagCount?: number }) {
@@ -153,6 +155,7 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
           </div>
         )}
       </header>
+      <InviteCard onOpen={() => onAction({ kind: 'invite' })} />
       {unread.length > 0 && (
         <section className="nx-home-sec">
           <h2>New for you <span className="nx-home-pill">{unread.length}</span></h2>

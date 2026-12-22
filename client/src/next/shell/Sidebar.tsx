@@ -402,10 +402,12 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const newItems: MenuItemDef[] = [
     { id: 'dm', label: 'New direct message', icon: <Icon name="chat" size={16} />, testid: 'new-dm-button', onSelect: () => onDialog({ kind: 'newDm' }) },
     { id: 'group', label: 'New group', icon: <Icon name="users" size={16} />, testid: 'new-group-button', onSelect: () => onDialog({ kind: 'newGroup' }) },
+    { id: 'invite', label: 'Invite friends', icon: <Icon name="plus" size={16} />, testid: 'invite-button', onSelect: () => onDialog({ kind: 'invite' }) },
   ]
   const moreItems: MenuItemDef[] = [
     { id: 'search', label: 'Search messages', icon: <Icon name="search" size={16} />, testid: 'search-button', onSelect: () => onDialog({ kind: 'search' }) },
     { id: 'saved', label: 'Saved messages', icon: <Icon name="star" size={16} />, testid: 'saved-button', onSelect: () => onDialog({ kind: 'saved' }) },
+    { id: 'credits', label: 'Credits and invites', icon: <Icon name="crown" size={16} />, testid: 'credits-button', onSelect: () => onDialog({ kind: 'invite' }) },
     { id: 'discover', label: 'Discover people', icon: <Icon name="sparkle" size={16} />, testid: 'discover-button', onSelect: () => onDialog({ kind: 'discover' }) },
     { id: 'hide', label: 'Hide sidebar', icon: <Icon name="chevron-left" size={16} />, testid: 'sidebar-collapse', hidden: typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches, onSelect: () => setCollapsed(true) },
     { id: 's', label: '', separator: true },

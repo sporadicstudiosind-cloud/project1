@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Bubble, Button, Icon, Input } from '../../ds'
+import { Avatar, Bubble, Button, Icon, Input } from '../../ds'
 import { actions } from '../../actions'
 import { ApiError, errorMessage } from '../../api'
 import type { PublicNotice } from '../../announce'
@@ -10,6 +10,7 @@ import { RichText } from '../../components/announce/richText'
 import { PrivacyLink } from '../../components/PrivacyPolicy'
 import { TermsLink } from '../../components/TermsOfService'
 import '../../components/announce/announce.css'
+import { fetchInviter, savedRef, type Inviter } from '../../invite'
 import { Logo } from './Logo'
 import './screens.css'
 
@@ -27,7 +28,9 @@ function inviteFromLink(): string {
 export function Login() {
   const meta = useServerMeta()
   const [linkedInvite] = useState(inviteFromLink)
-  const [mode, setMode] = useState<Mode>(() => (linkedInvite ? 'register' : 'login'))
+  const [mode, setMode] = useState<Mode>(() => (linkedInvite || savedRef() ? 'register' : 'login'))
+  const [inviter, setInviter] = useState<Inviter | null>(null)
+  useEffect(() => { let on = true; void fetchInviter().then((i) => { if (on) setInviter(i) }); return () => { on = false } }, [])
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [inviteCode, setInviteCode] = useState(linkedInvite)
@@ -127,6 +130,12 @@ export function Login() {
           <h1 className="sc-h1">{meta.appName}</h1>
           <p className="sc-sub">{subtitle}</p>
         </div>
+        {inviter && isRegister && (
+          <div className="sc-inviter" data-testid="auth-inviter">
+            <Avatar size="sm" name={inviter.displayName} src={inviter.avatarUrl ?? undefined} color={inviter.avatarColor} />
+            <span><b>{inviter.displayName}</b> invited you</span>
+          </div>
+        )}
         {banners}
         {isRegister ? chat : (
           <form onSubmit={submitLogin} className="sc-form">

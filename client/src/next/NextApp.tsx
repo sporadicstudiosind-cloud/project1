@@ -30,6 +30,7 @@ import { ChatPane } from './chat/ChatPane'
 import { ChatInfoSheet } from './shell/ChatInfoSheet'
 import { useCollapsed, setCollapsed, useIsMobile } from './shell/hooks'
 import { NotificationsSheet, PinnedSheet, SettingsSheet } from './shell/Sheets'
+import { InviteSheet } from './shell/InviteSheet'
 import { NextSidebar } from './shell/Sidebar'
 import { TopBar } from './shell/TopBar'
 import { HomeFeed } from './shell/HomeFeed'
@@ -209,6 +210,7 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
         {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}
         {dialog?.kind === 'discover' && <DiscoverDialog onClose={close} />}
+        <InviteSheet me={me} open={dialog?.kind === 'invite'} onClose={close} />
         {dialog?.kind === 'search' && <SearchModal me={me} onClose={close} />}
         {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={close} />}
         {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={close} />}

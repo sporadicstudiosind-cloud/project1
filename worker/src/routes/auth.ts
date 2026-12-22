@@ -11,6 +11,7 @@ import { getSetting, hasOwner, permissionsFor, audit } from '../settings';
 import { ensureDevice, linkDevice, blockingAccountFor, DEVICE_BLOCKED_MESSAGE } from '../devices';
 import { bannedDeviceFresh, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_MESSAGE } from '../devices'; // ---- device ban ----
 import { emitConversationRefresh, disconnectUser, emitToUsers, conversationMemberIds } from '../hub';
+import { recordReferral } from '../referrals';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
@@ -29,6 +30,7 @@ const registerSchema = z.object({
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
   inviteCode: z.string().trim().max(64).optional(),
+  ref: z.string().trim().toLowerCase().max(16).optional(), // a member's invite link code; a bad one is ignored
 });
 const loginSchema = z.object({
   username: z.string().min(1).max(64),
@@ -48,7 +50,7 @@ const getDummyHash = () => (dummyHash ??= hashPassword(crypto.randomUUID()));
 
 /** Best-effort per-isolate fixed-window limiter (Workers have no shared memory; each isolate counts on its own). */
 const hits = new Map<string, { n: number; reset: number }>();
-function rateLimit(c: Ctx, bucket: 'login' | 'sensitive', limit: number, message: string) {
+function rateLimit(c: Ctx, bucket: 'login' | 'sensitive' | 'register', limit: number, message: string) {
   if ((c.env as any).DISABLE_RATE_LIMIT === '1') return;
   const nowMs = Date.now();
   const windowMs = 15 * 60 * 1000;
@@ -90,8 +92,9 @@ async function refundInvite(db: D1Database, code: string) {
 // registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed'. The first account is always allowed
 // and becomes the owner; its invite code (if any) is ignored.
 r.post('/register', async (c) => {
-  rateLimit(c, 'sensitive', 10, 'Too many attempts, please try again later');
-  const { username, password, displayName, inviteCode } = await body(c, registerSchema);
+  // Its own, roomier bucket: a whole school or household can share one IP.
+  rateLimit(c, 'register', 40, 'Too many sign-ups from this network, please try again in 15 minutes');
+  const { username, password, displayName, inviteCode, ref } = await body(c, registerSchema);
   const db = c.env.DB;
   if (await first(db, 'SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', username)) {
     throw new HttpError(409, 'Username is already taken');
@@ -167,6 +170,12 @@ r.post('/register', async (c) => {
     // Race: two first registrations both became owner. The lowest id keeps it; any other owner steps down to admin.
     const stepped = await run(db, "UPDATE users SET role = 'admin' WHERE id = ? AND role = 'owner' AND EXISTS (SELECT 1 FROM users WHERE role = 'owner' AND id < ?)", user.id, user.id);
     if (stepped.changes) user.role = 'admin';
+  }
+  if (ref) {
+    try {
+      const inviter = await recordReferral(c.env, ref, user, deviceId); // before linkDevice: it looks for earlier accounts
+      if (inviter) later(c, emitToUsers(c.env, [inviter.id], 'referral:update', { kind: 'joined', name: user.display_name }));
+    } catch (e) { console.error('referral failed', e); } // never costs anyone their sign-up
   }
   await linkDevice(db, deviceId, user.id);
   await setSession(c, user.id);

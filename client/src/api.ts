@@ -131,7 +131,7 @@ export interface ProfilePatch {
 
 export const api = {
   // ---- v3:SHELL ---- inviteCode is required by the server when registration is invite-only.
-  register: (body: { username: string; password: string; displayName?: string; inviteCode?: string }) =>
+  register: (body: { username: string; password: string; displayName?: string; inviteCode?: string; ref?: string }) =>
     req<{ user: Me; latestAnnouncementId?: number }>('POST', '/auth/register', body),
   login: (body: { username: string; password: string }) =>
     req<{ user: Me; latestAnnouncementId?: number }>('POST', '/auth/login', body),

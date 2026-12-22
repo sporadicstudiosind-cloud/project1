@@ -57,6 +57,7 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
           <li><strong>Your account:</strong> username, display name, bio, avatar, settings, and a scrambled (hashed) password. We can't read your password.</li>
           <li><strong>What you post:</strong> messages, edits, reactions, polls, files and images you upload, and scheduled messages until they send.</li>
           <li><strong>Activity:</strong> online status and last seen, read receipts (you can turn these off), and simple counts used to unlock themes.</li>
+          <li><strong>Invites:</strong> if you join from someone's invite link, we save who invited you. They can see that you joined and whether you've become active. The people with the most invites are shown on a list to other members. Someone who has your link can see your display name and picture.</li>
           <li><strong>One sign-in cookie</strong> keeps you logged in. Display preferences (theme, text size) are saved in your browser only.</li>
         </ul>
         <p>Your IP address is used briefly to limit repeated sign-in attempts. It isn't saved with your account.</p>

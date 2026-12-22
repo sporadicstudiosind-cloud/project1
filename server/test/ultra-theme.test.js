@@ -55,7 +55,7 @@ describe('ULTRA theme', () => {
       requirement: ULTRA_REQ, achievement: { title: 'Ascended', emoji: '💎' },
     });
     // The count is the number of other achievements, so "X / N" stays honest if the catalog changes.
-    expect(all.filter((t) => t.requirement && t.id !== 'ultra').length).toBe(ULTRA_REQ.count);
+    expect(all.filter((t) => t.requirement && t.requirement.stat !== 'shop' && t.id !== 'ultra').length).toBe(ULTRA_REQ.count);
   });
 
   it('refuses to be set on the profile or in a chat until unlocked', async () => {
@@ -84,7 +84,7 @@ describe('ULTRA theme', () => {
     // 2500 messages meets the seven message-based themes: sunset, peach, lagoon, midnight, neon, space, deepsea.
     // (People also counts the shared rooms a user has posted in, so the check compares against the unlocked themes.)
     seedMessages(u.user.id, dm.id, { n: 2500 });
-    const others = (all) => all.filter((t) => t.requirement && t.id !== 'ultra');
+    const others = (all) => all.filter((t) => t.requirement && t.requirement.stat !== 'shop' && t.id !== 'ultra');
     let all = await themesOf(u);
     let ultra = all.find((t) => t.id === 'ultra');
     expect(ultra.unlocked).toBe(false);

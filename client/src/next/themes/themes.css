@@ -18,14 +18,17 @@
 .tp-h small { font-family: var(--ds-font); font-size: var(--ds-text-sm); font-weight: var(--ds-weight-regular); color: var(--ds-text-muted); }
 .tp-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--ds-space-4); }
 @media (max-width: 480px) { .tp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-3); } }
-.tp-item { display: flex; }
+.tp-item { display: flex; flex-direction: column; gap: 6px; }
+.tp-item > .tp-card { flex: 1; }
+.tp-buy { min-height: 38px; padding: 0 12px; border: 0; border-radius: var(--ds-radius-pill); background: var(--ds-accent-grad); color: var(--ds-accent-contrast); font: inherit; font-size: var(--ds-text-sm); font-weight: var(--ds-weight-bold); cursor: pointer; }
+.tp-buy:disabled { background: var(--ds-surface-2); color: var(--ds-text-muted); cursor: not-allowed; }
+.tp-buy:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
 
 .tp-card { position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-3); text-align: left; font: inherit; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--ds-radius-3); box-shadow: var(--ds-shadow-1); cursor: pointer; transition: transform var(--ds-dur-base) var(--ds-ease-emphasized), box-shadow var(--ds-dur-base) var(--ds-ease-standard); }
 .tp-card:hover:not(:disabled) { transform: translateY(var(--ds-lift)); box-shadow: var(--ds-shadow-2); }
 .tp-card:active:not(:disabled) { transform: scale(0.985); }
 .tp-card.is-active { border-color: var(--ds-accent); box-shadow: 0 0 0 2px var(--ds-accent), var(--ds-shadow-2); }
 .tp-card.is-locked { cursor: not-allowed; }
-.tp-card.is-locked .tp-preview { filter: saturate(0.55); opacity: 0.8; }
 .tp-card > :not(.tp-preview) { margin-inline: var(--ds-space-2); }
 .tp-name { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: var(--ds-weight-bold); }
 .tp-tag { padding: 1px 7px; border-radius: var(--ds-radius-pill); background: var(--ds-accent-grad); color: var(--ds-accent-contrast); font-size: 0.625rem; letter-spacing: 0.08em; font-weight: var(--ds-weight-bold); }

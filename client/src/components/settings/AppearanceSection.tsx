@@ -92,7 +92,7 @@ export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode 
   return (
     <div className="settings-section-body">
       <h3 className="settings-h">Appearance</h3>
-      {me && <NextBetaToggle me={me} />}
+      <NextBetaToggle />
 
       {themes ?? (<>
       <fieldset className="settings-fieldset">

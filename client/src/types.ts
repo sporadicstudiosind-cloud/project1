@@ -3,6 +3,8 @@ export type MemberRole = 'owner' | 'admin' | 'member'
 export type ConversationType = 'dm' | 'group'
 
 export interface PublicUser {
+  /** Avatar effect around the picture (1.5+). */
+  pfpEffect?: string | null
   id: number
   /** Owner-set verified tick (cleared when the name changes). */
   verified?: boolean
@@ -109,6 +111,7 @@ export type Dialog =
   | { kind: 'group'; conversationId: number }
   | { kind: 'admin'; /** Opens the Users section with this person's drawer. */ userId?: number; /** 1.5: open on this admin section. */ tab?: string }
   | { kind: 'discover' }
+  | { kind: 'invite' } // 1.5: invite friends, credits, avatar effects
   | { kind: 'saved' }
   | { kind: 'announcements' } // ---- announcements ----
 
