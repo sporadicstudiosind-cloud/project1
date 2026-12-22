@@ -1,4 +1,4 @@
-import { hasShop, openCredits } from '../../invite'
+import { hasShop, openCredits, openGift } from '../../invite'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { VerifiedTick } from '../VerifiedTick'
 import { createPortal } from 'react-dom'
@@ -122,6 +122,11 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
     }
   }
 
+  const gift = async () => {
+    setBusy(true); setError(null)
+    try { actions.upsertConversation((await api.createDm(userId)).conversation); onClose(); openGift(userId) } catch (err) { setError(errorMessage(err)); setBusy(false) }
+  }
+
   const toggleBlock = async () => {
     setBusy(true)
     await setBlockedUser(userId, !blocked)
@@ -164,6 +169,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
         {user && (
           <>
             <div className={`pc-name${nameColorProps(user).className ? ' cr-name' : ''}`} style={nameColorProps(user).style}>{user.displayName}<VerifiedTick verified={user.verified} /></div>
+            {user.title && <div className="pc-title" data-testid="profile-title">{user.title}</div>}
             <div className="pc-username">@{user.username}</div>
             <div className="pc-presence">{presenceLabel(user)}</div>
             {custom && (
@@ -225,9 +231,10 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
             <div className="pc-actions">
               {hasShop() && (isMe || (user.pfpEffect && user.pfpEffect !== me?.pfpEffect)) && (
                 <button type="button" className="btn ghost small" data-testid="profile-shop" onClick={() => { onClose(); openCredits('shop') }}>
-                  {isMe ? 'Picture effects' : 'Get this effect'}
+                  {isMe ? 'Shop' : 'Get this effect'}
                 </button>
               )}
+              {hasShop() && !isMe && !blocked && <button type="button" className="btn ghost small" data-testid="profile-gift" disabled={busy} onClick={() => void gift()}>Send a gift</button>}
               {!isMe && (
                 <button
                   type="button"

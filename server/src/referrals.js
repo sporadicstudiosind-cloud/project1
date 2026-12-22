@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { db, now, tx } from './db.js';
 import { hashDevice } from './devices.js';
 import { emitToUser } from './socket.js';
+import { itemOf, SHOP_ITEMS } from './cosmetics.js';
 import { THEMES, themePrice, themeState } from './themes.js';
 
 // Member invite links and credits. Mirrored in worker/src/referrals.ts (see there for how it works).
@@ -140,3 +141,35 @@ export function grantCredits(userId, amount) {
     SELECT ?1, 'grant', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) + ?3 >= 0`).run(userId, crypto.randomUUID(), amount, Date.now());
   return r.changes ? db.prepare('SELECT SUM(amount) AS n FROM credit_ledger WHERE user_id = ?').get(userId).n : null;
 }
+
+export const ownsItem = (userId, kind, id) => !!db.prepare('SELECT 1 FROM credit_ledger WHERE user_id = ? AND kind = ? AND ref = ?').get(userId, kind, id);
+export function buyItem(userId, kind, id) {
+  const { price } = itemOf(kind, id);
+  db.prepare(`INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
+    SELECT ?1, ?6, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`).run(userId, id, -price, now(), price, kind);
+  return ownsItem(userId, kind, id);
+}
+
+// ---- gifts ----
+export const GIFT_KINDS = ['effect', 'color', 'theme', 'title', 'bubble', 'send', 'sound'];
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+export function giftInfo(kind, id) {
+  if (kind === 'effect') return Object.hasOwn(EFFECT_PRICES, id) ? { price: EFFECT_PRICES[id], label: `the ${cap(id)} picture effect` } : null;
+  if (kind === 'color') return Object.hasOwn(NAME_COLORS, id) ? { price: NAME_COLORS[id].price, label: `the ${cap(id)} name colour` } : null;
+  if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
+  const x = itemOf(kind, id);
+  const label = { title: (n) => `the title "${n}"`, bubble: (n) => `${n} chat bubbles`, send: (n) => `the ${n} send animation`, sound: (n) => `the ${n} sound` }[kind];
+  return x && { price: x.price, label: label(x.name) };
+}
+export function giveGift(from, to, kind, id) {
+  const { price } = giftInfo(kind, id);
+  if (ownsItem(to, kind, id)) return 'owned';
+  if (kind === 'effect' && db.prepare('SELECT pfp_effect AS e FROM users WHERE id = ?').get(to)?.e === id) return 'owned';
+  if (kind === 'theme' && themeState(to).themes.find((t) => t.id === id)?.unlocked) return 'owned';
+  const pay = db.prepare('INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) VALUES (?, ?, ?, ?, ?)');
+  if (db.prepare('SELECT COALESCE(SUM(amount), 0) AS n FROM credit_ledger WHERE user_id = ?').get(from).n < price) return 'poor';
+  tx(() => { pay.run(from, 'gift', `${to}:${kind}:${id}`, -price, now()); pay.run(to, kind, id, 0, now()); });
+  return 'ok';
+}
+export const itemList = (ledger) => Object.entries(SHOP_ITEMS).flatMap(([kind, list]) =>
+  Object.entries(list).map(([id, x]) => ({ kind, id, ...x, owned: ledger.some((l) => l.kind === kind && l.ref === id) })));

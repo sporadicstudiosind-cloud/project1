@@ -1,14 +1,13 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { actions } from '../../actions'
 import { openSettings } from '../../components/settings/SettingsLauncher'
-import { openCredits, useReferrals } from '../../invite'
+import { EFFECT_NAMES, openCredits, useReferrals } from '../../invite'
 import type { ThemeState } from '../../palette'
 import { useResolvedTheme } from '../../theme'
 import type { Conversation, Me } from '../../types'
 import { Avatar } from '../../ds'
 import { loadThemeState } from '../themes/state'
 import { previewTokens } from '../themes/tokens'
-import { EFFECT_NAMES } from './InviteSheet'
 
 /** Home: friends who are online right now, one tap from their chat. Hidden when nobody is. */
 export function OnlineNow({ list, meId }: { list: Conversation[]; meId: number }) {

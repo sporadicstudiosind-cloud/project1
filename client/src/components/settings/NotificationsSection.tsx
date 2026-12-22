@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { requestNotificationPermission } from '../../notify'
 import { isValidTime, playTestSound, setNotifSettings, useNotifSettings } from '../../notifications/settings'
-import { SOUND_TONES } from '../../notifications/sound'
+import { hasReferrals, hasShop, loadReferrals, openCredits, useReferrals } from '../../invite'
+import { PAID_TONES, SOUND_TONES } from '../../notifications/sound'
 import { toast } from '../../ui'
 import { currentSubscription, disablePush, enablePush, fetchPushKey, pushSupport, syncPushSubscription } from '../../push'
 import { errorMessage } from '../../api'
@@ -88,6 +89,8 @@ function PushToggle({ previews }: { previews: boolean }) {
 /** Notification preferences. Stored per browser by notifications/settings.ts. */
 export function NotificationsSection() {
   const s = useNotifSettings()
+  const wallet = useReferrals() // bought sounds
+  useEffect(() => { if (hasShop() && !hasReferrals()) void loadReferrals().catch(() => undefined) }, [])
   const [permission, setPermission] = useState<Permission>(readPermission)
 
   const askForPermission = async () => {
@@ -169,7 +172,7 @@ export function NotificationsSection() {
         <div className="field" role="radiogroup" aria-label="Notification sound" style={{ marginBottom: 8 }}>
           <span className="label">Sound</span>
           <div className="tone-picker">
-            {SOUND_TONES.map((t) => (
+            {[...SOUND_TONES, ...PAID_TONES.filter((t) => s.tone === t.id || wallet?.items.some((i) => i.kind === 'sound' && i.id === t.id && i.owned))].map((t) => (
               <button
                 key={t.id}
                 type="button"
@@ -183,6 +186,7 @@ export function NotificationsSection() {
                 {t.label}
               </button>
             ))}
+            {hasShop() && <button type="button" className="tone-chip" data-testid="settings-more-sounds" onClick={() => openCredits('shop')}>More in the shop</button>}
           </div>
         </div>
         <div className="settings-row">

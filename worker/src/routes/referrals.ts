@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, first, run } from '../db';
-import { HttpError, body, later, online, requireAuth, type Ctx } from '../http';
+import { assertCanPost, HttpError, body, isBlockedBetween, later, online, requireAuth, requireMember, type Ctx } from '../http';
 import { permissionsFor } from '../settings';
-import { toMe, toPublicUser } from '../serialize';
-import { emitToUser } from '../hub';
+import { serializeMessageForViewers, toMe, toPublicUser } from '../serialize';
+import { ITEM_KINDS, itemOf, wornOf } from '../cosmetics';
+import { emitToUser, emitToUsers } from '../hub';
 import { crCol } from '../custom-roles';
 import {
-  achievements, buyColor, buyTheme, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals, type Effect,
+  achievements, buyItem, GIFT_KINDS, giftInfo, giveGift, itemList, ownsItem, buyColor, buyTheme, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals, type Effect,
 } from '../referrals';
 
 // Member invites + credits. Port of server/src/routes/referrals.js.
@@ -26,7 +27,7 @@ async function overview(c: Ctx, me: number) {
     first<any>(db, `SELECT u.*, ${crCol('u')} FROM referrals r JOIN users u ON u.id = r.inviter_id WHERE r.invitee_id = ? AND u.banned_at IS NULL`, me),
     all<any>(db, `SELECT u.*, ${crCol('u')}, SUM(l.amount) AS earned FROM credit_ledger l JOIN users u ON u.id = l.user_id
       WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind != 'grant' AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`),
-    first<{ pfp_effect: string | null; name_color: string | null }>(db, 'SELECT pfp_effect, name_color FROM users WHERE id = ?', me),
+    first<{ pfp_effect: string | null; name_color: string | null; cosmetics: string | null }>(db, 'SELECT pfp_effect, name_color, cosmetics FROM users WHERE id = ?', me),
     online(c),
   ]);
   const owned = new Set(ledger.filter((l) => l.kind === 'effect').map((l) => l.ref));
@@ -42,6 +43,7 @@ async function overview(c: Ctx, me: number) {
     effect: cur?.pfp_effect ?? null,
     colors: Object.entries(NAME_COLORS).map(([id, x]) => ({ id, ...x, owned: ledger.some((l) => l.kind === 'color' && l.ref === id) })),
     color: cur?.name_color ?? null,
+    items: itemList(ledger), wearing: wornOf(cur?.cosmetics),
   };
 }
 
@@ -83,6 +85,49 @@ r.post('/api/referrals/color', requireAuth, async (c) => {
   const user = toMe(u, on, await permissionsFor(c.env, u));
   later(c, emitToUser(c.env, me, 'account:updated', user));
   return c.json({ user, ...(await overview(c, me)) });
+});
+
+// Titles, bubble colours, send animations and sounds. id null = take it off. Sounds are only bought here.
+r.post('/api/referrals/item', requireAuth, async (c) => {
+  const me = c.get('user').id;
+  const { kind, id, buy } = await body(c, z.strictObject({ kind: z.enum(ITEM_KINDS), id: z.string().max(32).nullable(), buy: z.boolean().optional() }));
+  if (id && !itemOf(kind, id)) throw new HttpError(400, 'That is not in the shop');
+  if (id && !(await ownsItem(c.env, me, kind, id))) {
+    if (!buy) throw new HttpError(403, 'You do not own that yet');
+    if (!(await buyItem(c.env, me, kind, id))) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+  }
+  if (kind !== 'sound') await run(c.env.DB, "UPDATE users SET cosmetics = json_patch(COALESCE(cosmetics, '{}'), ?) WHERE id = ?", JSON.stringify({ [kind]: id }), me);
+  const [u, on] = await Promise.all([first<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, me), online(c)]);
+  const user = toMe(u, on, await permissionsFor(c.env, u));
+  later(c, emitToUser(c.env, me, 'account:updated', user));
+  return c.json({ user, ...(await overview(c, me)) });
+});
+
+// Buys something for the other person in a DM. Only in a DM, so gifts cannot be used to reach strangers or people who blocked you.
+r.post('/api/referrals/gift', requireAuth, async (c) => {
+  const u = c.get('user');
+  const { conversationId, kind, id } = await body(c, z.strictObject({ conversationId: z.number().int().positive(), kind: z.enum(GIFT_KINDS), id: z.string().max(32) }));
+  const gift = giftInfo(kind, id);
+  if (!gift) throw new HttpError(400, 'That is not in the shop');
+  assertCanPost(u);
+  if (u.name_held_at != null) throw new HttpError(403, 'You can send gifts once your name is approved');
+  const { conv } = await requireMember(c, conversationId);
+  const to = await first<{ id: number; banned_at: number | null }>(c.env.DB, 'SELECT u.id, u.banned_at FROM conversation_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? AND u.id != ?', conversationId, u.id);
+  if (conv.type !== 'dm' || !to) throw new HttpError(400, 'Gifts go to someone you have a direct chat with');
+  if (to.banned_at || (await isBlockedBetween(c, u.id, to.id))) throw new HttpError(403, 'You cannot send them a gift');
+  const done = await giveGift(c.env, u.id, to.id, kind, id);
+  if (done === 'owned') throw new HttpError(409, 'They already have that one');
+  if (done === 'poor') throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+  const t = Date.now();
+  await run(c.env.DB, "INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')", conversationId, u.id, `🎁 ${u.display_name} gave ${gift.label} as a gift`, t);
+  await run(c.env.DB, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, conversationId);
+  later(c, (async () => {
+    const row = await first<any>(c.env.DB, "SELECT * FROM messages WHERE conversation_id = ? AND user_id = ? AND kind = 'system' ORDER BY id DESC LIMIT 1", conversationId, u.id);
+    const viewers = await all<any>(c.env.DB, 'SELECT u.id, u.role FROM conversation_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ?', conversationId);
+    if (row) await emitToUsers(c.env, viewers.map((v) => v.id), 'message:new', null, await serializeMessageForViewers(c.env, row, viewers, await online(c)));
+    await emitToUser(c.env, to.id, 'referral:update', { kind: 'gift', name: u.display_name, item: gift.label, theme: kind === 'theme' });
+  })());
+  return c.json(await overview(c, u.id));
 });
 
 // Unlocks a theme for good (earned themes can be bought early). Wearing it is the normal PATCH /api/users/me.

@@ -1,0 +1,24 @@
+.nx-bits { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.nx-bits i { position: absolute; top: 40%; font: normal 18px/1 system-ui, sans-serif; opacity: 0; animation: nx-bit 1.4s cubic-bezier(.15,.7,.4,1) both; }
+.nx-bits[data-kind="confetti"] i { width: 8px; height: 12px; border-radius: 2px; background: currentColor; }
+@keyframes nx-bit { 0% { opacity: 0; transform: scale(.3); } 12% { opacity: 1; } 55% { opacity: 1; transform: translate(calc(var(--x) * .8), var(--y)) rotate(calc(var(--r) * .6)) scale(1); } 100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 90px)) rotate(var(--r)) scale(.9); } }
+.nx-msg[data-sendfx] .nx-col, .nx-fx-demo { position: relative; }
+.nx-msg[data-new][data-sendfx="slam"] .nx-col, .nx-fx-demo[data-play="slam"] > b { animation: nx-fx-slam 560ms cubic-bezier(.3,.9,.3,1) both; }
+.nx-msg[data-new][data-sendfx="spin"] .nx-col, .nx-fx-demo[data-play="spin"] > b { animation: nx-fx-spin 720ms cubic-bezier(.2,.8,.25,1) both; }
+@keyframes nx-fx-slam { 0% { transform: scale(2.6) rotate(-6deg); opacity: 0; } 38% { transform: scale(.94); opacity: 1; } 52% { transform: scale(1.04) translateX(-3px); } 66% { transform: translateX(3px); } 80% { transform: translateX(-1px); } 100% { transform: none; opacity: 1; } }
+@keyframes nx-fx-spin { 0% { transform: perspective(500px) rotateX(-180deg) translateY(20px); opacity: 0; } 30% { opacity: 1; } 75% { transform: perspective(500px) rotateX(18deg); } 100% { transform: none; opacity: 1; } }
+[data-motion="lite"] .nx-bits { display: none; }
+[data-motion="lite"] .nx-msg[data-sendfx] .nx-col, [data-motion="lite"] .nx-fx-demo > b { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .nx-bits { display: none; }
+  .nx-msg[data-sendfx] .nx-col, .nx-fx-demo > b { animation: none !important; }
+}
+
+/* Bought bubble colour: everyone sees it, always with white text. */
+.nx-msg--tint :not(.ds-bubble-layer--fg) > .ds-bubble-row > .ds-bubble, .nx-bub-demo { background: linear-gradient(170deg, var(--nx-bub), color-mix(in srgb, var(--nx-bub) 84%, #000)) !important; color: #fff !important; }
+.nx-msg--tint .ds-bubble { color: #fff !important; }
+.nx-msg--tint .ds-bubble::after { background: color-mix(in srgb, var(--nx-bub) 84%, #000) !important; }
+.nx-msg--tint .nx-body :is(a, code, .mention, .md-mention, .md-code, blockquote), .nx-msg--tint .nx-edited, .nx-msg--tint .nx-edited * { color: inherit !important; }
+.nx-msg--tint .nx-body :is(code, .md-code) { background: rgba(0, 0, 0, .28) !important; }
+.ds-bubble-layer--bg .nx-msg--tint .ds-bubble { color: transparent !important; }
+.nx-title { font-size: 11px; color: var(--ds-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -2,6 +2,7 @@ import type { Env, UserRow } from './env';
 import { all, first, inList } from './db';
 import { isStaff, effectivePermissions, basePermissionsOf } from './permissions';
 import { parsePrefs } from './prefs'; // ---- prefs ----
+import { publicCosmetics } from './cosmetics';
 import { crCol, publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles';
 import { SPECTATOR_KEY, spectatorCopy } from './spectate'; // ---- spectate ----
 
@@ -52,6 +53,7 @@ export function toPublicUser(u: any, online: Set<number> = new Set(), { reveal =
     ...publicCustomRoles(u),
     verified: u.verified_at != null, // owner-set tick; cleared on rename
     nextAccess: !!u.next_access, // 1.5 early-access flag (owner-set)
+    ...publicCosmetics(u), // title, bubbleColor, sendFx (shop)
     pfpEffect: u.pfp_effect ?? null, // 1.5 owner-granted avatar effect
   };
 }

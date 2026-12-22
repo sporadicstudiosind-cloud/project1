@@ -5,17 +5,15 @@ import { copyText } from '../../components/admin/feat/clipboard'
 import { Avatar, Button, Icon, Sheet, Tabs } from '../../ds'
 import { currentSubscription, enablePush, fetchPushKey, pushSupport } from '../../push'
 import { getNotifSettings } from '../../notifications/settings'
-import { openSettings } from '../../components/settings/SettingsLauncher'
-import { inviteLink, loadReferrals, resetReferrals, useReferrals, wearColor, wearEffect, type EffectId, type CreditsTab } from '../../invite'
+import { inviteLink, loadReferrals, resetReferrals, useReferrals, type CreditsTab } from '../../invite'
 import { socket } from '../../socket'
 import type { Me, PublicUser } from '../../types'
-import { confirmDialog, toast } from '../../ui'
-import { nameColorProps } from '../../components/roles/CustomRoleBadges'
-import { ShopThemes } from './ShopThemes'
+import { toast } from '../../ui'
+import { loadThemeState } from '../themes/state'
+import { ShopTab } from './ShopTab'
 import './invite.css'
 
 const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-export const EFFECT_NAMES: Record<EffectId, string> = { glow: 'Glow', pulse: 'Pulse', ice: 'Ice', fire: 'Fire', rainbow: 'Rainbow', gold: 'Gold', ocean: 'Ocean', toxic: 'Toxic', neon: 'Neon', galaxy: 'Galaxy' }
 
 async function copyLink(code: string) {
   if (await copyText(inviteLink(code))) toast.success('Invite link copied')
@@ -121,7 +119,6 @@ const STATUS = { pending: 'Joined, not chatting yet', rewarded: 'Active', same_d
 
 export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me; open: boolean; startTab?: CreditsTab; onClose: () => void }) {
   const r = useReferrals()
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [qr, setQr] = useState(false)
   const [tab, setTab] = useState<string>(startTab)
@@ -131,30 +128,15 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
   useEffect(() => { if (open) { setError(null); loadReferrals().catch((e) => setError(errorMessage(e))) } }, [open])
   // A friend joined or became active: say so, and refresh.
   useEffect(() => {
-    const on = (e: { kind: 'joined' | 'reward' | 'grant'; name: string; credits?: number }) => {
-      toast.success(e.kind === 'grant' ? `You got ${e.credits} credits from the owner` : e.kind === 'reward' ? `+${e.credits} credits: ${e.name} is chatting now` : `${e.name} joined from your invite`)
+    const on = (e: { kind: 'joined' | 'reward' | 'grant' | 'gift'; name: string; credits?: number; item?: string; theme?: boolean }) => {
+      if (e.theme) void loadThemeState(true).catch(() => undefined)
+      toast.success(e.kind === 'gift' ? `${e.name} gave you ${e.item}! It is in your shop.` : e.kind === 'grant' ? `You got ${e.credits} credits from the owner` : e.kind === 'reward' ? `+${e.credits} credits: ${e.name} is chatting now` : `${e.name} joined from your invite`)
       void loadReferrals().catch(() => undefined)
     }
     socket.on('referral:update', on)
     return () => { socket.off('referral:update', on) }
   }, [])
   const link = useMemo(() => (r ? inviteLink(r.code) : ''), [r?.code]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const pick = async (id: EffectId | null) => {
-    const e = r?.effects.find((x) => x.id === id)
-    const buy = !!e && !e.owned
-    if (buy && !(await confirmDialog({ title: `Get ${EFFECT_NAMES[e.id]} for ${e.price} credits?`, body: 'It is yours to keep, and everyone sees it around your picture.', confirmLabel: 'Get it' }))) return
-    setBusy(true)
-    try { actions.applyUser(await wearEffect(id, buy)) } catch (err) { toast.error(errorMessage(err)) } finally { setBusy(false) }
-  }
-
-  const pickColor = async (id: string | null) => {
-    const x = r?.colors.find((y) => y.id === id)
-    const buy = !!x && !x.owned
-    if (buy && !(await confirmDialog({ title: `Get this name colour for ${x.price} credits?`, body: 'Your name shows in this colour in every chat. It is yours to keep.', confirmLabel: 'Get it' }))) return
-    setBusy(true)
-    try { actions.applyUser(await wearColor(id, buy)) } catch (err) { toast.error(errorMessage(err)) } finally { setBusy(false) }
-  }
 
   return (
     <Sheet open={open} onClose={onClose} title="Credits" width={820} sizeKey="credits">
@@ -194,40 +176,7 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
             </section>
 
             </>)}
-            {tab === 'shop' && (<>
-            <section>
-              <h3>Picture effects</h3>
-              <div className="nx-inv-fx">
-                <button type="button" className="nx-inv-fx-opt" aria-pressed={!r.effect} disabled={busy} data-testid="effect-none" onClick={() => void pick(null)}>
-                  <Avatar size="lg" name={me.displayName} src={me.avatarUrl ?? undefined} color={me.avatarColor} /><strong>None</strong><span>Free</span>
-                </button>
-                {r.effects.map((e) => (
-                  <button key={e.id} type="button" className="nx-inv-fx-opt" aria-pressed={r.effect === e.id} disabled={busy || (!e.owned && r.credits < e.price)} data-testid={`effect-${e.id}`} onClick={() => void pick(e.id)}>
-                    <Avatar size="lg" name={me.displayName} src={me.avatarUrl ?? undefined} color={me.avatarColor} effect={e.id} />
-                    <strong>{EFFECT_NAMES[e.id]}</strong><span>{r.effect === e.id ? 'Wearing' : e.owned ? 'Owned' : `${e.price} credits`}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <section>
-              <h3>Name colours</h3>
-              <div className="nx-inv-colors">
-                <button type="button" aria-pressed={!r.color} disabled={busy} data-testid="color-none" onClick={() => void pickColor(null)}><strong>{me.displayName}</strong><span>Default, free</span></button>
-                {r.colors.map((x) => (
-                  <button key={x.id} type="button" aria-pressed={r.color === x.hex} disabled={busy || (!x.owned && r.credits < x.price)} data-testid={`color-${x.id}`} aria-label={`${x.id}, ${x.owned ? 'owned' : `${x.price} credits`}`} onClick={() => void pickColor(x.id)}>
-                    <strong {...nameColorProps({ nameColor: x.hex })}>{me.displayName}</strong><span>{r.color === x.hex ? 'Wearing' : x.owned ? 'Owned' : `${x.price} credits`}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <section>
-              <h3>Themes</h3>
-              <ShopThemes credits={r.credits} />
-              <Button variant="secondary" data-testid="credits-themes" onClick={() => { onClose(); openSettings('appearance') }}>Wear or preview themes</Button>
-            </section>
-            </>)}
+            {tab === 'shop' && <ShopTab me={me} r={r} onClose={onClose} />}
             {tab === 'goals' && (
               <ul className="nx-inv-goals" data-testid="credits-goals">
                 {[...r.achievements].sort((a, b) => Number(a.done) - Number(b.done) || b.progress / b.count - a.progress / a.count).map((a) => (

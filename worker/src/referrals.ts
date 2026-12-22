@@ -2,6 +2,7 @@ import type { Env } from './env';
 import { all, batch, first, now, run, stmt } from './db';
 import { emitToUsers } from './hub';
 import { hashDevice } from './devices';
+import { itemOf, SHOP_ITEMS, type ItemKind } from './cosmetics';
 import { THEMES, themePrice, themeState } from './themes';
 
 // Member invite links and credits. Mirrored in server/src/referrals.js.
@@ -157,3 +158,46 @@ export async function grantCredits(env: Env, userId: number, amount: number): Pr
   if (!res.meta.changes) return null;
   return (await first<{ n: number }>(env.DB, 'SELECT SUM(amount) AS n FROM credit_ledger WHERE user_id = ?', userId))!.n;
 }
+
+export const ownsItem = async (env: Env, userId: number, kind: string, id: string) =>
+  !!(await first(env.DB, 'SELECT 1 AS x FROM credit_ledger WHERE user_id = ? AND kind = ? AND ref = ?', userId, kind, id));
+export async function buyItem(env: Env, userId: number, kind: ItemKind, id: string): Promise<boolean> {
+  const { price } = itemOf(kind, id)!;
+  await run(env.DB, `INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
+    SELECT ?1, ?6, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`, userId, id, -price, now(), price, kind);
+  return ownsItem(env, userId, kind, id);
+}
+
+// ---- gifts ----
+export const GIFT_KINDS = ['effect', 'color', 'theme', 'title', 'bubble', 'send', 'sound'] as const;
+export type GiftKind = (typeof GIFT_KINDS)[number];
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** Price and a name that reads well in a sentence ("the Galaxy effect"), or null when it is not for sale. */
+export function giftInfo(kind: GiftKind, id: string): { price: number; label: string } | null {
+  if (kind === 'effect') return Object.hasOwn(EFFECT_PRICES, id) ? { price: EFFECT_PRICES[id as Effect], label: `the ${cap(id)} picture effect` } : null;
+  if (kind === 'color') return Object.hasOwn(NAME_COLORS, id) ? { price: NAME_COLORS[id].price, label: `the ${cap(id)} name colour` } : null;
+  if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
+  const x = itemOf(kind, id);
+  const label = { title: (n: string) => `the title "${n}"`, bubble: (n: string) => `${n} chat bubbles`, send: (n: string) => `the ${n} send animation`, sound: (n: string) => `the ${n} sound` }[kind];
+  return x && { price: x.price, label: label(x.name) };
+}
+/** Pays and hands over in one transaction: 'ok', 'owned' (they have it) or 'poor' (not enough credits). */
+export async function giveGift(env: Env, from: number, to: number, kind: GiftKind, id: string): Promise<'ok' | 'owned' | 'poor'> {
+  const { price } = giftInfo(kind, id)!;
+  if (await ownsItem(env, to, kind, id)) return 'owned';
+  if (kind === 'effect' && (await first<{ e: string | null }>(env.DB, 'SELECT pfp_effect AS e FROM users WHERE id = ?', to))?.e === id) return 'owned';
+  if (kind === 'theme' && (await themeState(env, to)).themes.find((t) => t.id === id)?.unlocked) return 'owned';
+  const t = now(), ref = `${to}:${kind}:${id}`;
+  const [paid] = await batch(env.DB, [
+    stmt(env.DB, `INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
+      SELECT ?1, 'gift', ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5
+        AND NOT EXISTS (SELECT 1 FROM credit_ledger WHERE user_id = ?6 AND kind = ?7 AND ref = ?8)`, from, ref, -price, t, price, to, kind, id),
+    stmt(env.DB, `INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
+      SELECT ?1, ?2, ?3, 0, ?4 WHERE EXISTS (SELECT 1 FROM credit_ledger WHERE user_id = ?5 AND kind = 'gift' AND ref = ?6)`, to, kind, id, t, from, ref),
+  ]);
+  if (paid.meta.changes) return 'ok';
+  return (await ownsItem(env, to, kind, id)) ? 'owned' : 'poor';
+}
+/** For the shop list. */
+export const itemList = (ledger: Ledger[]) => Object.entries(SHOP_ITEMS).flatMap(([kind, list]) =>
+  Object.entries(list).map(([id, x]) => ({ kind, id, ...x, owned: ledger.some((l) => l.kind === kind && l.ref === id) })));

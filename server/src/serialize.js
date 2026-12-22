@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { isOnline, emitToUser, emitToSpectators } from './socket.js';
 import { effectivePermissions, basePermissions, isSiteAdmin } from './permissions.js';
 import { parsePrefs } from './prefs.js'; // ---- prefs ----
+import { publicCosmetics } from './cosmetics.js';
 import { publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles.js';
 
 /** Custom status, or null when unset or expired. */
@@ -46,6 +47,7 @@ export function toPublicUser(u, { reveal = false } = {}) {
     lastSeen: u.status === 'invisible' ? null : (u.last_seen ?? null), online: u.status !== 'invisible' && isOnline(u.id),
     role: u.role ?? 'user', customStatus: customStatusOf(u),
     bannerColor: u.banner_color ?? null, // ---- prefs ----
+    ...publicCosmetics(u), // title, bubbleColor, sendFx (shop)
     pfpEffect: u.pfp_effect ?? null, // avatar effect: bought with invite credits
     ...withNameColor(publicCustomRoles(u.id), u), // customRoles (badges, highest first) + nameColor
   };

@@ -4,6 +4,9 @@ import type { Me, PublicUser } from './types'
 
 /* Member invites and credits (server: referrals). An invite link is <site>/?i=<code>. */
 export type EffectId = 'glow' | 'pulse' | 'ice' | 'fire' | 'rainbow' | 'gold' | 'ocean' | 'toxic' | 'neon' | 'galaxy'
+export const EFFECT_NAMES: Record<EffectId, string> = { glow: 'Glow', pulse: 'Pulse', ice: 'Ice', fire: 'Fire', rainbow: 'Rainbow', gold: 'Gold', ocean: 'Ocean', toxic: 'Toxic', neon: 'Neon', galaxy: 'Galaxy' }
+export type ItemKind = 'title' | 'bubble' | 'send' | 'sound'
+export type GiftKind = ItemKind | 'effect' | 'color' | 'theme'
 export interface Inviter { displayName: string; avatarUrl: string | null; avatarColor: string }
 export interface Referrals {
   code: string
@@ -17,6 +20,8 @@ export interface Referrals {
   effects: { id: EffectId; price: number; owned: boolean }[]
   effect: string | null
   colors: { id: string; hex: string; price: number; owned: boolean }[]
+  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean }[]
+  wearing: { title?: string; bubble?: string; send?: string }
   /** The name colour I wear (#rrggbb). */
   color: string | null
 }
@@ -55,6 +60,16 @@ export async function wearColor(color: string | null, buy = false): Promise<Me> 
   set(rest)
   return user
 }
+export async function wearItem(kind: ItemKind, id: string | null, buy = false): Promise<Me> {
+  const { user, ...rest } = await req<Referrals & { user: Me }>('POST', '/referrals/item', { kind, id, ...(buy ? { buy } : {}) })
+  set(rest)
+  return user
+}
+export async function sendGift(conversationId: number, kind: GiftKind, id: string) { set(await req<Referrals>('POST', '/referrals/gift', { conversationId, kind, id })) }
+// Opening the shop to gift one person: the shop picks this up once.
+let giftTarget: number | null = null
+export const takeGiftTarget = () => { const t = giftTarget; giftTarget = null; return t }
+export const openGift = (userId: number) => { giftTarget = userId; openCredits('shop') }
 export async function buyTheme(theme: string) { set(await req<Referrals>('POST', '/referrals/theme', { theme })) }
 /** Opens the Credits sheet from anywhere (1.5+ design only: classic has no shop, so callers check hasShop). */
 export const CREDITS_EVENT = 'sillychat:credits'

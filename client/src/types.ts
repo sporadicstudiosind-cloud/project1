@@ -5,6 +5,10 @@ export type ConversationType = 'dm' | 'group'
 export interface PublicUser {
   /** Avatar effect around the picture (1.5+). */
   pfpEffect?: string | null
+  /** Shop title, bubble colour (#rrggbb) and send animation. */
+  title?: string | null
+  bubbleColor?: string | null
+  sendFx?: string | null
   id: number
   /** Owner-set verified tick (cleared when the name changes). */
   verified?: boolean

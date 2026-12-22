@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type TouchEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type TouchEvent, type ReactNode, type CSSProperties } from 'react'
 import { Avatar, Bubble, Button, Dialog, Icon, IconButton, Popover, Tooltip, cx } from '../../ds'
 import type { BubbleProps } from '../../ds'
 import { actions } from '../../actions'
@@ -17,7 +17,8 @@ import { AudioPlayer } from '../../components/AudioPlayer'
 import { UserLink } from '../../components/UserLink'
 import { VerifiedTick } from '../../components/VerifiedTick'
 import { RoleBadge } from '../../components/RoleBadge'
-import { CustomRoleBadges, nameColorProps } from '../../components/roles/CustomRoleBadges'
+import { SEND_FX, SendFx } from './SendFx'
+import { CustomRoleBadges, nameColorProps, safeColor } from '../../components/roles/CustomRoleBadges'
 import { ReceiptTicks } from '../../components/ReceiptTicks'
 import { PollCard } from '../../components/PollCard'
 import { ForwardDialog } from '../../components/ForwardDialog'
@@ -322,8 +323,11 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const author = msg.author
   const nc = nameColorProps(author)
   const authorName = nameIn(conv, msg.userId, author.displayName)
-  const mentioned = (msg.mentions ?? []).includes(me.id)
   const mediaOnly = !!msg.attachment?.type.startsWith('image/') && !msg.body && !msg.poll && !msg.deleted && !hiddenForMe
+  // Shop looks. Polls and files in other people's bubbles use theme colours inside, so those keep the normal bubble.
+  const tint = !gone && !mediaOnly && (mine || (!msg.poll && !msg.attachment)) ? safeColor(author.bubbleColor) : null
+  const sendFx = author.sendFx && SEND_FX.includes(author.sendFx) ? author.sendFx : null
+  const mentioned = (msg.mentions ?? []).includes(me.id)
   const fxCard = msg.command && !gone ? msg.command : undefined
 
   const bubbleInner: ReactNode = (
@@ -391,7 +395,9 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
     <div
       ref={rootRef}
       id={`message-${msg.id}`}
-      className={cx('nx-msg', mine ? 'nx-msg--me' : 'nx-msg--them', mentioned && 'nx-msg--mentioned', pending && 'nx-msg--pending', failed && 'nx-msg--failed', ghost && 'nx-msg--ghost', selecting && 'nx-msg--selecting', selected && 'nx-msg--selected')}
+      className={cx('nx-msg', mine ? 'nx-msg--me' : 'nx-msg--them', mentioned && 'nx-msg--mentioned', pending && 'nx-msg--pending', failed && 'nx-msg--failed', ghost && 'nx-msg--ghost', selecting && 'nx-msg--selecting', selected && 'nx-msg--selected', tint && 'nx-msg--tint')}
+      style={tint ? ({ '--nx-bub': tint } as CSSProperties) : undefined}
+      data-sendfx={isNew && sendFx ? sendFx : undefined}
       data-testid="message-item"
       data-message-id={msg.id}
       data-new={isNew ? '' : undefined}
@@ -421,6 +427,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
             <VerifiedTick verified={author.verified} />
             <RoleBadge role={author.role} />
             <CustomRoleBadges roles={author.customRoles} max={2} />
+            {author.title && <span className="nx-title" data-testid="message-title">{author.title}</span>}
             <Tooltip text={fullTime(msg.createdAt)}><time className="nx-time" dateTime={new Date(msg.createdAt).toISOString()}>{formatTime(msg.createdAt)}</time></Tooltip>
             {pending && <span data-testid={t('message-pending')} aria-label="Sending" title="Sending"><Icon name="clock" size={12} /></span>}
             {mine && !pending && !ghost && <ReceiptTicks msg={msg} conv={conv} me={me} />}
@@ -465,6 +472,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           <Bubble from={mine ? 'me' : 'them'} position={position} gooIndex={gooIndex} className={cx(mediaOnly && 'nx-media')}>
             {bubbleInner}
           </Bubble>
+          {isNew && !ghost && sendFx && <SendFx fx={sendFx} />}
           </>
         )}
 

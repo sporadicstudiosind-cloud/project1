@@ -75,5 +75,21 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   await b.getByTestId('color-grape').click(); await b.getByRole('button', { name: 'Get it' }).click();
   await expect(b.getByTestId('color-grape')).toHaveAttribute('aria-pressed', 'true'); await shot(b, 'shop-phone');
   expect(await b.evaluate(async () => (await (await fetch('/api/auth/me')).json()).user.nameColor)).toBe('#9333ea');
+  // Looks other people see: title, bubble colour, send animation. Then a gift back to the inviter.
+  for (const [id, btn] of [['title-goose', 1], ['bubble-ocean', 1]] as const) { await b.getByTestId(id).click(); if (btn) { await b.getByRole('button', { name: 'Get it' }).click(); await expect(b.getByTestId(id)).toHaveAttribute('aria-pressed', 'true'); } }
+  expect(await give(900)).toBe(200); await b.waitForTimeout(600);
+  await b.getByTestId('send-confetti').click(); await b.getByRole('button', { name: 'Get it' }).click(); await expect(b.getByTestId('send-confetti')).toHaveAttribute('aria-pressed', 'true');
+  await b.getByRole('tab', { name: 'Send a gift' }).click(); await b.getByTestId('gift-friends').getByRole('radio').first().click(); await shot(b, 'gift-phone');
+  await b.getByTestId('sound-duck').click(); await b.getByRole('button', { name: 'Send gift' }).click();
+  await expect(a.getByText('gave you the Duck sound')).toBeVisible();
+  await b.waitForTimeout(400); await b.getByTestId('sound-duck').click(); await b.getByRole('button', { name: 'Send gift' }).click(); await expect(b.getByText('They already have that one')).toBeVisible();
+  expect(await a.evaluate(async () => (await (await fetch('/api/referrals')).json()).items.find((i: { id: string }) => i.id === 'duck').owned)).toBe(true);
+  await b.keyboard.press('Escape');
+  await a.locator('.nx-convs').getByText('Newbie').first().click(); await expect(a.getByText('gave the Duck sound as a gift').last()).toBeVisible();
+  if (!(await b.getByTestId('message-input').isVisible())) { await b.evaluate(() => (document.querySelector('.nx-convs button') as HTMLElement)?.click()); }
+  await b.getByTestId('message-input').fill('party time, everyone'); await b.getByTestId('message-send').click();
+  const row = a.locator('.nx-msg--tint', { hasText: 'party time' });
+  await expect(row).toBeVisible(); await expect(row.locator('.nx-bits i').first()).toBeAttached(); await a.waitForTimeout(450); await shot(a, 'fx-confetti');
+  await expect(row.getByTestId('message-title')).toHaveText('Silly Goose');
   expect(errors).toEqual([]);
 });

@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
-import { HttpError, requireAuth, validate } from '../middleware.js';
+import { ITEM_KINDS, itemOf, wornOf } from '../cosmetics.js';
+import { assertCanPost, HttpError, isBlockedBetween, requireAuth, requireMember, validate } from '../middleware.js';
 import { audit } from '../settings.js';
-import { toMe, toPublicUser } from '../serialize.js';
+import { emitMessageToMembers, toMe, toPublicUser } from '../serialize.js';
 import { emitToUser } from '../socket.js';
 import {
-  achievements, buyColor, buyTheme, grantCredits, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals,
+  achievements, buyItem, GIFT_KINDS, giftInfo, giveGift, itemList, ownsItem, buyColor, buyTheme, grantCredits, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals,
 } from '../referrals.js';
 
 // Member invites + credits. Mirrored in worker/src/routes/referrals.ts.
@@ -36,6 +37,7 @@ function overview(io, me) {
     effect,
     colors: Object.entries(NAME_COLORS).map(([id, x]) => ({ id, ...x, owned: ledger.some((l) => l.kind === 'color' && l.ref === id) })),
     color: db.prepare('SELECT name_color FROM users WHERE id = ?').get(me)?.name_color ?? null,
+    items: itemList(ledger), wearing: wornOf(db.prepare('SELECT cosmetics FROM users WHERE id = ?').get(me)?.cosmetics),
   };
 }
 
@@ -75,6 +77,46 @@ router.post('/api/referrals/color', requireAuth, validate(z.strictObject({ color
   const io = req.app.get('io');
   if (io) emitToUser(io, me, 'account:updated', user);
   res.json({ user, ...overview(io, me) });
+});
+
+router.post('/api/referrals/item', requireAuth, validate(z.strictObject({ kind: z.enum(ITEM_KINDS), id: z.string().max(32).nullable(), buy: z.boolean().optional() })), (req, res) => {
+  const me = req.user.id;
+  const { kind, id, buy } = req.body;
+  if (id && !itemOf(kind, id)) throw new HttpError(400, 'That is not in the shop');
+  if (id && !ownsItem(me, kind, id)) {
+    if (!buy) throw new HttpError(403, 'You do not own that yet');
+    if (!buyItem(me, kind, id)) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+  }
+  if (kind !== 'sound') db.prepare("UPDATE users SET cosmetics = json_patch(COALESCE(cosmetics, '{}'), ?) WHERE id = ?").run(JSON.stringify({ [kind]: id }), me);
+  const user = toMe(db.prepare('SELECT * FROM users WHERE id = ?').get(me));
+  const io = req.app.get('io');
+  if (io) emitToUser(io, me, 'account:updated', user);
+  res.json({ user, ...overview(io, me) });
+});
+
+router.post('/api/referrals/gift', requireAuth, validate(z.strictObject({ conversationId: z.number().int().positive(), kind: z.enum(GIFT_KINDS), id: z.string().max(32) })), (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  const { conversationId, kind, id } = req.body;
+  const gift = giftInfo(kind, id);
+  if (!gift) throw new HttpError(400, 'That is not in the shop');
+  assertCanPost(u);
+  if (u.name_held_at != null) throw new HttpError(403, 'You can send gifts once your name is approved');
+  requireMember(conversationId, u.id);
+  const to = db.prepare("SELECT u.id, u.banned_at FROM conversation_members m JOIN users u ON u.id = m.user_id JOIN conversations c ON c.id = m.conversation_id AND c.type = 'dm' WHERE m.conversation_id = ? AND u.id != ?").get(conversationId, u.id);
+  if (!to) throw new HttpError(400, 'Gifts go to someone you have a direct chat with');
+  if (to.banned_at || isBlockedBetween(u.id, to.id)) throw new HttpError(403, 'You cannot send them a gift');
+  const done = giveGift(u.id, to.id, kind, id);
+  if (done === 'owned') throw new HttpError(409, 'They already have that one');
+  if (done === 'poor') throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+  const t = Date.now();
+  const mid = Number(db.prepare("INSERT INTO messages (conversation_id, user_id, body, created_at, kind) VALUES (?, ?, ?, ?, 'system')").run(conversationId, u.id, `🎁 ${u.display_name} gave ${gift.label} as a gift`, t).lastInsertRowid);
+  db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(t, conversationId);
+  const io = req.app.get('io');
+  if (io) {
+    emitMessageToMembers(io, conversationId, 'message:new', mid);
+    emitToUser(io, to.id, 'referral:update', { kind: 'gift', name: u.display_name, item: gift.label, theme: kind === 'theme' });
+  }
+  res.json(overview(io, u.id));
 });
 
 // Owner: give credits, or take some back (worker: routes/admin-x.ts).
