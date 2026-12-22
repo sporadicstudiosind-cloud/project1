@@ -22,14 +22,14 @@ router.get('/api/conversations/:id/crew', requireAuth, (req, res) => {
   const { id, conv, member } = requireGroup(req);
   const goals = checkGoals(req.app.get('io'), id, req.user.id);
   res.json({
-    code: conv.invite_code ?? null, ref: refCodeFor(req.user.id), canManage: isManager(member.role), active: goals.active, needed: ACTIVE_MESSAGES,
+    code: conv.invite_code ?? null, ref: refCodeFor(req.user.id), canManage: isManager(member.role) || req.user.role === 'owner', active: goals.active, needed: ACTIVE_MESSAGES,
     goals: GOALS.map((g) => ({ people: g.people, reward: goalReward(g), reached: goals.reached.includes(g.people) })),
   });
 });
 
 router.post('/api/conversations/:id/invite', requireAuth, validate(z.strictObject({ action: z.enum(['on', 'new', 'off']) })), (req, res) => {
   const { id, conv, member } = requireGroup(req);
-  if (!isManager(member.role)) throw new HttpError(403, 'Owner or admin only');
+  if (!isManager(member.role) && req.user.role !== 'owner') throw new HttpError(403, 'Owner or admin only');
   const { action } = req.body;
   if (action !== 'off') assertCanPost(req.user);
   const code = action === 'off' ? null : action === 'on' && conv.invite_code ? conv.invite_code : newGroupCode();

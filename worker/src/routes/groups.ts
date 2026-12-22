@@ -26,7 +26,7 @@ r.get('/api/conversations/:id/crew', requireAuth, async (c) => {
   const { id, conv, member } = await requireGroup(c);
   const [ref, goals] = await Promise.all([refCodeFor(c.env, me), checkGoals(c.env, id, me)]);
   return c.json({
-    code: conv.invite_code ?? null, ref, canManage: isManager(member.role), active: goals.active, needed: ACTIVE_MESSAGES,
+    code: conv.invite_code ?? null, ref, canManage: isManager(member.role) || c.get('user').role === 'owner', active: goals.active, needed: ACTIVE_MESSAGES,
     goals: GOALS.map((g) => ({ people: g.people, reward: goalReward(g), reached: goals.reached.includes(g.people) })),
   });
 });
@@ -34,7 +34,7 @@ r.get('/api/conversations/:id/crew', requireAuth, async (c) => {
 // Owner or admin: turn the link on, replace it, or turn it off.
 r.post('/api/conversations/:id/invite', requireAuth, async (c) => {
   const { id, conv, member } = await requireGroup(c);
-  if (!isManager(member.role)) throw new HttpError(403, 'Owner or admin only');
+  if (!isManager(member.role) && c.get('user').role !== 'owner') throw new HttpError(403, 'Owner or admin only');
   const { action } = await body(c, z.strictObject({ action: z.enum(['on', 'new', 'off']) }));
   if (action !== 'off') assertCanPost(c.get('user'));
   const code = action === 'off' ? null : action === 'on' && conv.invite_code ? conv.invite_code : newGroupCode();

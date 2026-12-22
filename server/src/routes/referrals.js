@@ -7,7 +7,7 @@ import { audit } from '../settings.js';
 import { emitMessageToMembers, toMe, toPublicUser } from '../serialize.js';
 import { emitToUser } from '../socket.js';
 import {
-  achievements, buyItem, GIFT_KINDS, giftInfo, giveGift, itemList, ownsItem, buyColor, buyTheme, grantCredits, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals,
+  achievements, buyItem, GIFT_KINDS, giftInfo, giveGift, itemList, ownsItem, setWealthTag, buyColor, buyTheme, grantCredits, NAME_COLORS, ownsColor, EFFECT_PRICES, NEEDED, REWARD_INVITEE, REWARD_INVITER, buyEffect, inviterByCode, keepGift, ownsEffect, refCodeFor, settleReferrals,
 } from '../referrals.js';
 
 // Member invites + credits. Mirrored in worker/src/routes/referrals.ts.
@@ -86,7 +86,7 @@ router.post('/api/referrals/item', requireAuth, validate(z.strictObject({ kind: 
   if (id && !ownsItem(me, kind, id)) {
     if (itemOf(kind, id).goal) throw new HttpError(403, 'That one is unlocked with a group goal');
     if (!buy) throw new HttpError(403, 'You do not own that yet');
-    if (!buyItem(me, kind, id)) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+    if (!buyItem(me, kind, id)) throw new HttpError(402, itemOf(kind, id).tier ? 'You do not have enough credits for that tag yet' : 'Not enough credits. Invite a friend to earn more.');
   }
   if (kind !== 'sound') db.prepare("UPDATE users SET cosmetics = json_patch(COALESCE(cosmetics, '{}'), ?) WHERE id = ?").run(JSON.stringify({ [kind]: id }), me);
   const user = toMe(db.prepare('SELECT * FROM users WHERE id = ?').get(me));
@@ -121,7 +121,7 @@ router.post('/api/referrals/gift', requireAuth, validate(z.strictObject({ conver
 });
 
 // Owner: give credits, or take some back (worker: routes/admin-x.ts).
-router.post('/api/admin/x/users/:id/credits', requireAuth, validate(z.strictObject({ amount: z.number().int().min(-10000).max(10000).refine((n) => n !== 0) })), (req, res) => {
+router.post('/api/admin/x/users/:id/credits', requireAuth, validate(z.strictObject({ amount: z.number().int().min(-1e10).max(1e10).refine((n) => n !== 0) })), (req, res) => {
   if (req.user.role !== 'owner') throw new HttpError(403, 'Owner only');
   const id = Number(req.params.id);
   if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) throw new HttpError(404, 'User not found');
@@ -131,6 +131,19 @@ router.post('/api/admin/x/users/:id/credits', requireAuth, validate(z.strictObje
   const io = req.app.get('io');
   if (io && req.body.amount > 0) emitToUser(io, id, 'referral:update', { kind: 'grant', name: '', credits: req.body.amount });
   res.json({ credits });
+});
+
+router.post('/api/admin/x/users/:id/tag', requireAuth, validate(z.strictObject({ tag: z.string().max(8), on: z.boolean() })), (req, res) => {
+  if (req.user.role !== 'owner') throw new HttpError(403, 'Owner only');
+  const id = Number(req.params.id);
+  const { tag, on } = req.body;
+  if (!itemOf('tag', tag)) throw new HttpError(400, 'Unknown tag');
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) throw new HttpError(404, 'User not found');
+  setWealthTag(id, tag, on);
+  audit(req.user.id, on ? 'user.tag_on' : 'user.tag_off', 'user', id, { tag: itemOf('tag', tag).name });
+  const io = req.app.get('io');
+  if (io) emitToUser(io, id, 'account:updated', toMe(db.prepare('SELECT * FROM users WHERE id = ?').get(id)));
+  res.json({ ok: true });
 });
 
 router.post('/api/referrals/theme', requireAuth, validate(z.strictObject({ theme: z.string().max(32) })), (req, res) => {

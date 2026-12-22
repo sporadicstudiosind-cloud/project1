@@ -162,9 +162,9 @@ export async function grantCredits(env: Env, userId: number, amount: number): Pr
 export const ownsItem = async (env: Env, userId: number, kind: string, id: string) =>
   !!(await first(env.DB, 'SELECT 1 AS x FROM credit_ledger WHERE user_id = ? AND kind = ? AND ref = ?', userId, kind, id));
 export async function buyItem(env: Env, userId: number, kind: ItemKind, id: string): Promise<boolean> {
-  const { price } = itemOf(kind, id)!;
+  const { price, tier = 0 } = itemOf(kind, id)!;
   await run(env.DB, `INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
-    SELECT ?1, ?6, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`, userId, id, -price, now(), price, kind);
+    SELECT ?1, ?6, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`, userId, id, -price, now(), Math.max(price, tier), kind);
   return ownsItem(env, userId, kind, id);
 }
 
@@ -201,3 +201,14 @@ export async function giveGift(env: Env, from: number, to: number, kind: GiftKin
 /** For the shop list. */
 export const itemList = (ledger: Ledger[]) => Object.entries(SHOP_ITEMS).flatMap(([kind, list]) =>
   Object.entries(list).map(([id, x]) => ({ kind, id, ...x, owned: ledger.some((l) => l.kind === kind && l.ref === id) })));
+
+/** Site owner: hands a wealth tag to someone and puts it on, or takes it away (a bought one is refunded with its ledger row). */
+export async function setWealthTag(env: Env, userId: number, id: string, on: boolean) {
+  await batch(env.DB, on ? [
+    stmt(env.DB, "INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at) VALUES (?, 'tag', ?, 0, ?)", userId, id, now()),
+    stmt(env.DB, "UPDATE users SET cosmetics = json_patch(COALESCE(cosmetics, '{}'), ?) WHERE id = ?", JSON.stringify({ tag: id }), userId),
+  ] : [
+    stmt(env.DB, "DELETE FROM credit_ledger WHERE user_id = ? AND kind = 'tag' AND ref = ?", userId, id),
+    stmt(env.DB, "UPDATE users SET cosmetics = json_remove(cosmetics, '$.tag') WHERE id = ? AND json_extract(cosmetics, '$.tag') = ?", userId, id),
+  ]);
+}

@@ -17,6 +17,7 @@ function auditLine(e: ConvAuditEntry): string {
     case 'conversation.rename': return `Renamed from “${s('from')}” to “${s('to')}”`
     case 'conversation.slow_mode': return `Set slow mode from ${String(d.from ?? 0)}s to ${String(d.to ?? 0)}s`
     case 'conversation.photo_clear': return 'Cleared the group photo'
+    case 'conversation.member_add': return `Added @${s('username') || d.userId} to the group`
     case 'conversation.member_remove': return `Removed @${s('username') || d.userId} from the group${s('reason') ? `: ${s('reason')}` : ''}`
     case 'analytics.view': return 'Viewed analytics'
     default: return humanKey(e.action)

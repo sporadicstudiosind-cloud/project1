@@ -95,7 +95,7 @@ r.post('/api/referrals/item', requireAuth, async (c) => {
   if (id && !(await ownsItem(c.env, me, kind, id))) {
     if (itemOf(kind, id)!.goal) throw new HttpError(403, 'That one is unlocked with a group goal');
     if (!buy) throw new HttpError(403, 'You do not own that yet');
-    if (!(await buyItem(c.env, me, kind, id))) throw new HttpError(402, 'Not enough credits. Invite a friend to earn more.');
+    if (!(await buyItem(c.env, me, kind, id))) throw new HttpError(402, itemOf(kind, id)!.tier ? 'You do not have enough credits for that tag yet' : 'Not enough credits. Invite a friend to earn more.');
   }
   if (kind !== 'sound') await run(c.env.DB, "UPDATE users SET cosmetics = json_patch(COALESCE(cosmetics, '{}'), ?) WHERE id = ?", JSON.stringify({ [kind]: id }), me);
   const [u, on] = await Promise.all([first<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, me), online(c)]);

@@ -17,6 +17,7 @@ import { AudioPlayer } from '../../components/AudioPlayer'
 import { UserLink } from '../../components/UserLink'
 import { VerifiedTick } from '../../components/VerifiedTick'
 import { RoleBadge } from '../../components/RoleBadge'
+import { WealthTag } from '../../components/WealthTag'
 import { SEND_FX, SendFx } from './SendFx'
 import { CustomRoleBadges, nameColorProps, safeColor } from '../../components/roles/CustomRoleBadges'
 import { ReceiptTicks } from '../../components/ReceiptTicks'
@@ -427,6 +428,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
             <VerifiedTick verified={author.verified} />
             <RoleBadge role={author.role} />
             <CustomRoleBadges roles={author.customRoles} max={2} />
+            <WealthTag wealth={author.wealth} />
             {author.title && <span className="nx-title" data-testid="message-title">{author.title}</span>}
             <Tooltip text={fullTime(msg.createdAt)}><time className="nx-time" dateTime={new Date(msg.createdAt).toISOString()}>{formatTime(msg.createdAt)}</time></Tooltip>
             {pending && <span data-testid={t('message-pending')} aria-label="Sending" title="Sending"><Icon name="clock" size={12} /></span>}

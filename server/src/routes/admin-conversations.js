@@ -4,8 +4,10 @@ import { db, tx, now, globalLabel } from '../db.js';
 import { requireAuth, requireStaff, requirePerm, assertPerm, HttpError } from '../middleware.js';
 import { can, canActOn, basePermissions } from '../permissions.js';
 import { getSetting, audit } from '../settings.js';
-import { serializeConversation, serializeMessageRow } from '../serialize.js';
+import { isNameHeld, serializeConversation, serializeMessageRow } from '../serialize.js';
 import { emitToUser } from '../socket.js';
+import { GROUP_MAX, systemMessage } from '../groups.js';
+import { joinMembers } from './conversations.js';
 import { spectateBlock, auditSpectate } from '../spectate.js'; // ---- spectate ----
 import { UPLOAD_KEY_RE } from '../media-cleanup.js';
 
@@ -563,6 +565,28 @@ function removedFrom(req, convId, userIds) {
   }
 }
 const memberIds = (convId) => db.prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?').all(convId).map((r) => r.user_id);
+
+// POST /:id/members {username}: the site owner adds anyone (or themselves) to any group. Audited, and the group is told.
+router.post('/:id/members', ...staff, (req, res) => {
+  if (req.user.role !== 'owner') throw new HttpError(403, 'Only the site owner can do this');
+  const convId = parseId(req.params.id);
+  const { username } = parseBody(z.object({ username: z.string().trim().min(1).max(64) }), req.body);
+  const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
+  if (!conv) throw new HttpError(404, 'Conversation not found');
+  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.type !== 'group') throw new HttpError(400, 'Only groups can have members added');
+  const u = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username.replace(/^@/, ''));
+  if (!u) throw new HttpError(404, 'No one has that username');
+  if (u.banned_at) throw new HttpError(400, 'That account is banned');
+  const before = memberIds(convId);
+  if (before.includes(u.id)) throw new HttpError(409, 'They are already in this group');
+  if (before.length >= GROUP_MAX) throw new HttpError(409, 'This group is full');
+  joinMembers(req, conv, convId, u.id, [u.id], before);
+  db.prepare('DELETE FROM group_bans WHERE conversation_id = ? AND user_id = ?').run(convId, u.id);
+  audit(req.user.id, 'conversation.member_add', 'conversation', convId, { userId: u.id, username: u.username });
+  systemMessage(ioOf(req), convId, u.id, `${isNameHeld(u) ? 'Someone' : u.display_name} was added by the site owner`);
+  res.status(201).json({ displayName: u.display_name });
+});
 
 // DELETE /:id/members/:userId {reason?} — remove someone from a group (edit_users + hierarchy). Never from a global
 // channel or a DM. The last member leaving deletes the group; an owner leaving hands ownership on.

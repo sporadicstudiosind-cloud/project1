@@ -5,8 +5,8 @@ import type { Me, PublicUser } from './types'
 /* Member invites and credits (server: referrals). An invite link is <site>/?i=<code>. */
 export type EffectId = 'glow' | 'pulse' | 'ice' | 'fire' | 'rainbow' | 'gold' | 'ocean' | 'toxic' | 'neon' | 'galaxy'
 export const EFFECT_NAMES: Record<EffectId, string> = { glow: 'Glow', pulse: 'Pulse', ice: 'Ice', fire: 'Fire', rainbow: 'Rainbow', gold: 'Gold', ocean: 'Ocean', toxic: 'Toxic', neon: 'Neon', galaxy: 'Galaxy' }
-export type ItemKind = 'title' | 'bubble' | 'send' | 'sound'
-export type GiftKind = ItemKind | 'effect' | 'color' | 'theme'
+export type ItemKind = 'title' | 'bubble' | 'send' | 'sound' | 'tag'
+export type GiftKind = Exclude<ItemKind, 'tag'> | 'effect' | 'color' | 'theme'
 export interface Inviter { displayName: string; avatarUrl: string | null; avatarColor: string }
 export interface Referrals {
   code: string
@@ -20,8 +20,8 @@ export interface Referrals {
   effects: { id: EffectId; price: number; owned: boolean }[]
   effect: string | null
   colors: { id: string; hex: string; price: number; owned: boolean }[]
-  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean; /** Unlocked by a group with this many active people, never sold. */ goal?: number }[]
-  wearing: { title?: string; bubble?: string; send?: string }
+  items: { kind: ItemKind; id: string; name: string; price: number; hex?: string; owned: boolean; /** Unlocked by a group with this many active people, never sold. */ goal?: number; /** Credits you must hold to get it. */ tier?: number }[]
+  wearing: { title?: string; bubble?: string; send?: string; tag?: string }
   /** The name colour I wear (#rrggbb). */
   color: string | null
 }

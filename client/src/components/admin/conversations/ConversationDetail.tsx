@@ -165,7 +165,7 @@ export function ConversationDetail({
                 />
               )}
               {t.key === 'members' && (
-                <MembersPane conversationId={id} reason={reason} me={me} onOpenUser={onOpenUser} onFilterMember={onFilterMember} onDeleted={onDeleted} />
+                <MembersPane conversationId={id} canAdd={me.role === 'owner' && conv?.type === 'group' && !conv.isGlobal} reason={reason} me={me} onOpenUser={onOpenUser} onFilterMember={onFilterMember} onDeleted={onDeleted} />
               )}
               {t.key === 'media' && <MediaPane conversationId={id} reason={reason} onJump={jumpTo} canDeleteFiles={can(me, 'view_system') && canBase(me, 'delete_messages')} />}
               {t.key === 'moderation' && <ModerationPane conversationId={id} reason={reason} onJump={jumpTo} onOpenUser={onOpenUser} />}

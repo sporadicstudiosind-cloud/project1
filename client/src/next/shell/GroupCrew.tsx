@@ -55,12 +55,11 @@ const ADD_EVENT = 'sillychat:add-people'
 let wantAdd = false
 export function openAddPeople() { wantAdd = true; openPanel('info'); window.dispatchEvent(new Event(ADD_EVENT)) }
 
-/** Chat info, top of a group: search someone and tap to add them (owner and admins). Everyone else has the link below. */
+/** Chat info, top of a group: search someone and tap to add them (any member can). */
 export function AddPeople({ conv }: { conv: Conversation }) {
   const search = useUserSearch()
   const box = useRef<HTMLElement>(null)
   const [busy, setBusy] = useState(false)
-  const can = conv.myRole === 'owner' || conv.myRole === 'admin'
   const memberIds = useMemo(() => conv.members.map((m) => m.id), [conv.members])
   useEffect(() => {
     const go = () => {
@@ -81,10 +80,8 @@ export function AddPeople({ conv }: { conv: Conversation }) {
   return (
     <section className="nx-crew-add" ref={box}>
       <h3>Add people</h3>
-      {can ? <>
         <input className="input" type="search" data-testid="crew-add-search" placeholder="Search by name" aria-label="Search people to add" value={search.query} onChange={(e) => search.setQuery(e.target.value)} />
         {search.query.trim() && <UserResults query={search.query} results={search.results} loading={search.loading} excludeIds={memberIds} onPick={(u) => void add(u.id, u.displayName)} />}
-      </> : <p className="nx-muted-text">Only the owner and admins can add people directly. You can still share the group link below if it is on.</p>}
     </section>
   )
 }

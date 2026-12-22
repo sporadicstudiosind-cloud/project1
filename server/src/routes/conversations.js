@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db, tx, now, globalLabel } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
 import { serializeConversation, serializeMessageRow, toPublicUser, emitMessageToMembers } from '../serialize.js';
+import { GROUP_MAX } from '../groups.js';
 import { isSiteAdmin } from '../permissions.js';
 import { screenForBlocklist } from '../blocklist.js';
 import { emitToUser, emitToConversation } from '../socket.js';
@@ -222,7 +223,8 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   const { conv, member } = requireMember(convId, me);
   if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
-  if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
+  const manager = ['owner', 'admin'].includes(member.role) || req.user.role === 'owner'; // the site owner can always add
+  assertCanPost(req.user);
 
   const ids = [...new Set(req.body.userIds)];
   for (const uid of ids) {
@@ -230,6 +232,13 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   }
   const before = currentMemberIds(convId);
   const added = ids.filter((id) => !before.includes(id));
+  if (added.length && before.length + added.length > GROUP_MAX) throw new HttpError(409, 'This group is full');
+  if (!manager) { // any member can add people, except someone an admin removed or someone they have a block with
+    for (const uid of added) {
+      if (db.prepare('SELECT 1 FROM group_bans WHERE conversation_id = ? AND user_id = ?').get(convId, uid)) throw new HttpError(403, 'An admin removed them from this group, so only an admin can add them back');
+      if (isBlockedBetween(me, uid)) throw new HttpError(403, 'You cannot add this person');
+    }
+  }
   if (added.length > 0) {
     joinMembers(req, conv, convId, me, added, before);
     for (const uid of added) db.prepare('DELETE FROM group_bans WHERE conversation_id = ? AND user_id = ?').run(convId, uid);

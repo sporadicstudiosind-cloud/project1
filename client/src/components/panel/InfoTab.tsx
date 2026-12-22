@@ -446,7 +446,7 @@ function roleRank(m: Member): number {
   return m.role === 'owner' ? 0 : m.role === 'admin' ? 1 : 2
 }
 
-/** Members with roles and presence, a filter, add-people (owners and admins), and a per-row menu. */
+/** Members with roles and presence, a filter, add-people (anyone), and a per-row menu. */
 export function MembersList({ conv, meId, canManage }: { conv: Conversation; meId: number; canManage: boolean }) {
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
@@ -491,20 +491,18 @@ export function MembersList({ conv, meId, canManage }: { conv: Conversation; meI
     <section className="sp-section" aria-label="Members">
       <div className="sp-section-head">
         <div className="sp-section-title">Members · {conv.members.length}</div>
-        {canManage && (
-          <button
-            type="button"
-            className="btn ghost small"
-            data-testid="panel-add-members"
-            aria-expanded={adding}
-            onClick={() => setAdding((v) => !v)}
-          >
-            {adding ? 'Done' : 'Add members'}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn ghost small"
+          data-testid="panel-add-members"
+          aria-expanded={adding}
+          onClick={() => setAdding((v) => !v)}
+        >
+          {adding ? 'Done' : 'Add members'}
+        </button>
       </div>
 
-      {adding && canManage && (
+      {adding && (
         <div className="sp-add" data-testid="panel-add-section">
           <input
             className="input"

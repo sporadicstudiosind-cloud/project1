@@ -70,6 +70,7 @@ export interface LiveInfo { online: number; activeChats: number; msgsPerMin: num
 
 export const xApi = {
   setNextAccess: (id: number, enabled: boolean) => req<unknown>('POST', `/admin/x/users/${id}/next-access`, { enabled }),
+  setTag: (id: number, tag: string, on: boolean) => req<{ ok: boolean }>('POST', `/admin/x/users/${id}/tag`, { tag, on }),
   grantCredits: (id: number, amount: number) => req<{ credits: number }>('POST', `/admin/x/users/${id}/credits`, { amount }),
   setPfpEffect: (id: number, effect: string | null) => req<unknown>('POST', `/admin/x/users/${id}/pfp-effect`, { effect }),
   sanction: (id: number, input: SanctionInput) => req<unknown>('POST', `/admin/x/users/${id}/sanction`, input),

@@ -51,6 +51,7 @@ test('group link, joining, goals and removal', async ({ browser }) => {
   const kicked = (await call(people[0], 'GET', '/auth/me')).body.user.id as number;
   expect((await call(a, 'DELETE', `/conversations/${conv.id}/members/${kicked}`)).status).toBe(204);
   expect((await call(people[0], 'POST', `/group-invites/${crew.code}`)).status).toBe(403);
+  expect((await call(people[1], 'POST', `/conversations/${conv.id}/members`, { userIds: [kicked] })).status).toBe(403); // a member cannot undo an admin's removal
   expect((await call(a, 'POST', `/conversations/${conv.id}/members`, { userIds: [kicked] })).status).toBe(200);
   // The same in the UI: top bar button -> search -> tap.
   expect((await call(a, 'DELETE', `/conversations/${conv.id}/members/${kicked}`)).status).toBe(204);
@@ -61,17 +62,43 @@ test('group link, joining, goals and removal', async ({ browser }) => {
   await expect(a.getByText('Pal 0 is in the group')).toBeVisible(); await shot(a, 'group-add');
   await people[0].reload(); await people[0].waitForTimeout(1200);
   await people[0].evaluate((n) => [...document.querySelectorAll<HTMLElement>('.nx-convs button')].find((x) => x.textContent?.includes(n))?.click(), groupName);
-  // Phones: in the menu, so the group name keeps its room. Plain members are told who can add.
+  // Phones: in the menu, so the group name keeps its room. Plain members can add too.
   await people[0].getByTestId('chat-menu').click(); await people[0].getByTestId('conv-add-people').click();
-  await expect(people[0].getByText('Only the owner and admins can add people directly')).toBeInViewport(); await people[0].waitForTimeout(400); await shot(people[0], 'group-phone');
+  await expect(people[0].getByTestId('crew-add-search')).toBeFocused(); await people[0].waitForTimeout(400); await shot(people[0], 'group-phone');
   await people[0].keyboard.press('Escape');
   // An existing account is asked first, and leaving by choice does not ban.
   const other = (await call(people[1], 'GET', '/auth/me')).body.user.id as number;
+  expect((await call(people[1], 'DELETE', `/conversations/${conv.id}/members/${other}`)).status).toBe(204);
+  expect((await call(people[0], 'POST', `/conversations/${conv.id}/members`, { userIds: [other] })).status).toBe(200); // left by choice: a member may add them
   expect((await call(people[1], 'DELETE', `/conversations/${conv.id}/members/${other}`)).status).toBe(204);
   await people[1].goto(link);
   await expect(people[1].getByText(`Join ${groupName}?`)).toBeVisible(); await shot(people[1], 'group-ask');
   await people[1].getByRole('button', { name: 'Join group' }).click();
   await expect(people[1].getByText('Pal 1 joined with the group link').last()).toBeVisible();
+  // Site owner: any group, even one they are not in, through the admin console. Nobody else can.
+  const priv = (await call(people[0], 'POST', '/conversations', { type: 'group', name: `Private ${uniq()}`, memberIds: [] })).body.conversation.id;
+  expect((await call(people[0], 'POST', `/admin/conversations/${priv}/members`, { username: ADMIN_USERNAME })).status).toBe(403);
+  expect((await call(a, 'POST', `/admin/conversations/${priv}/members`, { username: ADMIN_USERNAME })).status).toBe(201);
+  expect((await call(a, 'POST', `/admin/conversations/${priv}/members`, { username: ADMIN_USERNAME })).status).toBe(409);
+  await expect.poll(async () => JSON.stringify((await call(people[0], 'GET', `/conversations/${priv}/messages`)).body)).toContain('was added by the site owner');
+  // As a plain member the site owner can still bring back someone the group's admin removed.
+  expect((await call(a, 'POST', `/conversations/${priv}/members`, { userIds: [other] })).status).toBe(200);
+  expect((await call(people[0], 'DELETE', `/conversations/${priv}/members/${other}`)).status).toBe(204);
+  expect((await call(a, 'POST', `/conversations/${priv}/members`, { userIds: [other] })).status).toBe(200);
+  // The site owner can also run the link in a group where they are only a member.
+  expect((await call(a, 'GET', `/conversations/${priv}/crew`)).body.canManage).toBe(true);
+  expect((await call(a, 'POST', `/conversations/${priv}/invite`, { action: 'on' })).status).toBe(200);
+  // The same button in the admin console.
+  const priv2 = `Hidden ${uniq()}`;
+  await call(people[0], 'POST', '/conversations', { type: 'group', name: priv2, memberIds: [] });
+  await a.keyboard.press('Escape');
+  await a.evaluate(() => window.dispatchEvent(new CustomEvent('sillychat:open-admin', { detail: {} })));
+  await a.getByTestId('admin-quick-search').fill('All conversations'); await a.getByTestId('admin-quick-search').press('Enter');
+  await a.getByTestId('admin-conversation-search').fill(priv2);
+  await a.getByTestId('admin-conversation-row').filter({ hasText: priv2 }).first().click();
+  await a.getByTestId('admin-conversation-tab-members').click();
+  await a.getByTestId('admin-add-member').click(); await a.getByTestId('admin-add-member-input').fill(ADMIN_USERNAME); await a.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(a.getByTestId('admin-conversation-member-row')).toHaveCount(2); await shot(a, 'admin-add');
   // Off means off.
   expect((await call(a, 'POST', `/conversations/${conv.id}/invite`, { action: 'off' })).status).toBe(200);
   expect((await call(a, 'GET', `/group-invites/${crew.code}`)).body.group).toBeNull();

@@ -105,7 +105,7 @@ export function InviteCard({ onOpen }: { onOpen: () => void }) {
         <section className="nx-inv-card" data-testid="invite-card">
           <button type="button" className="nx-inv-card-text nx-inv-card-open" onClick={onOpen}>
             <strong>Bring your friends</strong>
-            <span>{r.credits > 0 ? <><b>{r.credits} credits</b> to spend. </> : null}Get {r.rewards.inviter} for each friend who joins and chats.</span>
+            <span>{r.credits > 0 ? <><b>{r.credits.toLocaleString()} credits</b> to spend. </> : null}Get {r.rewards.inviter} for each friend who joins and chats.</span>
           </button>
           <Button size="sm" data-testid="invite-card-share" onClick={() => void (canShare ? shareLink(r.code) : copyLink(r.code))}>{canShare ? 'Share link' : 'Copy link'}</Button>
           <button type="button" className="nx-inv-x" aria-label="Hide this card" onClick={hide}><Icon name="close" size={16} /></button>
@@ -130,7 +130,7 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
   useEffect(() => {
     const on = (e: { kind: 'joined' | 'reward' | 'grant' | 'gift'; name: string; credits?: number; item?: string; theme?: boolean }) => {
       if (e.theme) void loadThemeState(true).catch(() => undefined)
-      toast.success(e.kind === 'gift' ? `${e.name} gave you ${e.item}! It is in your shop.` : e.kind === 'grant' ? `You got ${e.credits} credits from the owner` : e.kind === 'reward' ? `+${e.credits} credits: ${e.name} is chatting now` : `${e.name} joined from your invite`)
+      toast.success(e.kind === 'gift' ? `${e.name} gave you ${e.item}! It is in your shop.` : e.kind === 'grant' ? `You got ${e.credits?.toLocaleString()} credits from the owner` : e.kind === 'reward' ? `+${e.credits} credits: ${e.name} is chatting now` : `${e.name} joined from your invite`)
       void loadReferrals().catch(() => undefined)
     }
     socket.on('referral:update', on)
@@ -145,7 +145,7 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
         {!r && !error && <p className="nx-muted-text" role="status">Loading…</p>}
         {r && (
           <>
-            <div className="nx-inv-balance"><strong data-testid="invite-credits">{r.credits}</strong><span>credits to spend<br />{r.earned} earned in total</span></div>
+            <div className="nx-inv-balance"><strong data-testid="invite-credits">{r.credits.toLocaleString()}</strong><span>credits to spend<br />{r.earned.toLocaleString()} earned in total</span></div>
             <Tabs aria-label="Credits" value={tab} onChange={setTab} tabs={[{ id: 'invite', label: 'Invite' }, { id: 'shop', label: 'Shop' }, { id: 'goals', label: 'Goals' }, { id: 'top', label: 'Ranks' }]} />
             {tab === 'invite' && (<>
             <section className="nx-inv-hero">
@@ -200,7 +200,7 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
                       <span className="nx-inv-rank">{i + 1}</span>
                       <Avatar size="sm" name={t.user.displayName} src={t.user.avatarUrl ?? undefined} color={t.user.avatarColor} effect={t.user.pfpEffect ?? undefined} />
                       <span className="nx-inv-who"><strong>{t.user.id === me.id ? 'You' : t.user.displayName}</strong></span>
-                      <span className="nx-inv-plus">{t.earned}</span>
+                      <span className="nx-inv-plus">{t.earned.toLocaleString()}</span>
                     </li>
                   ))}
                 </ol>

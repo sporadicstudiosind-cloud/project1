@@ -1,8 +1,8 @@
-// Shop items other than effects, name colours and themes. What someone wears is JSON in users.cosmetics: {title, bubble, send}
+// Shop items other than effects, name colours and themes. What someone wears is JSON in users.cosmetics: {title, bubble, send, tag}
 // (item ids). Sounds are only owned: each device picks its own. Titles are a fixed list, so nobody can write their own.
 // Mirrored in server/src/cosmetics.js.
-export type ItemKind = 'title' | 'bubble' | 'send' | 'sound';
-export type Item = { name: string; price: number; hex?: string; goal?: number };
+export type ItemKind = 'title' | 'bubble' | 'send' | 'sound' | 'tag';
+export type Item = { name: string; price: number; hex?: string; goal?: number; tier?: number };
 export const SHOP_ITEMS: Record<ItemKind, Record<string, Item>> = {
   title: {
     goose: { name: 'Silly Goose', price: 75 }, lurker: { name: 'Professional Lurker', price: 75 }, yapper: { name: 'Certified Yapper', price: 100 },
@@ -26,15 +26,22 @@ export const SHOP_ITEMS: Record<ItemKind, Record<string, Item>> = {
     duck: { name: 'Duck', price: 75 }, boing: { name: 'Boing', price: 75 }, laser: { name: 'Laser', price: 75 },
     arcade: { name: 'Arcade', price: 100 }, harp: { name: 'Harp', price: 100 },
   },
+  // Wealth tags: you must hold `tier` credits when you get one, and it costs a tenth of that. Yours to keep after. Never a
+  // gift between members; the site owner can hand them out.
+  tag: {
+    w2: { name: 'Centenaire', tier: 100, price: 10 }, w3: { name: 'Thousandaire', tier: 1000, price: 100 }, w4: { name: 'Ten-Thousandaire', tier: 10_000, price: 1000 },
+    w5: { name: 'Hundred-Thousandaire', tier: 100_000, price: 10_000 }, w6: { name: 'Millionaire', tier: 1e6, price: 100_000 }, w7: { name: 'Decamillionaire', tier: 1e7, price: 1e6 },
+    w8: { name: 'Centimillionaire', tier: 1e8, price: 1e7 }, w9: { name: 'Billionaire', tier: 1e9, price: 1e8 },
+  },
 };
 export const ITEM_KINDS = Object.keys(SHOP_ITEMS) as [ItemKind, ...ItemKind[]];
 export const itemOf = (kind: ItemKind, id: string): Item | null => (Object.hasOwn(SHOP_ITEMS[kind], id) ? SHOP_ITEMS[kind][id] : null);
 export const goalItem = (kind: ItemKind, id: string): Item => SHOP_ITEMS[kind][id];
-export function wornOf(raw: unknown): { title?: string; bubble?: string; send?: string } {
+export function wornOf(raw: unknown): { title?: string; bubble?: string; send?: string; tag?: string } {
   try { return JSON.parse(String(raw || '{}')) ?? {}; } catch { return {}; }
 }
 /** The part everyone sees. */
 export function publicCosmetics(u: any) {
   const w = wornOf(u.cosmetics);
-  return { title: (w.title && itemOf('title', w.title)?.name) || null, bubbleColor: (w.bubble && itemOf('bubble', w.bubble)?.hex) || null, sendFx: (w.send && itemOf('send', w.send) && w.send) || null };
+  return { title: (w.title && itemOf('title', w.title)?.name) || null, bubbleColor: (w.bubble && itemOf('bubble', w.bubble)?.hex) || null, sendFx: (w.send && itemOf('send', w.send) && w.send) || null, wealth: (w.tag && itemOf('tag', w.tag) && { name: itemOf('tag', w.tag)!.name, level: Number(w.tag.slice(1)) }) || null };
 }

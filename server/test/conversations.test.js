@@ -130,7 +130,7 @@ describe('group management', () => {
     expect(check.body.conversation.name).toBe('By member');
   });
 
-  it('owner can add members to a group', async () => {
+  it('any member can add people to a group, but not undo an admin\'s removal', async () => {
     const a = await mk('addm');
     const b = await mk('addmb');
     const c = await mk('addmc');
@@ -142,8 +142,12 @@ describe('group management', () => {
     const ids = res.body.conversation.members.map((m) => m.id);
     expect(ids).toEqual(expect.arrayContaining([a.user.id, b.user.id, c.user.id, d.user.id]));
 
-    const byMember = await b.agent.post(`${convUrl(g.id)}/members`).send({ userIds: [a.user.id] });
-    expect(byMember.status).toBe(403);
+    const e = await mk('addme');
+    const byMember = await b.agent.post(`${convUrl(g.id)}/members`).send({ userIds: [e.user.id] });
+    expect(byMember.status).toBe(200);
+    expect((await a.agent.delete(`${convUrl(g.id)}/members/${e.user.id}`)).status).toBe(204);
+    expect((await b.agent.post(`${convUrl(g.id)}/members`).send({ userIds: [e.user.id] })).status).toBe(403);
+    expect((await e.agent.post(`${convUrl(g.id)}/members`).send({ userIds: [e.user.id] })).status).toBe(403); // not a member
   });
 
   it('owner can remove another member; removed user loses access', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Me } from '../../../types'
-import { confirmDialog } from '../../../ui'
+import { confirmDialog, promptDialog } from '../../../ui'
 import { askReason, fmtDate, fmtDateTime, Guard, Notice, Pager, relativeTime, StatusChip, useLoader, useNotice } from '../shared'
 import { nf } from '../analytics/charts'
 import { Loading } from '../analytics/parts'
@@ -11,12 +11,15 @@ const GROUP_ROLE: Record<ConvMember['groupRole'], string> = { owner: 'Owner', ad
 
 export function MembersPane({
   conversationId,
+  canAdd,
   reason,
   onOpenUser,
   onFilterMember,
   onDeleted,
 }: {
   conversationId: number
+  /** Site owner, in a group. */
+  canAdd?: boolean
   reason?: string
   me: Me
   onOpenUser?: (id: number) => void
@@ -36,6 +39,19 @@ export function MembersPane({
     }, 300)
     return () => window.clearTimeout(t)
   }, [input])
+
+  const add = async () => {
+    const username = await promptDialog({ title: 'Add someone to this group', label: 'Username (yours works too)', placeholder: '@username', confirmLabel: 'Add', maxLength: 64, testid: 'admin-add-member-input' })
+    if (!username?.trim()) return
+    setNotice(null)
+    try {
+      const { displayName } = await convApi.addMember(conversationId, username.trim())
+      ok(`${displayName} was added. The group sees that you did this.`)
+      list.reload()
+    } catch (err) {
+      fail(err)
+    }
+  }
 
   const remove = async (m: ConvMember) => {
     const yes = await confirmDialog({
@@ -67,6 +83,7 @@ export function MembersPane({
       <div className="cv-pane-tools">
         <input className="input cv-search" type="search" placeholder="Search members" aria-label="Search members" value={input} onChange={(e) => setInput(e.target.value)} />
         {data && <span className="muted-text" role="status">{nf(data.total)} member{data.total === 1 ? '' : 's'}</span>}
+        {canAdd && <button type="button" className="btn small" data-testid="admin-add-member" onClick={() => void add()}>Add someone</button>}
       </div>
       <Notice notice={notice} />
       {!data ? <Loading error={list.error} /> : (

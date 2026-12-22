@@ -6,9 +6,11 @@ import { HttpError, idParam, later, need, online, parse, requireAuth, requirePer
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
 import { audit, getAllSettings, permissionsFor } from '../settings';
-import { serializeMessages, perMemberConversations, serializeConversation, serializeConversations, toMe } from '../serialize';
+import { isNameHeld, serializeMessages, perMemberConversations, serializeConversation, serializeConversations, toMe } from '../serialize';
 import { spectateBlock, auditSpectate } from '../spectate'; // ---- spectate ----
 import { emitToUsers } from '../hub';
+import { GROUP_MAX, systemMessage } from '../groups';
+import { joinMembers } from './conversations';
 import { UPLOAD_KEY_RE } from '../media-cleanup';
 
 // Port of server/src/routes/admin-conversations.js (same JSON). Mounted at /api/admin/conversations by index.ts, BEFORE
@@ -580,6 +582,33 @@ async function notifyMembers(c: Ctx, convId: number, userIds: number[]) {
     await emitToUsers(c.env, userIds, 'conversation:updated', null, await perMemberConversations(c.env, convId, userIds, presence));
   })());
 }
+
+// POST /:id/members {username}: the site owner adds anyone (or themselves) to any group. Audited, and the group is told.
+r.post('/:id/members', ...staff, async (c) => {
+  const actor = c.get('user') as UserRow;
+  if (actor.role !== 'owner') throw new HttpError(403, 'Only the site owner can do this');
+  const db = c.env.DB;
+  const convId = idParam(c, 'id');
+  const { username } = await parseBody(c, z.object({ username: z.string().trim().min(1).max(64) }));
+  const conv = await convRow(c, convId);
+  if (!conv) throw new HttpError(404, 'Conversation not found');
+  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.type !== 'group') throw new HttpError(400, 'Only groups can have members added');
+  const u = await first<any>(db, 'SELECT * FROM users WHERE username = ? COLLATE NOCASE', username.replace(/^@/, ''));
+  if (!u) throw new HttpError(404, 'No one has that username');
+  if (u.banned_at) throw new HttpError(400, 'That account is banned');
+  const before = await memberIdsOf(c, convId);
+  if (before.includes(u.id)) throw new HttpError(409, 'They are already in this group');
+  if (before.length >= GROUP_MAX) throw new HttpError(409, 'This group is full');
+  if (await joinMembers(c, await first<any>(db, 'SELECT * FROM conversations WHERE id = ?', convId), convId, u.id, [u.id], before)) {
+    await batch(db, [
+      stmt(db, 'DELETE FROM group_bans WHERE conversation_id = ? AND user_id = ?', convId, u.id),
+      stmt(db, 'INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)', actor.id, 'conversation.member_add', 'conversation', convId, JSON.stringify({ userId: u.id, username: u.username }), now()),
+    ]);
+    later(c, systemMessage(c.env, convId, u.id, `${isNameHeld(u) ? 'Someone' : u.display_name} was added by the site owner`));
+  }
+  return c.json({ displayName: u.display_name }, 201);
+});
 
 // DELETE /:id/members/:userId {reason?}
 const removeSchema = z.object({ reason: z.string().trim().max(500).optional() });

@@ -1,9 +1,11 @@
+import { WealthTag } from '../WealthTag'
 import { hasShop, openCredits, openGift } from '../../invite'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { VerifiedTick } from '../VerifiedTick'
 import { createPortal } from 'react-dom'
 import { actions } from '../../actions'
-import { api, errorMessage } from '../../api'
+import { api, errorMessage, req } from '../../api'
+import { promptDialog, toast } from '../../ui'
 import { presenceLabel, initials } from '../../conv'
 import { useAppState } from '../../hooks'
 import type { CustomRoleStatKey, MutualConversation, UserProfile, UserProfileResponse } from '../../types'
@@ -127,6 +129,17 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
     try { actions.upsertConversation((await api.createDm(userId)).conversation); onClose(); openGift(userId) } catch (err) { setError(errorMessage(err)); setBusy(false) }
   }
 
+  const giveCredits = async () => {
+    const v = await promptDialog({ title: `Give credits to ${user?.displayName}`, label: 'How many? (a minus takes some back)', placeholder: '500', confirmLabel: 'Give', maxLength: 16, testid: 'give-credits-input' })
+    const n = Number((v ?? '').replace(/[,\s]/g, ''))
+    if (v === null || !v.trim()) return
+    if (!Number.isInteger(n) || n === 0 || Math.abs(n) > 1e10) { toast.error('Type a whole number, up to 10 billion'); return }
+    try {
+      const { credits } = await req<{ credits: number }>('POST', `/admin/x/users/${userId}/credits`, { amount: n })
+      toast.success(`${user?.displayName} now has ${credits.toLocaleString()} credits`)
+    } catch (err) { toast.error(errorMessage(err)) }
+  }
+
   const toggleBlock = async () => {
     setBusy(true)
     await setBlockedUser(userId, !blocked)
@@ -169,6 +182,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
         {user && (
           <>
             <div className={`pc-name${nameColorProps(user).className ? ' cr-name' : ''}`} style={nameColorProps(user).style}>{user.displayName}<VerifiedTick verified={user.verified} /></div>
+            {user.wealth && <div><WealthTag wealth={user.wealth} /></div>}
             {user.title && <div className="pc-title" data-testid="profile-title">{user.title}</div>}
             <div className="pc-username">@{user.username}</div>
             <div className="pc-presence">{presenceLabel(user)}</div>
@@ -229,6 +243,7 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
             {error && <div className="form-error">{error}</div>}
 
             <div className="pc-actions">
+              {me?.role === 'owner' && <button type="button" className="btn ghost small" data-testid="profile-give-credits" onClick={() => void giveCredits()}>Give credits</button>}
               {hasShop() && (isMe || (user.pfpEffect && user.pfpEffect !== me?.pfpEffect)) && (
                 <button type="button" className="btn ghost small" data-testid="profile-shop" onClick={() => { onClose(); openCredits('shop') }}>
                   {isMe ? 'Shop' : 'Get this effect'}

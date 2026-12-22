@@ -144,9 +144,9 @@ export function grantCredits(userId, amount) {
 
 export const ownsItem = (userId, kind, id) => !!db.prepare('SELECT 1 FROM credit_ledger WHERE user_id = ? AND kind = ? AND ref = ?').get(userId, kind, id);
 export function buyItem(userId, kind, id) {
-  const { price } = itemOf(kind, id);
+  const { price, tier = 0 } = itemOf(kind, id);
   db.prepare(`INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at)
-    SELECT ?1, ?6, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`).run(userId, id, -price, now(), price, kind);
+    SELECT ?1, ?6, ?2, ?3, ?4 WHERE (SELECT COALESCE(SUM(amount), 0) FROM credit_ledger WHERE user_id = ?1) >= ?5`).run(userId, id, -price, now(), Math.max(price, tier), kind);
   return ownsItem(userId, kind, id);
 }
 
@@ -173,3 +173,16 @@ export function giveGift(from, to, kind, id) {
 }
 export const itemList = (ledger) => Object.entries(SHOP_ITEMS).flatMap(([kind, list]) =>
   Object.entries(list).map(([id, x]) => ({ kind, id, ...x, owned: ledger.some((l) => l.kind === kind && l.ref === id) })));
+
+/** Site owner: hands a wealth tag to someone and puts it on, or takes it away (a bought one is refunded with its ledger row). */
+export function setWealthTag(userId, id, on) {
+  tx(() => {
+    if (on) {
+      db.prepare("INSERT OR IGNORE INTO credit_ledger (user_id, kind, ref, amount, created_at) VALUES (?, 'tag', ?, 0, ?)").run(userId, id, now());
+      db.prepare("UPDATE users SET cosmetics = json_patch(COALESCE(cosmetics, '{}'), ?) WHERE id = ?").run(JSON.stringify({ tag: id }), userId);
+    } else {
+      db.prepare("DELETE FROM credit_ledger WHERE user_id = ? AND kind = 'tag' AND ref = ?").run(userId, id);
+      db.prepare("UPDATE users SET cosmetics = json_remove(cosmetics, '$.tag') WHERE id = ? AND json_extract(cosmetics, '$.tag') = ?").run(userId, id);
+    }
+  });
+}

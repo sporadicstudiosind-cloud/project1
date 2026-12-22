@@ -9,6 +9,8 @@ export interface PublicUser {
   title?: string | null
   bubbleColor?: string | null
   sendFx?: string | null
+  /** Wealth tag: level is the number of zeros (2 = 100 credits, 9 = a billion). */
+  wealth?: { name: string; level: number } | null
   id: number
   /** Owner-set verified tick (cleared when the name changes). */
   verified?: boolean

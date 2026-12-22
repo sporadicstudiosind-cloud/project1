@@ -190,6 +190,7 @@ export const convApi = {
   at: (id: number, t: number, reason?: string) => req<{ messageId: number | null; exact: boolean }>('GET', `${base(id)}/at${qs({ t, reason })}`),
   members: (id: number, q: string, page: number, reason?: string) =>
     req<{ members: ConvMember[]; total: number; page: number; pageSize: number }>('GET', `${base(id)}/members${qs({ q, page, reason })}`),
+  addMember: (id: number, username: string) => req<{ displayName: string }>('POST', `${base(id)}/members`, { username }),
   removeMember: (id: number, userId: number, reason?: string) =>
     req<{ ok: boolean; conversationDeleted: boolean }>('DELETE', `${base(id)}/members/${userId}`, reason ? { reason } : {}),
   media: (id: number, before?: number, reason?: string) =>

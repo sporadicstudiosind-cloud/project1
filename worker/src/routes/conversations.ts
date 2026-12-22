@@ -9,6 +9,7 @@ import type { AppEnv } from '../env';
 import { all, batch, first, globalLabel, now, run, stmt } from '../db';
 import { assertCanPost, body, query, requireAuth, requireMember, later, online, HttpError, isBlockedBetween, type Ctx } from '../http';
 import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, serializeMessageForViewers, toPublicUser } from '../serialize';
+import { GROUP_MAX } from '../groups';
 import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
 import { isSiteAdmin, isStaff } from '../permissions';
 import { getAllSettings } from '../settings';
@@ -318,7 +319,8 @@ r.post('/:id/members', async (c) => {
   const { conv, member } = await requireMember(c, convId);
   if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
-  if (!['owner', 'admin'].includes(member.role)) throw new HttpError(403, 'Owner or admin only');
+  const manager = ['owner', 'admin'].includes(member.role) || c.get('user').role === 'owner'; // the site owner can always add
+  assertCanPost(c.get('user'));
 
   const ids = [...new Set(input.userIds)];
   const existing = await existingUserIds(c, ids);
@@ -328,6 +330,11 @@ r.post('/:id/members', async (c) => {
   const before = await conversationMemberIds(c.env, convId);
   const beforeSet = new Set(before);
   const added = ids.filter((id) => !beforeSet.has(id));
+  if (added.length && before.length + added.length > GROUP_MAX) throw new HttpError(409, 'This group is full');
+  if (!manager && added.length) { // any member can add people, except someone an admin removed or someone they have a block with
+    if (await first(c.env.DB, 'SELECT 1 AS x FROM group_bans WHERE conversation_id = ? AND user_id IN (SELECT value FROM json_each(?))', convId, JSON.stringify(added))) throw new HttpError(403, 'An admin removed them from this group, so only an admin can add them back');
+    for (const uid of added) if (await isBlockedBetween(c, me, uid)) throw new HttpError(403, 'You cannot add this person');
+  }
   if (added.length > 0) {
     await joinMembers(c, conv, convId, me, added, before);
     await run(c.env.DB, 'DELETE FROM group_bans WHERE conversation_id = ? AND user_id IN (SELECT value FROM json_each(?))', convId, JSON.stringify(added));

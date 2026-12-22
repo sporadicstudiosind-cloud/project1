@@ -1,0 +1,3 @@
+.wealth-tag { display: inline-block; flex: none; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800; line-height: 1.5; white-space: nowrap; color: #fff; background: linear-gradient(100deg, #7c4a2d, #9a5b34); }
+.wealth-tag[data-look="gold"] { color: #3b2500; background: linear-gradient(100deg, #f5c542, #ffe08a 50%, #e8ac1f); }
+.wealth-tag[data-look="diamond"] { background: linear-gradient(100deg, #0e6f9e, #5b3fd6 55%, #a3279a); }

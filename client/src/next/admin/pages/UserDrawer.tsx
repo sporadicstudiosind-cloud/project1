@@ -31,6 +31,9 @@ const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
 type Detail = AdminUser & { nextAccess?: boolean; pfpEffect?: string | null }
 const PFP_FX = ['glow', 'pulse', 'ocean', 'ice', 'toxic', 'fire', 'neon', 'rainbow', 'gold', 'galaxy'] as const
 
+/** Wealth tags in the shop (worker: src/cosmetics.ts). */
+const WEALTH_TAGS: Record<string, string> = { w2: 'Centenaire', w3: 'Thousandaire', w4: 'Ten-Thousandaire', w5: 'Hundred-Thousandaire', w6: 'Millionaire', w7: 'Decamillionaire', w8: 'Centimillionaire', w9: 'Billionaire' }
+
 export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; onClose: () => void }) {
   const detail = useLoad(() => adminApi.user(userId), [userId])
   const user = detail.data?.user as Detail | undefined
@@ -47,6 +50,7 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   const [showAlts, setShowAlts] = useState(false)
   const [showTimeline, setShowTimeline] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
+  const [tag, setTagId] = useState('w2')
   const [credits, setCredits] = useState('100')
   const [fx, setFx] = useState<string | null | undefined>(undefined)
 
@@ -107,10 +111,11 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   }
   const giveCredits = async (sign: 1 | -1) => {
     const n = Math.floor(Number(credits))
-    const r = await run(() => xApi.grantCredits(userId, n * sign), sign > 0 ? `Gave ${n} credits` : `Took back ${n} credits`)
+    const r = await run(() => xApi.grantCredits(userId, n * sign), sign > 0 ? `Gave ${n.toLocaleString()} credits` : `Took back ${n.toLocaleString()} credits`)
     if (r) setBalance(r.credits)
   }
-  const creditsOk = Number.isInteger(Number(credits)) && Number(credits) >= 1 && Number(credits) <= 10000
+  const setTag = (on: boolean) => run(() => xApi.setTag(userId, tag, on), on ? `Gave the ${WEALTH_TAGS[tag]} tag` : `Took away the ${WEALTH_TAGS[tag]} tag`)
+  const creditsOk = Number.isInteger(Number(credits)) && Number(credits) >= 1 && Number(credits) <= 1e10
   const assignable = assignableRoles(me.role)
   const canBan = can(me, 'ban_users') && reach
   const canSuspend = can(me, 'suspend_users') && reach
@@ -147,11 +152,18 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
         <div className="adm-section">
           <h4>Credits</h4>
           <form className="adm-row" style={{ alignItems: 'flex-end' }} data-testid="admin-credits" onSubmit={(e) => { e.preventDefault(); if (creditsOk) void giveCredits(1) }}>
-            <Input label="Amount (up to 10,000)" type="number" min={1} max={10000} value={credits} onChange={(e) => setCredits(e.target.value)} data-testid="admin-credits-amount" />
+            <Input label="Amount (up to 10 billion)" type="number" min={1} max={1e10} value={credits} onChange={(e) => setCredits(e.target.value)} data-testid="admin-credits-amount" />
             <Button type="submit" disabled={busy || !creditsOk} data-testid="admin-credits-give">Give</Button>
             <Button type="button" variant="secondary" disabled={busy || !creditsOk} data-testid="admin-credits-take" onClick={() => void giveCredits(-1)}>Take back</Button>
           </form>
-          <p className="adm-sub">{balance === null ? 'They can spend these in the shop. Given credits do not count toward Ranks.' : `Balance now: ${balance} credits`}</p>
+          <p className="adm-sub">{balance === null ? 'They can spend these in the shop. Given credits do not count toward Ranks.' : `Balance now: ${balance.toLocaleString()} credits`}</p>
+          <div className="adm-row" style={{ alignItems: 'flex-end' }}>
+            <label className="field"><span className="label">Wealth tag</span>
+              <select className="input" value={tag} data-testid="admin-tag" onChange={(e) => setTagId(e.target.value)}>{Object.entries(WEALTH_TAGS).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>
+            </label>
+            <Button disabled={busy} data-testid="admin-tag-give" onClick={() => void setTag(true)}>Give tag</Button>
+            <Button variant="secondary" disabled={busy} data-testid="admin-tag-take" onClick={() => void setTag(false)}>Take away</Button>
+          </div>
           <div className="adm-fx" data-testid="admin-pfp-effect">
             <span className="adm-sub">Profile picture effect</span>
             <div className="adm-fx-row">

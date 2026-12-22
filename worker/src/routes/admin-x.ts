@@ -1,6 +1,7 @@
 // 1.5 admin API. Mounted at /api/admin/x by index.ts (before the 1.4 admin router). Same auth, hierarchy (canActOn) and
 // audit helpers as routes/admin.ts. Mute/ban reuse the 1.4 columns, announcements reuse routes/announcements.ts.
-import { EFFECT_PRICES, grantCredits, type Effect } from '../referrals';
+import { itemOf } from '../cosmetics';
+import { EFFECT_PRICES, grantCredits, setWealthTag, type Effect } from '../referrals';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
@@ -77,7 +78,7 @@ r.post('/users/:id/pfp-effect', async (c) => {
 r.post('/users/:id/credits', async (c) => {
   const me = c.get('user');
   if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
-  const { amount } = await body(c, z.strictObject({ amount: z.number().int().min(-10_000).max(10_000).refine((n) => n !== 0) }));
+  const { amount } = await body(c, z.strictObject({ amount: z.number().int().min(-1e10).max(1e10).refine((n) => n !== 0) }));
   const id = idParam(c, 'id');
   if (!(await userRow(c.env.DB, id))) throw new HttpError(404, 'User not found');
   const credits = await grantCredits(c.env, id, amount);
@@ -85,6 +86,22 @@ r.post('/users/:id/credits', async (c) => {
   await audit(c.env, me.id, 'user.credits', 'user', id, { amount });
   if (amount > 0) later(c, emitToUser(c.env, id, 'referral:update', { kind: 'grant', name: '', credits: amount }));
   return c.json({ credits });
+});
+
+// ---------- wealth tags (owner only): give one to anyone, or take it away ----------
+r.post('/users/:id/tag', async (c) => {
+  const me = c.get('user');
+  if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
+  const { tag, on } = await body(c, z.strictObject({ tag: z.string().max(8), on: z.boolean() }));
+  const item = itemOf('tag', tag);
+  if (!item) throw new HttpError(400, 'Unknown tag');
+  const id = idParam(c, 'id');
+  if (!(await userRow(c.env.DB, id))) throw new HttpError(404, 'User not found');
+  await setWealthTag(c.env, id, tag, on);
+  await audit(c.env, me.id, on ? 'user.tag_on' : 'user.tag_off', 'user', id, { tag: item.name });
+  const [u, live] = await Promise.all([userRow(c.env.DB, id), online(c)]);
+  later(c, (async () => emitToUser(c.env, id, 'account:updated', toMe(u!, live, await permissionsFor(c.env, u!))))());
+  return c.json({ ok: true });
 });
 
 // ---------- sanctions ----------

@@ -67,6 +67,8 @@ export function auditSentence(e: AuditEntry): string {
       return `${who} set slow mode in ${target} to ${num(d.to) ?? 0}s`
     case 'conversation.photo_clear':
       return `${who} cleared the group photo of ${target}`
+    case 'conversation.member_add':
+      return `${who} added ${str(d.username) ? `@${str(d.username)}` : 'someone'} to ${target}`
     case 'conversation.member_remove':
       return `${who} removed ${str(d.username) ? `@${str(d.username)}` : 'a member'} from ${target}${str(d.reason) ? `: ${str(d.reason)}` : ''}`
     case 'conversation.delete':
@@ -103,6 +105,7 @@ export const AUDIT_ACTION_OPTIONS: { value: string; label: string }[] = [
   { value: 'conversation.rename', label: 'Rename conversation' },
   { value: 'conversation.slow_mode', label: 'Conversation slow mode' },
   { value: 'conversation.photo_clear', label: 'Clear group photo' },
+  { value: 'conversation.member_add', label: 'Add group member' },
   { value: 'conversation.member_remove', label: 'Remove group member' },
   { value: 'conversation.delete', label: 'Delete conversation' },
   { value: 'broadcast', label: 'Broadcast' },

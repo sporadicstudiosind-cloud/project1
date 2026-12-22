@@ -29,7 +29,7 @@ function Wallet({ compact }: { compact?: boolean }) {
   useEffect(() => { if (!hasReferrals()) void loadReferrals().catch(() => undefined) }, [])
   const r = useReferrals()
   if (!r) return null
-  return <button type="button" className={`nx-wallet${compact ? ' is-compact' : ''}`} data-testid="wallet" aria-label={`Shop, ${r.credits} credits`} onClick={() => openCredits('shop')}><Icon name="crown" size={16} />{!compact && <>{r.credits} <span>Shop</span></>}</button>
+  return <button type="button" className={`nx-wallet${compact ? ' is-compact' : ''}`} data-testid="wallet" aria-label={`Shop, ${r.credits} credits`} onClick={() => openCredits('shop')}><Icon name="crown" size={16} />{!compact && <>{r.credits < 10_000 ? r.credits.toLocaleString() : r.credits.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })} <span>Shop</span></>}</button>
 }
 
 /** Floating global top bar. Blends with the chat header: avatar, name, members online, search-in-chat, pinned count. */
