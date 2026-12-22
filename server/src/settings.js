@@ -66,6 +66,7 @@ export const SETTING_DEFAULTS = {
   deleted_retention_days: 30,       // ---- deleted retention ---- days staff can still view deleted messages (0 = keep nothing; owner only)
   spectating_enabled: true,         // ---- spectate ---- staff with spectate_conversations may watch chats live (owner only; the owner always may)
   severe_filter: true,              // built-in pre-AI slur filter (manage_blocklist)
+  chat_send_limit: true, // send speed limit in DMs and groups (off = only scripts are stopped)
   spam_dupe_filter: true,           // ---- algo ---- refuse near-duplicate repeats (SimHash, 2 min window; staff exempt) (manage_blocklist)
   default_theme: 'bubblegum',        // theme for accounts set to Auto
   voice_retention_hours: 0,          // ---- media ---- 0 = keep voice messages forever; else auto-delete after N hours (max 8760)

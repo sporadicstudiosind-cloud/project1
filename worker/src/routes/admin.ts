@@ -403,6 +403,7 @@ const settingsSchema = z.strictObject({
   allow_username_change: z.boolean().optional(),
   edit_history_visibility: z.enum(['everyone', 'staff', 'off']).optional(), // ---- chatfx ---- owner only
   severe_filter: z.boolean().optional(),
+  chat_send_limit: z.boolean().optional(),
   spam_dupe_filter: z.boolean().optional(), // ---- algo ---- near-duplicate (SimHash) send filter
   default_theme: z.enum(THEME_IDS as [string, ...string[]]).optional(),
   themes_unlock_all: z.boolean().optional(),

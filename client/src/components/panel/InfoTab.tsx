@@ -62,7 +62,8 @@ export function InfoTab({ conv, meId }: { conv: Conversation; meId: number }) {
 function ChatSettings({ conv }: { conv: Conversation }) {
   const level = notifyLevelOf(conv)
   const slow = slowModeOf(conv)
-  const canManage = canManageOf(conv)
+  const role = useAppState().me?.role
+  const canManage = canManageOf(conv) || role === 'owner' || role === 'admin' // site staff too, #general and the Suggestion box included
   const slowOptions = SLOW_OPTIONS.includes(slow) ? SLOW_OPTIONS : [...SLOW_OPTIONS, slow].sort((a, b) => a - b)
 
   return (
@@ -333,9 +334,9 @@ function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
 
       {!conv.isGlobal && <MembersList conv={conv} meId={meId} canManage={canManage} />}
 
+      <ChatSettings conv={conv} />
       {(!conv.isGlobal || isSiteStaff) && <ChatThemePicker conv={conv} />}
 
-      <ChatSettings conv={conv} />
 
       {!conv.isGlobal && (
         <section className="sp-section">

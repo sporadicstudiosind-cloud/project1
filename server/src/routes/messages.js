@@ -241,7 +241,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
 
   // ---- algo ---- flood bucket, then near-duplicate check (staff exempt; the bypass_slow_mode perk is not).
   if (guard && !isStaff(user.role)) {
-    const limited = takeFloodToken(me, 'msg');
+    const limited = takeFloodToken(me, !conv.is_global && getSetting('chat_send_limit') === false ? 'fast' : 'msg');
     if (limited) return { status: 429, json: limited };
     if (getSetting('spam_dupe_filter') !== false) {
       const dupe = checkDuplicate(me, body);

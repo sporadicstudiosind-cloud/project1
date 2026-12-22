@@ -23,7 +23,21 @@ async function pair() {
 afterEach(() => {
   vi.useRealTimers();
   setSetting('spam_dupe_filter', true);
+  setSetting('chat_send_limit', true);
   resetFlood();
+});
+
+it('chat_send_limit off: fast typing is fine in DMs and groups, scripts are still stopped, #general keeps the limit', async () => {
+  const { a, dm } = await pair();
+  const burst = async (id, n) => { let ok = 0; for (let i = 0; i < n; i++) if ((await send(a, id, `w${i}`)).status === 201) ok++; return ok; };
+  expect(await burst(dm.id, 15)).toBeLessThan(15);
+  resetFlood(); setSetting('chat_send_limit', false);
+  expect(await burst(dm.id, 20)).toBe(20);
+  expect(await burst(dm.id, 60)).toBeLessThan(60);
+  resetFlood();
+  const general = db.prepare("SELECT id FROM conversations WHERE global_kind = 'general'").get();
+  db.prepare('UPDATE conversations SET slow_mode_seconds = 0 WHERE id = ?').run(general.id);
+  expect(await burst(general.id, 15)).toBeLessThan(15);
 });
 
 describe('near-duplicate filter (SimHash)', () => {

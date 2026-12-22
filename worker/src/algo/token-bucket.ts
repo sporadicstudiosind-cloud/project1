@@ -8,6 +8,8 @@ export type BucketConfig = { readonly capacity: number; readonly refillPerSec: n
 export const MESSAGE_BUCKET = Object.freeze({ capacity: 8, refillPerSec: 1 / 1.5 });
 /** Per-user reactions and suggestion votes: looser, burst of 20, then 4 per second. */
 export const REACTION_BUCKET = Object.freeze({ capacity: 20, refillPerSec: 4 });
+/** Messages in DMs and groups while the owner has the speed limit off (setting chat_send_limit): only stops scripts. */
+export const FAST_BUCKET = Object.freeze({ capacity: 25, refillPerSec: 4 });
 export const RATE_MESSAGE = "You're sending messages too fast";
 export const RATE_REACTION = "You're reacting too fast";
 

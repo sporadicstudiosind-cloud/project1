@@ -4,10 +4,10 @@
 //    in addition to slow mode; the bypass_slow_mode perk does NOT exempt anyone (this is flood protection).
 //  - near-duplicate messages: SimHash of the text vs the sender's last 5 messages in the past 2 minutes (setting
 //    spam_dupe_filter, default on). Only texts of 20+ characters are checked.
-import { MESSAGE_BUCKET, REACTION_BUCKET, RATE_MESSAGE, RATE_REACTION, takeToken, bucketIdle } from './algo/token-bucket.js';
+import { FAST_BUCKET, MESSAGE_BUCKET, REACTION_BUCKET, RATE_MESSAGE, RATE_REACTION, takeToken, bucketIdle } from './algo/token-bucket.js';
 import { simhash, checkNearDuplicate, dupeEligible, DUPE_MESSAGE, DUPE_WINDOW_MS } from './algo/simhash.js';
 
-const BUCKETS = { msg: MESSAGE_BUCKET, rx: REACTION_BUCKET };
+const BUCKETS = { msg: MESSAGE_BUCKET, fast: FAST_BUCKET, rx: REACTION_BUCKET };
 /** userId -> { msg?: {tokens, at}, rx?: {tokens, at}, recent?: [{h, t}] } */
 const state = new Map();
 let sweptAt = 0;
@@ -18,7 +18,7 @@ function sweep(now) {
   sweptAt = now;
   for (const [uid, s] of state) {
     const fresh = (s.recent ?? []).some((r) => now - r.t < DUPE_WINDOW_MS);
-    if (!fresh && bucketIdle(s.msg, now, MESSAGE_BUCKET) && bucketIdle(s.rx, now, REACTION_BUCKET)) state.delete(uid);
+    if (!fresh && bucketIdle(s.msg, now, MESSAGE_BUCKET) && bucketIdle(s.fast, now, FAST_BUCKET) && bucketIdle(s.rx, now, REACTION_BUCKET)) state.delete(uid);
   }
 }
 const slot = (userId) => {
@@ -28,7 +28,7 @@ const slot = (userId) => {
 };
 
 /**
- * Takes one token from the user's `kind` bucket ('msg' | 'rx'). Returns null when allowed, else
+ * Takes one token from the user's `kind` bucket ('msg' | 'fast' | 'rx'). Returns null when allowed, else
  * {error, retryAfter (whole seconds, >= 1), reason: 'rate_limited'}.
  */
 export function takeFloodToken(userId, kind, now = Date.now()) {
@@ -37,7 +37,7 @@ export function takeFloodToken(userId, kind, now = Date.now()) {
   const r = takeToken(s[kind], now, BUCKETS[kind]);
   s[kind] = r.state;
   if (r.ok) return null;
-  return { error: kind === 'msg' ? RATE_MESSAGE : RATE_REACTION, retryAfter: Math.max(1, Math.ceil(r.retryAfterMs / 1000)), reason: 'rate_limited' };
+  return { error: kind === 'rx' ? RATE_REACTION : RATE_MESSAGE, retryAfter: Math.max(1, Math.ceil(r.retryAfterMs / 1000)), reason: 'rate_limited' };
 }
 
 /**

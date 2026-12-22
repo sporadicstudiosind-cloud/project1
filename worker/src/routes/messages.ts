@@ -305,7 +305,8 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     // The SimHash is computed here and compared in the hub's memory: no D1 query, no extra column write.
     p.guard && !isStaff(user.role) ? (async () => {
       const dupeOn = dupeEligible(text) && (await getSetting(c.env, 'spam_dupe_filter')) !== false;
-      await floodGuard(c.env, me, 'msg', dupeOn ? simhash(text) : null);
+      const free = !conv.is_global && (await getSetting(c.env, 'chat_send_limit')) === false;
+      await floodGuard(c.env, me, free ? 'fast' : 'msg', dupeOn ? simhash(text) : null);
     })() : null,
     moderationPlan(c, text),
     (async () => { if (input.fx && !FREE_FX.includes(input.fx) && user.role !== 'owner' && !(await ownsItem(c.env, me, 'send', input.fx))) throw new HttpError(403, 'You do not own that effect yet'); })(),
