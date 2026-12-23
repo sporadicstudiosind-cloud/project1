@@ -470,6 +470,18 @@ r.post('/:id/read', async (c) => {
   return c.body(null, 204);
 });
 
+// --- mark as unread (self only): the newest message from someone else counts as unread again. Never told to others. ---
+r.post('/:id/unread', async (c) => {
+  const me = c.get('user').id;
+  const convId = parseId(c.req.param('id'));
+  await requireMember(c, convId);
+  await run(c.env.DB, `UPDATE conversation_members SET last_read_message_id = MIN(last_read_message_id, COALESCE((SELECT m.id - 1 FROM messages m
+      WHERE m.conversation_id = ? AND m.user_id != ? AND m.deleted_at IS NULL AND m.kind = 'user' ORDER BY m.id DESC LIMIT 1), last_read_message_id))
+    WHERE conversation_id = ? AND user_id = ?`, convId, me, convId, me);
+  await emitConv(c, convId, 'conversation:updated', [me]);
+  return c.json({ conversation: await serializeConversation(c.env, convId, me, await online(c)) });
+});
+
 // --- mute (self only). muted is kept in step with notify: mute = 'none'; unmute turns 'none' back into 'all'. ---
 r.patch('/:id/mute', async (c) => {
   const me = c.get('user').id;

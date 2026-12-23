@@ -401,6 +401,18 @@ router.post('/:id/read', validate(readSchema), (req, res) => {
   res.status(204).end();
 });
 
+// --- mark as unread (self only): the newest message from someone else counts as unread again. Never told to others. ---
+router.post('/:id/unread', (req, res) => {
+  const me = req.user.id;
+  const convId = parseId(req.params.id);
+  requireMember(convId, me);
+  db.prepare(`UPDATE conversation_members SET last_read_message_id = MIN(last_read_message_id, COALESCE((SELECT m.id - 1 FROM messages m
+      WHERE m.conversation_id = ? AND m.user_id != ? AND m.deleted_at IS NULL AND m.kind = 'user' ORDER BY m.id DESC LIMIT 1), last_read_message_id))
+    WHERE conversation_id = ? AND user_id = ?`).run(convId, me, convId, me);
+  notifyMembers(req, convId, 'conversation:updated', [me]);
+  res.json({ conversation: serializeConversation(convId, me) });
+});
+
 // --- mute (self only). Kept in sync with notify: muted <=> notify 'none'. ---
 router.patch('/:id/mute', validate(muteSchema), (req, res) => {
   const me = req.user.id;

@@ -522,3 +522,6 @@ html[data-reduce-motion='true'] .spinner {
 .tone-chip:hover:not(:disabled) { border-color: var(--ds-accent, var(--accent, #d81b60)); }
 .tone-chip.is-on { background: var(--ds-accent, var(--accent, #d81b60)); border-color: transparent; color: var(--ds-accent-contrast, #fff); }
 .tone-chip:disabled { opacity: .5; cursor: default; }
+
+.next-old { margin-top: 20px; font-size: 13px; }
+.next-old .link-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

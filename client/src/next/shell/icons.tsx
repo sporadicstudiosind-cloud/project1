@@ -20,3 +20,5 @@ export const PollGlyph = ({ size }: { size?: number }) => <Svg size={size}><path
 export const LinkGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M10 14a4 4 0 0 0 6 .4l2.6-2.6a4 4 0 0 0-5.7-5.7L11.5 7.5M14 10a4 4 0 0 0-6-.4l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.4-1.4" /></Svg>
 export const CopyGlyph = ({ size }: { size?: number }) => <Svg size={size}><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" /></Svg>
 export const ForwardGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="m14 6 6 5.5-6 5.5v-3.5c-5 0-8 1.5-10 4.5.5-5 3.5-8.5 10-8.5V6Z" /></Svg>
+export const CalendarGlyph = ({ size }: { size?: number }) => <Svg size={size}><rect x="4" y="5.5" width="16" height="14.5" rx="3" /><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" /></Svg>
+export const UnreadGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 5.5H7.5A3 3 0 0 0 4.500 8.500V14a3 3 0 0 0 3 3H9l3 3 3-3h1.500a3 3 0 0 0 3-3v-2.500" /><circle cx="18" cy="6.500" r="2.500" fill="currentColor" /></Svg>

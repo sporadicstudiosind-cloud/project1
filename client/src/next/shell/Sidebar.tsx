@@ -16,7 +16,9 @@ import { Avatar, Badge, Icon, IconButton } from '../../ds'
 import { ConvMenuFloat } from './convActions'
 import { FloatMenu, type Anchor, type MenuItemDef } from './FloatMenu'
 import { setCollapsed, setPinOrder, usePinOrder } from './hooks'
-import { BellOffGlyph, BookmarkGlyph, GripGlyph, MegaphoneGlyph } from './icons'
+import { openBringGroup } from './BringGroup'
+import { usePwaInstall } from '../../pwa'
+import { BellOffGlyph, BookmarkGlyph, GripGlyph, LinkGlyph, MegaphoneGlyph } from './icons'
 import { Logo } from '../screens/Logo'
 import { promptDialog, confirmDialog } from '../../ui/dialog'
 import { createFolder, deleteFolder, moveFolder, renameFolder, toggleFolder, useFolders, type ChatFolder } from './folders'
@@ -238,6 +240,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const state = useAppState()
   const pinOrder = usePinOrder()
   const announceUnread = useAnnounceUnread(me.id)
+  const install = usePwaInstall()
   const [filter, setFilter] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [menu, setMenu] = useState<{ kind: 'new' | 'more'; el: HTMLElement } | null>(null)
@@ -393,7 +396,8 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const newItems: MenuItemDef[] = [
     { id: 'dm', label: 'New direct message', icon: <Icon name="chat" size={16} />, testid: 'new-dm-button', onSelect: () => onDialog({ kind: 'newDm' }) },
     { id: 'group', label: 'New group', icon: <Icon name="users" size={16} />, testid: 'new-group-button', onSelect: () => onDialog({ kind: 'newGroup' }) },
-    { id: 'invite', label: 'Invite friends', icon: <Icon name="plus" size={16} />, testid: 'invite-button', onSelect: () => onDialog({ kind: 'invite' }) },
+    { id: 'bring', label: 'Bring your friend group', icon: <Icon name="sparkle" size={16} />, testid: 'bring-button', onSelect: () => openBringGroup() },
+    { id: 'invite', label: 'Invite friends', icon: <LinkGlyph size={16} />, testid: 'invite-button', onSelect: () => onDialog({ kind: 'invite' }) },
   ]
   const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches
   const moreItems: MenuItemDef[] = [
@@ -404,6 +408,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
     { id: 's', label: '', separator: true },
     { id: 'markall', label: 'Mark all as read', hint: unreadTotal > 0 ? String(unreadTotal) : undefined, icon: <Icon name="check" size={16} />, testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
     { id: 'folder', label: 'New category', icon: <Icon name="plus" size={16} />, testid: 'folder-new', onSelect: () => void newFolder() },
+    { id: 'install', label: 'Install app', icon: <Icon name="home" size={16} />, testid: 'install-app', hidden: !install.canInstall, onSelect: () => void install.promptInstall() },
     { id: 'hide', label: 'Hide sidebar', icon: <Icon name="chevron-left" size={16} />, testid: 'sidebar-collapse', hidden: phone, onSelect: () => setCollapsed(true) },
   ]
 

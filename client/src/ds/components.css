@@ -279,7 +279,7 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 .ds-bubble-row { display: flex; }
 .ds-bubble-row--me { justify-content: flex-end; }
 .ds-bubble {
-  --r: 20px; --t: 6px; max-width: min(78%, 520px); padding: 8px 14px; border-radius: var(--r);
+  --r: var(--nx-bubble-r, 20px); --t: min(6px, var(--r)); max-width: min(78%, 520px); padding: 8px 14px; border-radius: var(--r);
   line-height: var(--ds-leading-normal); overflow-wrap: anywhere; box-shadow: var(--ds-shadow-1);
   animation: ds-pop var(--ds-dur-base) var(--ds-ease-spring);
 }

@@ -7,9 +7,9 @@ import { store } from '../../store'
 import type { Conversation, NotifyLevel } from '../../types'
 import { confirmDialog, promptDialog, toast } from '../../ui'
 import { openChatTheme, toggleBlockUser } from '../../components/ConvMenu'
-import { markConversationRead, setNotifyLevel } from '../../components/sidebar/sidebarActions'
+import { markConversationRead, markUnread, setNotifyLevel } from '../../components/sidebar/sidebarActions'
 import { Icon } from '../../ds'
-import { ArchiveGlyph, InfoGlyph, BellOffGlyph } from './icons'
+import { ArchiveGlyph, InfoGlyph, BellOffGlyph, UnreadGlyph } from './icons'
 import { FloatMenu, type Anchor, type MenuItemDef } from './FloatMenu'
 
 const LEVELS: NotifyLevel[] = ['all', 'mentions', 'none']
@@ -68,6 +68,7 @@ export function mainItems(c: Ctx, goNotify: () => void): MenuItemDef[] {
   return [
     { id: 'pin', label: conv.pinned ? 'Unpin' : 'Pin to top', icon: <Icon name="pin" size={16} />, testid: 'conv-pin', hidden: !!conv.isGlobal, onSelect: () => void setConversationPrefs(conv.id, { pinned: !conv.pinned }).catch(fail) },
     { id: 'read', label: 'Mark as read', icon: <Icon name="check" size={16} />, testid: 'conv-mark-read', hidden: conv.unreadCount === 0 || !conv.lastMessage, onSelect: () => void markConversationRead(conv).catch(fail) },
+    { id: 'unread', label: 'Mark as unread', icon: <UnreadGlyph size={16} />, testid: 'conv-mark-unread', hidden: conv.unreadCount > 0 || !conv.lastMessage, onSelect: () => void markUnread(conv).catch(fail) },
     { id: 'notify', label: 'Notifications', icon: level === 'all' ? <Icon name="bell" size={16} /> : <BellOffGlyph size={16} />, hint: NOTIFY_LABEL[level], testid: 'notify-open', keepOpen: true, onSelect: goNotify },
     { id: 'archive', label: general ? (conv.archived ? 'Show #general' : 'Hide #general') : conv.archived ? 'Unarchive' : 'Archive', icon: <ArchiveGlyph size={16} />, testid: general ? 'conv-hide-general' : 'conv-archive', hidden: !!conv.isGlobal && !general, onSelect: () => void setConversationPrefs(conv.id, { archived: !conv.archived }).catch(fail) },
     { id: 's1', label: '', separator: true },

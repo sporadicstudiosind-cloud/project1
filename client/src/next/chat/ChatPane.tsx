@@ -18,6 +18,7 @@ import { RepliesSheetHost } from '../../components/chat/RepliesSheet'
 import { SelectionBar } from '../../components/chat/SelectionBar'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from '../../components/chat/TopSuggestions'
 import { EmptyGroupInvite } from '../shell/GroupCrew'
+import { ChatNudge } from '../shell/Nudge'
 import { Composer } from './Composer'
 import { MessageRow, isSimple, type Position } from './MessageRow'
 import { tokensFor } from '../themes'
@@ -443,6 +444,8 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
       ) : readOnly ? (
         <div className="nx-banner" data-testid="spectate-readonly">Read-only. You are watching this chat; you cannot send messages here.</div>
       ) : (
+        <>
+        {!viewAsActive() && <ChatNudge conv={conv} meId={me.id} />}
         <Composer
           conversationId={conv.id}
           replyTo={replyTo ? (items.find((m) => m.id === replyTo.id) ?? replyTo) : null}
@@ -456,6 +459,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
             }
           }}
         />
+        </>
       )}
       {!readOnly && <RepliesSheetHost conv={conv} me={me} />}
     </section>

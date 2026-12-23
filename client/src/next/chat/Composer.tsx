@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Button, Dialog, Icon, IconButton, Input, Popover, Switch, cx } from '../../ds'
 import { nameIn } from '../../conv'
 import { actions } from '../../actions'
-import { api } from '../../api'
+import { api, req } from '../../api'
 import { createPoll } from '../../featureActions'
 import { compressImageForUpload, isCompressible } from '../../media/compressImage'
 import { describeSendError, refusalReason, retryAfterSeconds } from '../../composerErrors'
@@ -18,7 +18,8 @@ import { FxPicker } from './SendFx'
 import { ScheduledChip } from '../../components/chat/Schedule'
 import { HoldSendButton, ScheduleWheel } from '../../components/chat/ScheduleWheel'
 import { VoiceRecorder } from '../../components/VoiceRecorder'
-import { PollGlyph } from '../shell/icons'
+import { toast } from '../../ui'
+import { CalendarGlyph, PollGlyph } from '../shell/icons'
 import { GifPicker } from '../../components/chat/GifPicker'
 import { useCommandAutocomplete } from '../../components/chat/CommandPopup'
 import { gifAttachment, useGifsEnabled, type Gif } from '../../gifApi'
@@ -94,6 +95,55 @@ function PollDialog({ conversationId, onClose }: { conversationId: number; onClo
   )
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const dayIso = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+const REMIND = [{ min: 0, label: 'No reminder' }, { min: 15, label: '15 minutes before' }, { min: 60, label: '1 hour before' }, { min: 1440, label: '1 day before' }]
+
+/** A plan is a poll (who is going) plus, if wanted, a scheduled message that reminds the chat. */
+function PlanDialog({ conversationId, onClose }: { conversationId: number; onClose: () => void }) {
+  const [what, setWhat] = useState('')
+  const [where, setWhere] = useState('')
+  const [day, setDay] = useState(() => dayIso(new Date(Date.now() + 86_400_000)))
+  const [time, setTime] = useState('16:00')
+  const [remind, setRemind] = useState(60)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const at = new Date(`${day}T${time}`)
+  const valid = !!what.trim() && at.getTime() > Date.now()
+  const submit = async () => {
+    if (busy) return
+    if (!valid) { setError(what.trim() ? 'Pick a time in the future.' : 'Say what the plan is.'); return }
+    setBusy(true); setError(null)
+    const when = at.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    const title = `📅 ${what.trim()}${where.trim() ? ` at ${where.trim()}` : ''}`
+    try { await createPoll(conversationId, { question: `${title}\n${when}`, options: ['Going', 'Maybe', "Can't"], multiple: false, anonymous: false }) }
+    catch (e) { setError(errorMessage(e)); setBusy(false); return }
+    onClose()
+    const sendAt = at.getTime() - remind * 60_000
+    if (remind && sendAt > Date.now() + 60_000) {
+      try { await req('POST', `/conversations/${conversationId}/scheduled`, { body: `⏰ Reminder: ${title}, ${when}`, sendAt }); toast.success('Plan posted. The reminder is set.') }
+      catch (e) { toast.error(`The plan is posted, but the reminder was not set. ${errorMessage(e)}`) }
+    }
+  }
+  return (
+    <Dialog open onClose={onClose} title="Make a plan"
+      actions={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button data-testid="plan-submit" disabled={busy} loading={busy} onClick={() => void submit()}>Post plan</Button></>}>
+      <form onSubmit={(e) => { e.preventDefault(); void submit() }} style={{ display: 'grid', gap: 'var(--ds-space-3)' }}>
+        <Input label="What" data-testid="plan-what" autoFocus maxLength={80} placeholder="Basketball" value={what} onChange={(e) => setWhat(e.target.value)} />
+        <Input label="Where (optional)" data-testid="plan-where" maxLength={60} placeholder="The park" value={where} onChange={(e) => setWhere(e.target.value)} />
+        <div className="nx-plan-when">
+          <Input label="Day" type="date" data-testid="plan-day" min={dayIso(new Date())} value={day} onChange={(e) => setDay(e.target.value)} />
+          <Input label="Time" type="time" data-testid="plan-time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </div>
+        <label className="nx-plan-remind"><span className="ds-label">Remind this chat</span>
+          <select className="input" data-testid="plan-remind" value={remind} onChange={(e) => setRemind(Number(e.target.value))}>{REMIND.map((r) => <option key={r.min} value={r.min}>{r.label}</option>)}</select>
+        </label>
+        {error && <div className="ds-hint ds-hint--error" role="alert">{error}</div>}
+      </form>
+    </Dialog>
+  )
+}
+
 interface ComposerProps {
   conversationId: number
   replyTo: Message | null
@@ -116,6 +166,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [wheelOpen, setWheelOpen] = useState(false)
   const closeWheel = useCallback(() => setWheelOpen(false), [])
   const [pollOpen, setPollOpen] = useState(false)
+  const [planOpen, setPlanOpen] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(false)
   const [selected, setSelected] = useState(false) // text is highlighted: offer bold / italic / code
   const [dragging, setDragging] = useState(false)
@@ -438,6 +489,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         <div className="nx-composer-tools nx-composer-tools--extra" data-open={extrasOpen ? '' : undefined} role="group" aria-label="Attach and record" onClickCapture={() => setExtrasOpen(false)}>
           <IconButton label="Attach file" data-testid="attach-button" disabled={off} onClick={() => fileRef.current?.click()}><Icon name="paperclip" size={20} /></IconButton>
           <IconButton label="Create poll" data-testid="poll-create" disabled={off} onClick={() => setPollOpen(true)}><PollGlyph size={20} /></IconButton>
+          <IconButton label="Make a plan" data-testid="plan-create" disabled={off} onClick={() => setPlanOpen(true)}><CalendarGlyph size={20} /></IconButton>
           <VoiceRecorder conversationId={conversationId} disabled={off} />
         </div>
         <div className="nx-composer-tools">
@@ -490,6 +542,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         <span className="nx-hint-text">{selected ? '' : `${text ? 'Shift+Enter for a new line' : ''}${slowHint}`.replace(/^ · /, '')}</span>
         {text.length >= COUNT_FROM && <span className={counterClass} data-testid="composer-count">{text.length}/{MAX_BODY}</span>}
       </div>
+      {planOpen && <PlanDialog conversationId={conversationId} onClose={() => setPlanOpen(false)} />}
       {pollOpen && <PollDialog conversationId={conversationId} onClose={() => setPollOpen(false)} />}
       {dragging && dropHost && createPortal(<div className="nx-drop ds-glass" aria-hidden="true">Drop to upload</div>, dropHost)}
     </div>

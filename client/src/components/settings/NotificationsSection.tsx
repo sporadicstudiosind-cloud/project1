@@ -92,9 +92,12 @@ export function NotificationsSection() {
   const wallet = useReferrals() // bought sounds
   useEffect(() => { if (hasShop() && !hasReferrals()) void loadReferrals().catch(() => undefined) }, [])
   const [permission, setPermission] = useState<Permission>(readPermission)
+  const [pushSeq, setPushSeq] = useState(0)
 
   const askForPermission = async () => {
-    await requestNotificationPermission()
+    // One tap does both: pop-ups while open, and notifications while SillyChat is closed (where supported).
+    try { if (pushSupport() === 'ok' && (await fetchPushKey()).enabled) { await enablePush(s.previews); setPushSeq((n) => n + 1); toast.success('Notifications are on for this device') } else await requestNotificationPermission() }
+    catch (e) { toast.error(errorMessage(e)) }
     setPermission(readPermission())
   }
 
@@ -119,12 +122,12 @@ export function NotificationsSection() {
           </span>
           {permission === 'default' && (
             <button type="button" className="btn small" data-testid="settings-notif-request" onClick={() => void askForPermission()}>
-              Allow notifications
+              Turn on notifications
             </button>
           )}
         </div>
         {permission === 'denied' && (
-          <span className="field-hint">Allow notifications for this site in your browser's settings to turn them on.</span>
+          <span className="field-hint">To unblock: click the icon at the left of the address bar, find Notifications, choose Allow, then reload this page.</span>
         )}
         <label className="toggle-row">
           <input
@@ -155,7 +158,7 @@ export function NotificationsSection() {
           <span>Show message text in notifications</span>
         </label>
         <span className="field-hint">When off, notifications say "New message" instead of showing what was sent.</span>
-        <PushToggle previews={s.previews} />
+        <PushToggle key={pushSeq} previews={s.previews} />
       </div>
 
       <div className="settings-block">

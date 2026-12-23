@@ -37,6 +37,12 @@ test('themes on home and in a chat', async ({ browser }) => {
     await a.locator('.nx-convs').getByText('Lunch table').click(); await expect(a.getByTestId('message-input')).toBeVisible(); await a.waitForTimeout(700);
     if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/${t}-${mode}-chat.png` });
   }
+  // The picker itself, with every theme's artwork.
+  if (process.env.SHOTS) {
+    await a.getByTestId('rail-home').click(); await a.getByRole('button', { name: 'Themes' }).first().click(); await expect(a.getByTestId('theme-picker')).toBeVisible(); await a.waitForTimeout(700);
+    await a.getByTestId('theme-picker').screenshot({ path: `${process.env.SHOTS}/picker-${THEMES[0]}.png` }); await a.keyboard.press('Escape');
+    await a.locator('.nx-convs').getByText('Lunch table').click(); await expect(a.getByTestId('message-input')).toBeVisible();
+  }
   // Menus: sidebar, chat, message, details, admin.
   const pic = async (n: string) => { await a.waitForTimeout(450); if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/menu-${n}.png` }); };
   await a.getByTestId('more-menu').click(); await pic('sidebar'); await a.keyboard.press('Escape');

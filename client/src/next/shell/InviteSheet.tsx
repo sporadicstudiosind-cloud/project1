@@ -3,8 +3,8 @@ import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
 import { copyText } from '../../components/admin/feat/clipboard'
 import { Avatar, Button, Icon, Sheet, Tabs } from '../../ds'
-import { currentSubscription, enablePush, fetchPushKey, pushSupport } from '../../push'
-import { getNotifSettings } from '../../notifications/settings'
+import { PushCard, usePushNudge } from './Nudge'
+import { openBringGroup } from './BringGroup'
 import { loadLoot, resetLoot } from '../../loot'
 import { ItemsTab } from './ItemsTab'
 import { inviteLink, loadReferrals, resetReferrals, useReferrals, type CreditsTab } from '../../invite'
@@ -35,7 +35,7 @@ async function sayHi(user: PublicUser) {
 }
 
 /** QR of the link. The encoder is loaded only when this is shown. Always dark on white so cameras can read it. */
-function Qr({ text }: { text: string }) {
+export function Qr({ text }: { text: string }) {
   const [svg, setSvg] = useState<{ d: string; n: number } | null>(null)
   useEffect(() => {
     let on = true
@@ -54,46 +54,19 @@ function Qr({ text }: { text: string }) {
   )
 }
 
-const PUSH_HIDE_KEY = 'sc-push-card-hidden'
-/** Home: one tap to get notified while SillyChat is closed. Only shown while it is possible and still off. */
-function PushCard({ onGone }: { onGone: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const install = pushSupport() === 'needs-install'
-  const on = async () => {
-    setBusy(true)
-    try { await enablePush(getNotifSettings().previews); toast.success('Notifications are on for this device'); onGone() } catch (e) { toast.error(errorMessage(e)); setBusy(false) }
-  }
-  const hide = () => { try { localStorage.setItem(PUSH_HIDE_KEY, '1') } catch { /* blocked */ } onGone() }
-  return (
-    <section className="nx-inv-card" data-testid="push-card">
-      <Icon name="bell" size={22} />
-      <div className="nx-inv-card-text"><strong>Know when someone messages you</strong><span>{install ? 'Add SillyChat to your Home Screen, open it there, then turn on notifications.' : 'Get notified on this device even when SillyChat is closed.'}</span></div>
-      {!install && <Button size="sm" loading={busy} data-testid="push-card-on" onClick={() => void on()}>Turn on</Button>}
-      <button type="button" className="nx-inv-x" aria-label="Hide this card" onClick={hide}><Icon name="close" size={16} /></button>
-    </section>
-  )
-}
-async function pushCardWanted(): Promise<boolean> {
-  try { if (localStorage.getItem(PUSH_HIDE_KEY) === '1') return false } catch { /* blocked */ }
-  const support = pushSupport()
-  if (support === 'needs-install') return true
-  if (support !== 'ok' || Notification.permission === 'denied' || (await currentSubscription())) return false
-  return (await fetchPushKey()).enabled
-}
-
-const HIDE_KEY = 'sc-invite-card-hidden'
+const HIDE_KEY = 'sc-bring-card-hidden'
 /** Home: share your link in one tap, or say hi to whoever invited you. */
 export function InviteCard({ onOpen }: { onOpen: () => void }) {
   const r = useReferrals()
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1' } catch { return false } })
-  const [push, setPush] = useState(false)
-  useEffect(() => { void loadReferrals().catch(() => undefined); pushCardWanted().then(setPush, () => undefined) }, [])
+  const push = usePushNudge()
+  useEffect(() => { void loadReferrals().catch(() => undefined) }, [])
   if (!r) return null
   const hide = () => { setHidden(true); try { localStorage.setItem(HIDE_KEY, '1') } catch { /* blocked */ } }
   const by = r.invitedBy
   const earned = r.friends.some((f) => f.status === 'rewarded')
   // One card at a time: whoever invited you, then notifications, then invites.
-  if (!(by && !earned && r.earned < r.rewards.invitee) && push) return <PushCard onGone={() => setPush(false)} />
+  if (!(by && !earned && r.earned < r.rewards.invitee) && push) return <PushCard kind={push} />
   return (
     <>
       {by && !earned && r.earned < r.rewards.invitee && (
@@ -106,10 +79,10 @@ export function InviteCard({ onOpen }: { onOpen: () => void }) {
       {!hidden && !(by && !earned && r.earned < r.rewards.invitee) && (
         <section className="nx-inv-card" data-testid="invite-card">
           <button type="button" className="nx-inv-card-text nx-inv-card-open" onClick={onOpen}>
-            <strong>Bring your friends</strong>
-            <span>{r.credits > 0 ? <><b>{r.credits.toLocaleString()} credits</b> to spend. </> : null}Get {r.rewards.inviter} for each friend who joins and chats.</span>
+            <strong>Bring your friend group</strong>
+            <span>{r.credits > 0 ? <><b>{r.credits.toLocaleString()} credits</b> to spend. </> : null}One link moves everyone in. You get {r.rewards.inviter} for each new friend who joins and chats.</span>
           </button>
-          <Button size="sm" data-testid="invite-card-share" onClick={() => void (canShare ? shareLink(r.code) : copyLink(r.code))}>{canShare ? 'Share link' : 'Copy link'}</Button>
+          <Button size="sm" data-testid="bring-start" onClick={() => openBringGroup()}>Start a group</Button>
           <button type="button" className="nx-inv-x" aria-label="Hide this card" onClick={hide}><Icon name="close" size={16} /></button>
         </section>
       )}
@@ -160,6 +133,12 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
                 <Button variant="secondary" data-testid="invite-qr-toggle" aria-expanded={qr} onClick={() => setQr((v) => !v)}>{qr ? 'Hide QR' : 'QR code'}</Button>
               </div>
               {qr && <Qr text={link} />}
+            </section>
+
+            <section>
+              <h3>Have a group chat somewhere else?</h3>
+              <p className="nx-muted-text">Make the group here first, then send one link that drops everyone into it.</p>
+              <div className="nx-inv-actions" style={{ marginTop: 10 }}><Button variant="secondary" data-testid="bring-from-invite" onClick={() => { onClose(); openBringGroup() }}>Bring your friend group</Button></div>
             </section>
 
             <section>

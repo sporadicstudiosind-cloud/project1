@@ -3,7 +3,7 @@ import { currentTheme, setThemeSetting } from '../../theme'
 import { ThemeGallery } from './ThemeGallery'
 import { ChatBackgroundPicker } from './ChatBackgroundPicker'
 import { EffectsSetting } from './EffectsSetting'
-import { NextBetaToggle } from './NextBetaToggle'
+import { TryNew, UseOld } from './NextBetaToggle'
 import type { Me } from '../../types'
 import {
   effectiveReduceMotion,
@@ -92,7 +92,7 @@ export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode 
   return (
     <div className="settings-section-body">
       <h3 className="settings-h">Appearance</h3>
-      <NextBetaToggle />
+      <TryNew />
 
       {themes ?? (<>
       <fieldset className="settings-fieldset">
@@ -183,6 +183,7 @@ export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode 
           )}
         </span>
       </div>
+      <UseOld />
     </div>
   )
 }

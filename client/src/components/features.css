@@ -210,6 +210,7 @@
   min-width: min(280px, 100%);
 }
 .poll-question {
+  white-space: pre-line; /* plans put the date on its own line */
   font-weight: 700;
   line-height: 1.3;
 }

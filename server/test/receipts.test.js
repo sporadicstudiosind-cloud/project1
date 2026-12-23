@@ -173,3 +173,20 @@ describe('read receipts', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('mark as unread', () => {
+  it('brings the badge back for me only, and does nothing without a message from someone else', async () => {
+    const a = await makeUser(app, 'unreada'); const b = await makeUser(app, 'unreadb');
+    const conv = await createDM(a, b); const id = conv.id ?? conv;
+    await send(a, id, 'mine');
+    expect((await a.agent.post(`${convUrl(id)}/unread`)).body.conversation.unreadCount).toBe(0);
+    await send(b, id, 'one'); const last = await send(b, id, 'two');
+    await a.agent.post(`${convUrl(id)}/read`).send({ messageId: last.id });
+    expect((await a.agent.get(convUrl(id))).body.conversation.unreadCount).toBe(0);
+    const res = await a.agent.post(`${convUrl(id)}/unread`);
+    expect(res.status).toBe(200); expect(res.body.conversation.unreadCount).toBe(1);
+    expect((await b.agent.post(`${convUrl(id)}/unread`)).body.conversation.unreadCount).toBe(1);
+    const c = await makeUser(app, 'unreadc');
+    expect((await c.agent.post(`${convUrl(id)}/unread`)).status).toBeGreaterThanOrEqual(403);
+  });
+});

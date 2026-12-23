@@ -1,5 +1,6 @@
 import { THEME_BY_ID, DEFAULT_THEME_ID, type Seed } from './data'
 import type { Scheme } from '../../ds'
+import { ART_NAMES, artTokens } from './art'
 
 /* Colour maths for turning a Seed into the full set of --ds-* colour tokens. Colour tokens only: never layout. */
 type RGB = [number, number, number]
@@ -49,22 +50,29 @@ export function buildTokens(seed: Seed, scheme: Scheme): TokenMap {
   }
 }
 
+/** The theme's artwork, tinted towards its background so it never competes with text. */
+function art(id: string, seed: Seed, scheme: Scheme): TokenMap {
+  const [bg, , , accent, a2, a3, g1, g2] = seed
+  const s = scheme === 'dark' ? 0.24 : 0.2, h = scheme === 'dark' ? 0.42 : 0.4
+  return artTokens(id, { a: mix(bg, accent, s), b: mix(bg, a2, s + 0.04), c: mix(bg, a3, s + 0.1) }, { a: mix(bg, g1, h), b: mix(bg, g2, h + 0.06), c: mix(bg, g1, h + 0.16) })
+}
+
 const cache = new Map<string, TokenMap>()
-/** Token overrides for a theme + scheme. Empty for the default OG theme (the design-system tokens already are OG). */
+/** Token overrides for a theme + scheme. Only artwork for the default OG theme (the design-system colours already are OG). */
 export function tokensFor(id: string, scheme: Scheme): TokenMap {
-  if (id === DEFAULT_THEME_ID) return {}
   const def = THEME_BY_ID[id]
   if (!def) return {}
   const key = id + scheme
   let t = cache.get(key)
-  if (!t) { t = buildTokens(scheme === 'dark' ? def.dark : def.light, scheme); cache.set(key, t) }
+  if (!t) { const seed = scheme === 'dark' ? def.dark : def.light; t = { ...(id === DEFAULT_THEME_ID ? {} : buildTokens(seed, scheme)), ...art(id, seed, scheme) }; cache.set(key, t) }
   return t
 }
 /** Every token name a theme may set (used to clear stale ones on switch). */
-export const ALL_TOKEN_NAMES = Object.keys(buildTokens(THEME_BY_ID[DEFAULT_THEME_ID].light, 'light'))
+export const ALL_TOKEN_NAMES = [...Object.keys(buildTokens(THEME_BY_ID[DEFAULT_THEME_ID].light, 'light')), ...ART_NAMES]
 
 /** Like tokensFor but always complete (OG included), for scoped mini-previews. */
 export function previewTokens(id: string, scheme: Scheme): TokenMap {
   const def = THEME_BY_ID[id] ?? THEME_BY_ID[DEFAULT_THEME_ID]
-  return buildTokens(scheme === 'dark' ? def.dark : def.light, scheme)
+  const seed = scheme === 'dark' ? def.dark : def.light
+  return { ...buildTokens(seed, scheme), ...art(def.id, seed, scheme) }
 }

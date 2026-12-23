@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
 import { copyText } from '../../components/admin/feat/clipboard'
-import { openPanel } from '../../components/panel/panelState'
+import { closePanel, openPanel } from '../../components/panel/panelState'
 import { UserResults } from '../../components/UserResults'
 import { useUserSearch } from '../../hooks'
 import { fetchCrew, groupLink, setGroupLink, type Crew } from '../../groupInvite'
 import type { Conversation } from '../../types'
 import { confirmDialog, toast } from '../../ui'
 import { Button, Icon } from '../../ds'
+import { openBringGroup } from './BringGroup'
 import './invite.css'
 
 const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
@@ -109,6 +110,7 @@ export function GroupCrew({ conv }: { conv: Conversation }) {
         {crew.code && <input className="nx-inv-link" readOnly value={groupLink(crew.code, crew.ref)} aria-label="Group link" data-testid="group-link" onFocus={(e) => e.currentTarget.select()} />}
         <div className="nx-crew-actions">
           <InviteButton conv={conv} crew={crew} size="sm" onCode={(code) => setCrew({ ...crew, code })} />
+          {crew.code && <Button size="sm" variant="secondary" data-testid="group-bring" onClick={() => { closePanel(); openBringGroup(conv.id) }}>QR and message</Button>}
           {crew.code && crew.canManage && <>
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => void change('new')}>New link</Button>
             <Button size="sm" variant="secondary" disabled={busy} data-testid="group-link-off" onClick={() => void change('off')}>Turn off</Button>

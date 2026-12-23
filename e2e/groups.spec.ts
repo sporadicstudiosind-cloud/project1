@@ -37,6 +37,10 @@ test('group link, joining, goals and removal', async ({ browser }) => {
   }
   await expect(a.getByText('Pal 1 joined with the group link').last()).toBeVisible();
   for (const p of [a, ...people]) for (let i = 0; i < 3; i++) { await p.getByTestId('message-input').fill(`hey ${i}`); await p.getByTestId('message-send').click(); await p.waitForTimeout(350); }
+  // Mark as unread: leaves the chat and the badge comes back, for this person only.
+  await a.getByTestId('chat-menu').click(); await a.getByTestId('conv-mark-unread').click(); await expect(a.getByTestId('home-feed')).toBeVisible();
+  expect((await call(a, 'GET', `/conversations/${conv.id}`)).body.conversation.unreadCount).toBe(1);
+  await a.locator('.nx-convs').getByText(groupName).click(); await expect(a.getByTestId('message-input')).toBeVisible();
 
   await a.getByTestId('chat-header-title').click();
   await expect(a.getByTestId('group-goals').locator('[data-done]')).toHaveCount(1); await a.waitForTimeout(500); await shot(a, 'group-info');

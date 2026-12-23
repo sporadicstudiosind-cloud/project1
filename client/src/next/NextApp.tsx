@@ -33,6 +33,7 @@ import { ChatInfoSheet } from './shell/ChatInfoSheet'
 import { useCollapsed, setCollapsed, useIsMobile } from './shell/hooks'
 import { NotificationsSheet, PinnedSheet, SettingsSheet } from './shell/Sheets'
 import { InviteSheet } from './shell/InviteSheet'
+import { BringGroup } from './shell/BringGroup'
 import { NextSidebar } from './shell/Sidebar'
 import { CallBar, IncomingCall } from './shell/CallBar'
 import { TopBar } from './shell/TopBar'
@@ -227,6 +228,7 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={close} />}
         {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={close} />}
         {dialog?.kind === 'group' && <GroupSettings conversationId={dialog.conversationId} me={me} onClose={close} />}
+        <BringGroup />
         <IncomingCall />
         <ProfileLayer />
       </div>

@@ -252,15 +252,15 @@
 .ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media) { border-bottom-left-radius: 4px; }
 .ds-bubble--me:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after,
 .ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after {
-  content: ''; position: absolute; bottom: 0; width: 12px; height: 14px; pointer-events: none;
+  content: ''; position: absolute; bottom: 0; width: 20px; height: 18px; pointer-events: none;
+  -webkit-mask: var(--tail) 0 0 / 100% 100% no-repeat; mask: var(--tail) 0 0 / 100% 100% no-repeat;
+  --tail: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 18'%3E%3Cpath d='M4 18H11C15 18 18 18 20 17C15 14.5 12 9 12 0L4 12Z'/%3E%3C/svg%3E");
 }
 .ds-bubble--me:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after {
-  right: -6px; background: color-mix(in srgb, var(--ds-bubble-me) 80%, var(--ds-accent-2));
-  -webkit-mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px); mask: radial-gradient(circle at 100% 0, transparent 11.5px, #000 12px);
+  right: -8px; background: color-mix(in srgb, var(--ds-bubble-me) 78%, var(--ds-accent-2));
 }
 .ds-bubble--them:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after {
-  left: -6px; background: var(--ds-bubble-them);
-  -webkit-mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px); mask: radial-gradient(circle at 0 0, transparent 11.5px, #000 12px);
+  left: -8px; transform: scaleX(-1); background: var(--ds-bubble-them);
 }
 /* In melted groups the colour comes from the background layer; the crisp text layer draws no tail. */
 .ds-bubble-layer--fg .ds-bubble::after { display: none !important; }
@@ -303,3 +303,9 @@
 .nx-format { display: none; gap: 2px; }
 .nx-format[data-show] { display: flex; }
 .nx-hint-text { flex: 1; text-align: right; }
+.nx-plan-when { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--ds-space-3); }
+.nx-plan-remind { display: grid; gap: 6px; }
+/* Polls and plans sit straight on the bubble: no box inside the box, and the small print takes the bubble's own text colour. */
+.nx-root .ds-bubble .poll-card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 0 4px !important; min-width: min(270px, 66vw); color: inherit; }
+.nx-root .ds-bubble .poll-total, .nx-root .ds-bubble .poll-closed, .nx-root .ds-bubble .poll-meta { color: inherit; opacity: 0.88; }
+.nx-root .ds-bubble .poll-option { border-radius: calc(var(--nx-bubble-r, 20px) * 0.6); min-height: 40px; }
