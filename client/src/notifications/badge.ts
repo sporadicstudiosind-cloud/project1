@@ -7,7 +7,7 @@ import { getNotifSettings, subscribeNotifSettings } from './settings'
  */
 
 const SIZE = 64
-const FALLBACK_ICON = '/favicon.svg'
+const FALLBACK_ICON = '/favicon.png'
 
 interface OriginalIcon {
   href: string

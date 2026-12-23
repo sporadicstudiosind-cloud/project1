@@ -54,6 +54,7 @@ interface Ctx {
   /** header = the open chat's menu (adds details and theme). */
   variant: 'row' | 'header'
   onDetails?: () => void
+  onGroupSettings?: () => void
 }
 
 /** The 1.4 conversation menu: pin, mark read, notifications, archive, theme, details, block, leave. */
@@ -66,12 +67,13 @@ export function mainItems(c: Ctx, goNotify: () => void): MenuItemDef[] {
   const canTheme = c.variant === 'header' && (!conv.isGlobal || c.staff)
   return [
     { id: 'pin', label: conv.pinned ? 'Unpin' : 'Pin to top', icon: <Icon name="pin" size={16} />, testid: 'conv-pin', hidden: !!conv.isGlobal, onSelect: () => void setConversationPrefs(conv.id, { pinned: !conv.pinned }).catch(fail) },
-    { id: 'read', label: 'Mark as read', icon: <Icon name="check" size={16} />, testid: 'conv-mark-read', disabled: conv.unreadCount === 0 || !conv.lastMessage, onSelect: () => void markConversationRead(conv).catch(fail) },
+    { id: 'read', label: 'Mark as read', icon: <Icon name="check" size={16} />, testid: 'conv-mark-read', hidden: conv.unreadCount === 0 || !conv.lastMessage, onSelect: () => void markConversationRead(conv).catch(fail) },
     { id: 'notify', label: 'Notifications', icon: level === 'all' ? <Icon name="bell" size={16} /> : <BellOffGlyph size={16} />, hint: NOTIFY_LABEL[level], testid: 'notify-open', keepOpen: true, onSelect: goNotify },
     { id: 'archive', label: general ? (conv.archived ? 'Show #general' : 'Hide #general') : conv.archived ? 'Unarchive' : 'Archive', icon: <ArchiveGlyph size={16} />, testid: general ? 'conv-hide-general' : 'conv-archive', hidden: !!conv.isGlobal && !general, onSelect: () => void setConversationPrefs(conv.id, { archived: !conv.archived }).catch(fail) },
     { id: 's1', label: '', separator: true },
-    { id: 'theme', label: 'Chat theme', icon: <Icon name="sparkle" size={16} />, testid: 'conv-theme', hidden: !canTheme, onSelect: openChatTheme },
+    { id: 'theme', label: 'Chat theme', icon: <Icon name="palette" size={16} />, testid: 'conv-theme', hidden: !canTheme, onSelect: openChatTheme },
     { id: 'jumpdate', label: 'Jump to date…', icon: <Icon name="clock" size={16} />, testid: 'conv-jump-date', hidden: c.variant !== 'header' || !conv.lastMessage, onSelect: () => void jumpToDate(conv) },
+    { id: 'gset', label: 'Group settings', icon: <Icon name="settings" size={16} />, testid: 'group-settings-button', hidden: !c.onGroupSettings, onSelect: () => c.onGroupSettings?.() },
     { id: 'details', label: 'Chat details', icon: <InfoGlyph size={16} />, testid: 'conv-details', hidden: c.variant !== 'header', onSelect: () => c.onDetails?.() },
     { id: 's2', label: '', separator: true },
     { id: 'block', label: c.blocked ? 'Unblock' : 'Block user', icon: <Icon name="ban" size={16} />, danger: true, testid: 'block-user', hidden: !other, onSelect: () => other && void toggleBlockUser(other, c.blocked) },

@@ -85,8 +85,7 @@ const WIDGETS: WidgetDef[] = [
   { id: 'site', label: 'Site controls', icon: 'settings', staff: true, show: (m) => can(m, 'manage_settings'), action: { kind: 'admin', tab: 'site' } },
   { id: 'usage', label: 'DB usage', icon: 'clock', staff: true, show: (m) => can(m, 'view_system'), action: { kind: 'admin', tab: 'system' } },
 ]
-const USER_DEFAULT = ['newDm', 'newGroup', 'invite', 'discover', 'search']
-const STAFF_DEFAULT = ['admin', 'reports', 'newDm', 'invite', 'search']
+const DEFAULT_WIDGETS = ['newDm', 'newGroup', 'discover', 'themes']
 
 /** Home: what's new across every chat, plus customizable quick widgets. Replaces 1.4's static welcome panel in 1.5. */
 export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a: HomeAction) => void; flagCount?: number }) {
@@ -103,9 +102,8 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
   const first = (me.displayName || me.username).split(' ')[0]
 
   const available = WIDGETS.filter((w) => !w.show || w.show(me))
-  const staffy = available.some((w) => w.staff)
   const saved = me.prefs?.homeWidgets
-  const chosenIds = (saved ?? (staffy ? STAFF_DEFAULT : USER_DEFAULT)).filter((id) => available.some((w) => w.id === id))
+  const chosenIds = (saved ?? DEFAULT_WIDGETS).filter((id) => available.some((w) => w.id === id))
   const [draft, setDraft] = useState<string[] | null>(null)
   const ids = draft ?? chosenIds
   const toggle = (id: string) => setDraft((d) => { const cur = d ?? chosenIds; return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] })
@@ -153,7 +151,7 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
                 </div>
               )
             })}
-            <button type="button" className="nx-home-reset" onClick={() => setDraft(staffy ? STAFF_DEFAULT : USER_DEFAULT)}>Back to default</button>
+            <button type="button" className="nx-home-reset" onClick={() => setDraft(DEFAULT_WIDGETS)}>Back to default</button>
           </div>
         )}
       </header>

@@ -30,6 +30,7 @@ import { EditedButton } from '../../components/chat/EditHistory'
 import { DeletedContent } from '../../components/chat/DeletedContent'
 import { SuggestionVotes } from '../../components/chat/SuggestionVotes'
 import { openReplies } from '../../components/chat/RepliesSheet'
+import { BookmarkGlyph, CopyGlyph, ForwardGlyph, LinkGlyph } from '../shell/icons'
 import { FloatMenu, type Anchor, type MenuItemDef } from '../shell/FloatMenu'
 
 /** Phones use the bottom-sheet menu; everything wider gets a menu at the pointer that never leaves the screen. */
@@ -125,7 +126,10 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(msg.body)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [moreView, setMoreView] = useState(false)
   const [floatAt, setFloatAt] = useState<Anchor | null>(null)
+  useEffect(() => { if (!floatAt && !menuOpen) setMoreView(false) }, [floatAt, menuOpen])
+  useEffect(() => { if (!floatAt && !menuOpen) setMoreView(false) }, [floatAt, menuOpen])
   const [reactOpen, setReactOpen] = useState(false)
   const [reactFull, setReactFull] = useState(false)
   const [place, setPlace] = useState<'top' | 'bottom'>('bottom')
@@ -358,7 +362,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
     </>
   )
 
-  const items: { id: MenuAction; label: string; icon?: ReactNode; danger?: boolean; hide?: boolean }[] = msg.deleted
+  const items: { id: MenuAction; label: string; icon?: ReactNode; danger?: boolean; hide?: boolean; more?: boolean }[] = msg.deleted
     ? [{ id: 'purge', label: 'Delete permanently', icon: <Icon name="trash" size={16} />, danger: true, hide: !(msg.id > 0 && can(me, 'delete_messages')) }]
     : readOnly
       ? [
@@ -371,22 +375,26 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
       : [
           { id: 'reply', label: 'Reply', icon: <Icon name="reply" size={16} /> },
           { id: 'react', label: 'React', icon: <Icon name="smile" size={16} /> },
-          { id: 'copy', label: 'Copy text', hide: !msg.body.trim() },
-          { id: 'quote', label: 'Quote', hide: !msg.body.trim() },
-          { id: 'link', label: 'Copy link' },
-          { id: 'forward', label: 'Forward' },
-          { id: 'star', label: msg.starred ? 'Unstar' : 'Star', icon: <Icon name="star" size={16} /> },
-          { id: 'bookmark', label: msg.bookmarked ? 'Remove from Saved' : 'Save' },
-          { id: 'pin', label: msg.pinned ? 'Unpin' : 'Pin', icon: <Icon name="pin" size={16} />, hide: !canPin },
-          { id: 'replies', label: `View ${msg.replyCount ?? 0} ${(msg.replyCount ?? 0) === 1 ? 'Reply' : 'Replies'}`, icon: <Icon name="chat" size={16} />, hide: !(msg.replyCount ?? 0) },
-          { id: 'reactions', label: 'Who reacted', hide: msg.reactions.length === 0 },
           { id: 'edit', label: 'Edit', icon: <Icon name="edit" size={16} />, hide: !mine },
-          { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: mine || !can(me, 'hide_messages') },
-          { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} /> },
+          { id: 'copy', label: 'Copy text', icon: <CopyGlyph size={16} />, hide: !msg.body.trim() },
+          { id: 'forward', label: 'Forward', icon: <ForwardGlyph size={16} /> },
+          { id: 'pin', label: msg.pinned ? 'Unpin' : 'Pin', icon: <Icon name="pin" size={16} />, hide: !canPin },
+          { id: 'bookmark', label: msg.bookmarked ? 'Remove from Saved' : 'Save', icon: <BookmarkGlyph size={16} /> },
+          { id: 'quote', label: 'Quote', icon: <Icon name="chat" size={16} />, hide: !msg.body.trim(), more: true },
+          { id: 'link', label: 'Copy link', icon: <LinkGlyph size={16} />, more: true },
+          { id: 'star', label: msg.starred ? 'Unstar' : 'Star', icon: <Icon name="star" size={16} />, more: true },
+          { id: 'replies', label: `View ${msg.replyCount ?? 0} ${(msg.replyCount ?? 0) === 1 ? 'Reply' : 'Replies'}`, icon: <Icon name="chat" size={16} />, hide: !(msg.replyCount ?? 0), more: true },
+          { id: 'reactions', label: 'Who reacted', icon: <Icon name="smile" size={16} />, hide: msg.reactions.length === 0, more: true },
+          { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} />, more: true },
+          { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: mine || !can(me, 'hide_messages'), more: true },
           { id: 'delete', label: mine ? 'Delete' : 'Delete (staff)', icon: <Icon name="trash" size={16} />, danger: true, hide: !mine && !can(me, 'delete_messages') },
           { id: 'report', label: 'Report', icon: <Icon name="flag" size={16} />, danger: true, hide: mine },
         ]
-  const visible = items.filter((i) => !i.hide)
+  // The menu opens on what people use daily; the rest sits behind "More".
+  const shown = items.filter((i) => !i.hide)
+  const extra = shown.filter((i) => i.more)
+  const visible = moreView ? extra : shown.filter((i) => !i.more)
+  const toggleMore = { label: moreView ? 'Back' : 'More', icon: <Icon name={moreView ? 'chevron-left' : 'more'} size={16} /> }
   const showQuick = !msg.deleted && msg.kind !== 'system' && !readOnly
   const placement = `${place}-${mine ? 'end' : 'start'}` as const
 
@@ -537,11 +545,8 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
             </Popover>
           )}
           {!readOnly && <IconButton label="Reply" size="sm" data-testid="message-reply" onClick={() => onReply(msg)}><Icon name="reply" size={16} /></IconButton>}
-          {!readOnly && canPin && <IconButton label={msg.pinned ? 'Unpin' : 'Pin'} size="sm" data-testid="message-pin" onClick={() => void togglePin()}><Icon name="pin" size={16} /></IconButton>}
-          {!readOnly && <IconButton label="Forward" size="sm" data-testid="message-forward" onClick={() => setForwardOpen(true)}><Icon name="send" size={16} /></IconButton>}
-          {!readOnly && !mine && <span ref={reportRef} style={{ display: 'inline-flex' }}><ReportMessageButton conversationId={conv.id} messageId={msg.id} /></span>}
+          {!readOnly && !mine && <span ref={reportRef} hidden><ReportMessageButton conversationId={conv.id} messageId={msg.id} /></span>}
           {canChange && <IconButton label="Edit" size="sm" data-testid="message-edit" onClick={startEdit}><Icon name="edit" size={16} /></IconButton>}
-          {canChange && <IconButton label="Delete" size="sm" data-testid="message-delete" onClick={() => setConfirm('delete')}><Icon name="trash" size={16} /></IconButton>}
           {phoneLayout() ? (
             <Popover placement={placement} role="menu" open={menuOpen} onOpenChange={(o) => { if (o) choosePlace(); setMenuOpen(o) }}
               trigger={(p) => <IconButton label="More actions" size="sm" data-testid="message-more" {...p}><Icon name="more" size={16} /></IconButton>}>
@@ -562,6 +567,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
                       </button>
                     </div>
                   ))}
+                  {extra.length > 0 && <button type="button" role="menuitem" data-testid="msg-more" className="ds-menu-item" onClick={() => setMoreView((v) => !v)}>{toggleMore.icon}{toggleMore.label}</button>}
                 </div>
               </div>
             </Popover>
@@ -586,7 +592,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           items={visible.flatMap((it, i): MenuItemDef[] => [
             ...((it.id === 'delete' || it.id === 'purge') && i > 0 ? [{ id: `sep-${it.id}`, label: '', separator: true }] : []),
             { id: it.id, label: it.label, icon: it.icon, danger: it.danger, testid: `msg-action-${it.id}`, onSelect: () => runAction(it.id) },
-          ])}
+          ]).concat(extra.length > 0 ? [{ id: 'more', label: toggleMore.label, icon: toggleMore.icon, testid: 'msg-more', keepOpen: true, onSelect: () => setMoreView((v) => !v) }] : [])}
         />
       )}
       {!ghost && forwardOpen && !readOnly && <ForwardDialog messageId={msg.id} onClose={() => setForwardOpen(false)} />}

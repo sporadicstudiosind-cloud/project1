@@ -12,7 +12,7 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   await login(a, ADMIN_USERNAME, ADMIN_PASSWORD);
   await expect(a.getByTestId('home-feed')).toBeVisible();
   await a.waitForTimeout(1500); await shot(a, 'home');
-  await a.getByTestId('more-menu').click(); await a.getByTestId('credits-button').click();
+  await a.getByTestId('wallet').click(); await a.getByRole('tab', { name: 'Invite' }).click();
   const link = await a.getByTestId('invite-link').inputValue();
   expect(link).toMatch(/\/\?i=[a-z0-9]{7}$/);
   await a.getByTestId('invite-qr-toggle').click(); await expect(a.getByTestId('invite-qr').locator('svg')).toBeVisible();
@@ -46,7 +46,7 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   await a.emulateMedia({ colorScheme: 'dark' }); await a.waitForTimeout(500); await shot(a, 'home-dark'); await a.emulateMedia({ colorScheme: 'light' });
   await b.waitForTimeout(300); await shot(b, 'phone-after');
   await a.getByTestId('wallet').click(); await expect(a.getByTestId('effect-gold')).toBeVisible(); await a.keyboard.press('Escape');
-  await a.getByTestId('more-menu').click(); await a.getByTestId('credits-button').click();
+  await a.getByTestId('wallet').click(); await a.getByRole('tab', { name: 'Invite' }).click();
   await expect(a.getByTestId('invite-credits')).toHaveText(/^(12[5-9]|1[3-9]\d|[2-9]\d\d)$/);
   await a.getByRole('tab', { name: 'Shop' }).click(); await a.waitForTimeout(300); await shot(a, 'shop');
   await a.getByTestId('effect-glow').click(); await a.getByRole('button', { name: 'Get it' }).click();

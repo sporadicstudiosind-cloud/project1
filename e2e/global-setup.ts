@@ -1,7 +1,7 @@
 import type { FullConfig } from '@playwright/test';
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers';
 
-const BASE = 'http://localhost:3101';
+const BASE = `http://localhost:${3101 + Number(process.env.E2E_SLOT ?? 0)}`;
 
 /**
  * Runs after the webServers are up. The first registered account becomes ADMIN, so this registers

@@ -157,15 +157,14 @@ for (const [device, opts, scheme] of [
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
     if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
     await shot(pg, `${name}-admin-home`);
-    if (phone) { await pg.getByTestId('sb-dock').click({ position: { x: 20, y: 20 } }); await pg.waitForTimeout(400); }
-    else { await pg.getByTestId('sb-dock').hover(); await pg.waitForTimeout(500); }
-    await shot(pg, `${name}-sidebar-dock`);
+    await pg.getByTestId('more-menu').click(); await pg.waitForTimeout(300);
+    await shot(pg, `${name}-sidebar-dock`); await pg.keyboard.press('Escape');
     const ab = pg.getByTestId('admin-button');
     if (!(await ab.isVisible().catch(() => false))) await pg.getByTestId('settings-button').click();
-    await pg.getByTestId('admin-button').click().catch(async () => { await pg.getByTestId('rail-admin').click(); });
+    await pg.getByTestId('admin-button').click({ timeout: 8000 });
     await pg.getByTestId('admin-console').waitFor(); await pg.waitForTimeout(1500);
     await shot(pg, `${name}-admin-overview`); await overflow(pg, 'admin overview');
-    await pg.getByTestId('admin-page-people').click(); await pg.getByTestId('admin-tab-users').click();
+    await pg.getByTestId('admin-page-people').click(); await pg.getByTestId(phone ? 'admin-chip-users' : 'admin-tab-users').click({ timeout: 8000 });
     await pg.waitForTimeout(1500);
     await shot(pg, `${name}-admin-people`); await overflow(pg, 'admin people');
     await pg.getByTestId('admin-user-row').first().click();

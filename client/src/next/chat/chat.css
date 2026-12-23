@@ -237,13 +237,13 @@
 .nx-list { display: flex; flex-direction: column-reverse; overflow-anchor: none; -webkit-overflow-scrolling: touch; }
 .nx-list-inner { flex: none; min-width: 0; }
 
-/* Hover actions sit in the empty space beside the bubble (right of their messages, left of mine), vertically centred,
-   instead of over the message text or the message above. */
+/* Hover actions sit right beside the bubble (right of their messages, left of mine), never over the text. They take no
+   room in the row: the negative margin cancels their own width. */
 @media (hover: hover) and (min-width: 601px) {
-  .nx-msg--them .nx-actions { left: auto; right: var(--ds-space-2); }
-  .nx-msg--me .nx-actions { right: auto; left: var(--ds-space-2); }
-  .nx-actions { top: 50%; transform: translateY(-50%) scale(0.96); }
-  .nx-actions[data-open], .nx-msg:hover > .nx-actions, .nx-msg:focus-within > .nx-actions { transform: translateY(-50%); }
+  .nx-msg .nx-actions { position: relative; inset: auto; align-self: center; flex: none; transform: scale(0.96); }
+  .nx-msg--them .nx-actions { margin-right: -999px; }
+  .nx-msg--me .nx-actions { order: -1; margin-left: -999px; }
+  .nx-msg .nx-actions[data-open], .nx-msg:hover > .nx-actions, .nx-msg:focus-within > .nx-actions { transform: none; }
 }
 
 /* Bubble tails: the last bubble of a run (or a lone one) gets a small curved tail on the sender's side. */
@@ -299,3 +299,7 @@
 .nx-picker .gif-anchor { height: auto; }
 .nx-picker .gif-picker { position: static; width: min(380px, calc(100vw - 32px)); max-width: 100%; box-sizing: border-box; height: min(460px, 60vh); max-height: none; box-shadow: none; border: 0; background: transparent; }
 @media (max-width: 600px) { .nx-picker .gif-picker { width: 100%; height: min(420px, 50dvh); } }
+/* 1.7: the bar under the composer stays empty until it has something to say. */
+.nx-format { display: none; gap: 2px; }
+.nx-format[data-show] { display: flex; }
+.nx-hint-text { flex: 1; text-align: right; }

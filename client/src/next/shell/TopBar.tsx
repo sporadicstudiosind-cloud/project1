@@ -82,7 +82,7 @@ export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpa
       ) : (
         <>
         <ChatActions conv={conv} meId={me.id} blocked={blocked} staff={staff} mobile={mobile} onDialog={onDialog} onPinned={onPinned} />
-        <Wallet compact={mobile} />
+        <Wallet compact />
         </>
       )}
     </header>

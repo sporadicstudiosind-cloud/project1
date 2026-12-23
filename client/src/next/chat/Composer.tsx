@@ -18,6 +18,7 @@ import { FxPicker } from './SendFx'
 import { ScheduledChip } from '../../components/chat/Schedule'
 import { HoldSendButton, ScheduleWheel } from '../../components/chat/ScheduleWheel'
 import { VoiceRecorder } from '../../components/VoiceRecorder'
+import { PollGlyph } from '../shell/icons'
 import { GifPicker } from '../../components/chat/GifPicker'
 import { useCommandAutocomplete } from '../../components/chat/CommandPopup'
 import { gifAttachment, useGifsEnabled, type Gif } from '../../gifApi'
@@ -116,6 +117,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const closeWheel = useCallback(() => setWheelOpen(false), [])
   const [pollOpen, setPollOpen] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(false)
+  const [selected, setSelected] = useState(false) // text is highlighted: offer bold / italic / code
   const [dragging, setDragging] = useState(false)
   const [dropHost, setDropHost] = useState<HTMLElement | null>(null)
   const [editing, setEditing] = useState<{ messageId: number } | null>(null)
@@ -435,7 +437,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         </IconButton>
         <div className="nx-composer-tools nx-composer-tools--extra" data-open={extrasOpen ? '' : undefined} role="group" aria-label="Attach and record" onClickCapture={() => setExtrasOpen(false)}>
           <IconButton label="Attach file" data-testid="attach-button" disabled={off} onClick={() => fileRef.current?.click()}><Icon name="paperclip" size={20} /></IconButton>
-          <IconButton label="Create poll" data-testid="poll-create" disabled={off} onClick={() => setPollOpen(true)}><Icon name="check" size={20} /></IconButton>
+          <IconButton label="Create poll" data-testid="poll-create" disabled={off} onClick={() => setPollOpen(true)}><PollGlyph size={20} /></IconButton>
           <VoiceRecorder conversationId={conversationId} disabled={off} />
         </div>
         <div className="nx-composer-tools">
@@ -463,6 +465,8 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           onChange={onChange}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
+          onSelect={(e) => setSelected(e.currentTarget.selectionEnd > e.currentTarget.selectionStart)}
+          onBlur={() => setSelected(false)}
         />
         <HoldSendButton
           canSend={canSend || (!!editing && body.length > 0)}
@@ -478,12 +482,12 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         )}
       </div>
       <div className="nx-hints">
-        <div role="group" aria-label="Formatting" style={{ display: 'flex', gap: 2 }}>
+        <div role="group" aria-label="Formatting" className="nx-format" data-show={selected ? '' : undefined}>
           <IconButton label="Bold (Ctrl+B)" size="sm" data-testid="format-bold" onMouseDown={(e) => e.preventDefault()} onClick={() => wrapSelection('**')}><b>B</b></IconButton>
           <IconButton label="Italic (Ctrl+I)" size="sm" data-testid="format-italic" onMouseDown={(e) => e.preventDefault()} onClick={() => wrapSelection('*')}><i>I</i></IconButton>
           <IconButton label="Code (Ctrl+E)" size="sm" data-testid="format-code" onMouseDown={(e) => e.preventDefault()} onClick={() => wrapSelection('`')}><code>{'</>'}</code></IconButton>
         </div>
-        <span>Enter sends · Shift+Enter for a new line{slowHint}</span>
+        <span className="nx-hint-text">{selected ? '' : `${text ? 'Shift+Enter for a new line' : ''}${slowHint}`.replace(/^ · /, '')}</span>
         {text.length >= COUNT_FROM && <span className={counterClass} data-testid="composer-count">{text.length}/{MAX_BODY}</span>}
       </div>
       {pollOpen && <PollDialog conversationId={conversationId} onClose={() => setPollOpen(false)} />}

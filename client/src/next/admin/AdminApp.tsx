@@ -209,8 +209,10 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
     <ToastProvider>
       <div className="adm-root ds-root" role="dialog" aria-modal="true" aria-label="Admin console" data-testid="admin-console">
         <nav className="adm-nav ds-glass" role="tablist" aria-label="Admin sections" aria-orientation="vertical">
-          <div className="adm-nav-head"><span className="adm-logo"><Icon name="shield" size={18} /></span>Admin</div>
-          <div className="adm-nav-who">{me.displayName} · {me.role}</div>
+          <div className="adm-nav-head">
+            <IconButton label="Close admin" size="sm" data-testid="admin-close" onClick={requestClose}><Icon name="chevron-left" size={18} /></IconButton>
+            <span>Admin</span>
+          </div>
           <label className="adm-nav-search">
             <Icon name="search" size={16} />
             <input type="search" placeholder="Jump to…" aria-label="Search admin sections" data-testid="admin-quick-search" value={navQ}
@@ -234,9 +236,6 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
               </div>
             )
           })}
-          <div className="adm-nav-foot">
-            <Button variant="secondary" size="sm" onClick={requestClose} data-testid="admin-close" icon={<Icon name="close" size={16} />}>Close admin</Button>
-          </div>
         </nav>
 
         <main className="adm-main" role="tabpanel" id="admin-panel" tabIndex={-1} ref={mainRef} onScroll={onMainScroll}>
@@ -249,7 +248,7 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
                 <header className="adm-page-head">
                   <div>
                     <h2 className="admin-page-title">{parts.length > 1 ? page?.label : active.label}</h2>
-                    <p>{parts.length > 1 ? parts.map((t) => t.label).join(' · ') : active.hint}</p>
+                    {parts.length === 1 && <p>{active.hint}</p>}
                   </div>
                   <span className="adm-only-narrow"><IconButton label="Close admin" onClick={requestClose}><Icon name="close" /></IconButton></span>
                 </header>

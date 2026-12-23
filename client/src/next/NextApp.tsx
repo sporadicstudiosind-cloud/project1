@@ -209,7 +209,7 @@ export default function NextApp({ me }: { me: Me }) {
         </div>
 
         {active && !spectateConv && (
-          <ChatInfoSheet conv={active} meId={me.id} blocked={blocked} staff={staff} onGroupSettings={() => setDialog({ kind: 'group', conversationId: active.id })} />
+          <ChatInfoSheet conv={active} meId={me.id} staff={staff} onGroupSettings={() => setDialog({ kind: 'group', conversationId: active.id })} />
         )}
         {settings && <SettingsSheet key={settings.seq} me={me} tab={settings.tab} onClose={() => setSettings(null)} />}
         <NotificationsSheet open={dialog?.kind === 'notifs'} onClose={close} />

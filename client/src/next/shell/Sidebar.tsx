@@ -16,7 +16,7 @@ import { Avatar, Badge, Icon, IconButton } from '../../ds'
 import { ConvMenuFloat } from './convActions'
 import { FloatMenu, type Anchor, type MenuItemDef } from './FloatMenu'
 import { setCollapsed, setPinOrder, usePinOrder } from './hooks'
-import { BellOffGlyph, GripGlyph, MegaphoneGlyph } from './icons'
+import { BellOffGlyph, BookmarkGlyph, GripGlyph, MegaphoneGlyph } from './icons'
 import { Logo } from '../screens/Logo'
 import { promptDialog, confirmDialog } from '../../ui/dialog'
 import { createFolder, deleteFolder, moveFolder, renameFolder, toggleFolder, useFolders, type ChatFolder } from './folders'
@@ -241,15 +241,6 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const [filter, setFilter] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [menu, setMenu] = useState<{ kind: 'new' | 'more'; el: HTMLElement } | null>(null)
-  const [dockOpen, setDockOpen] = useState(false)
-  const dockRef = useRef<HTMLDivElement>(null)
-  // Tap-opened dock closes on any tap outside it, or once a menu it opened closes.
-  useEffect(() => {
-    if (!dockOpen) return
-    const off = (e: PointerEvent) => { if (!dockRef.current?.contains(e.target as Node)) setDockOpen(false) }
-    document.addEventListener('pointerdown', off, true)
-    return () => document.removeEventListener('pointerdown', off, true)
-  }, [dockOpen])
   const [dragId, setDragId] = useState<number | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -404,14 +395,16 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
     { id: 'group', label: 'New group', icon: <Icon name="users" size={16} />, testid: 'new-group-button', onSelect: () => onDialog({ kind: 'newGroup' }) },
     { id: 'invite', label: 'Invite friends', icon: <Icon name="plus" size={16} />, testid: 'invite-button', onSelect: () => onDialog({ kind: 'invite' }) },
   ]
+  const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches
   const moreItems: MenuItemDef[] = [
     { id: 'search', label: 'Search messages', icon: <Icon name="search" size={16} />, testid: 'search-button', onSelect: () => onDialog({ kind: 'search' }) },
-    { id: 'saved', label: 'Saved messages', icon: <Icon name="star" size={16} />, testid: 'saved-button', onSelect: () => onDialog({ kind: 'saved' }) },
-    { id: 'credits', label: 'Credits and invites', icon: <Icon name="crown" size={16} />, testid: 'credits-button', onSelect: () => onDialog({ kind: 'invite' }) },
-    { id: 'discover', label: 'Discover people', icon: <Icon name="sparkle" size={16} />, testid: 'discover-button', onSelect: () => onDialog({ kind: 'discover' }) },
-    { id: 'hide', label: 'Hide sidebar', icon: <Icon name="chevron-left" size={16} />, testid: 'sidebar-collapse', hidden: typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches, onSelect: () => setCollapsed(true) },
+    { id: 'saved', label: 'Saved messages', icon: <BookmarkGlyph size={16} />, testid: 'saved-button', onSelect: () => onDialog({ kind: 'saved' }) },
+    { id: 'discover', label: 'Find people', icon: <Icon name="users" size={16} />, testid: 'discover-button', onSelect: () => onDialog({ kind: 'discover' }) },
+    { id: 'news', label: 'Announcements', hint: announceUnread ? 'New' : undefined, icon: <MegaphoneGlyph size={16} />, testid: 'announcements-button', onSelect: () => onDialog({ kind: 'announcements' }) },
     { id: 's', label: '', separator: true },
-    { id: 'markall', label: unreadTotal > 0 ? `Mark all as read (${unreadTotal})` : 'Mark all as read', icon: <Icon name="check" size={16} />, testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
+    { id: 'markall', label: 'Mark all as read', hint: unreadTotal > 0 ? String(unreadTotal) : undefined, icon: <Icon name="check" size={16} />, testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
+    { id: 'folder', label: 'New category', icon: <Icon name="plus" size={16} />, testid: 'folder-new', onSelect: () => void newFolder() },
+    { id: 'hide', label: 'Hide sidebar', icon: <Icon name="chevron-left" size={16} />, testid: 'sidebar-collapse', hidden: phone, onSelect: () => setCollapsed(true) },
   ]
 
   return (
@@ -419,7 +412,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
       <div className="nx-sb-head">
         <button type="button" className={`nx-brand${homeActive ? ' is-home' : ''}`} aria-label="Home" aria-pressed={homeActive} data-testid="rail-home" onClick={onHome}>
           <span className="nx-brand-logo" aria-hidden="true">
-            <span className="nx-brand-face nx-brand-face--logo"><Logo size={30} /></span>
+            <span className="nx-brand-face nx-brand-face--logo"><Logo size={36} /></span>
             <span className="nx-brand-face nx-brand-face--home"><Icon name="home" size={18} /></span>
           </span>
           <span className="nx-brand-words" aria-hidden="true">
@@ -427,42 +420,35 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             <span className="nx-brand-word nx-brand-word--home">Home</span>
           </span>
         </button>
-        <div className="nx-sb-dock-slot" style={{ ['--dock-n' as string]: showAdmin ? 4 : 3 }}>
-        <div className={`nx-sb-actions nx-sb-dock${dockOpen ? ' is-open' : ''}`} ref={dockRef} data-testid="sb-dock"
-          onClickCapture={(e) => { if (!dockOpen && coarsePointer()) { e.preventDefault(); e.stopPropagation(); setDockOpen(true) } }}>
-          {showAdmin && (
-            <IconButton label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} size="sm" data-testid="admin-button" className="nx-admin-btn" onClick={onAdmin}>
-              <Icon name="shield" size={20} /><span className="nx-dock-label">Admin</span>
-              {adminCount > 0 && <span className="nx-admin-badge" data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</span>}
-            </IconButton>
-          )}
-          <IconButton
-            label={announceUnread ? 'Announcements (new)' : 'Announcements'}
-            size="sm"
-            data-testid="announcements-button"
-            className="nx-announce"
-            onClick={() => onDialog({ kind: 'announcements' })}
-          >
-            <MegaphoneGlyph size={20} /><span className="nx-dock-label">News</span>
+        <div className="nx-sb-tools" data-testid="sb-dock">
+          <IconButton label={announceUnread ? 'Menu (new announcement)' : 'Menu'} size="sm" className="nx-sb-menu" data-testid="more-menu" aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
+            <Icon name="more" size={20} />
             {announceUnread && <span className="nx-dot" data-testid="announcements-unread" aria-hidden="true" />}
           </IconButton>
-          <IconButton label="New chat" size="sm" data-testid="new-menu" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'new' ? null : { kind: 'new', el })) }}>
-            <Icon name="plus" size={20} /><span className="nx-dock-label">New</span>
-          </IconButton>
-          <IconButton label="More" size="sm" data-testid="more-menu" onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
-            <Icon name="more" size={20} /><span className="nx-dock-label">More</span>
-          </IconButton>
-        </div>
+          <button type="button" className="nx-sb-new" data-testid="new-menu" aria-label="New chat" aria-haspopup="menu" aria-expanded={menu?.kind === 'new'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'new' ? null : { kind: 'new', el })) }}>
+            <Icon name="plus" size={18} /><span>New</span>
+          </button>
         </div>
         {menu && <FloatMenu anchor={menu.el} onClose={() => setMenu(null)} label={menu.kind === 'new' ? 'New chat' : 'More'} items={menu.kind === 'new' ? newItems : moreItems} />}
       </div>
+
+      {showAdmin && (
+        <button type="button" className={`nx-staffbar${adminCount > 0 ? ' has-work' : ''}`} data-testid="admin-button" aria-label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} onClick={onAdmin}>
+          <span className="nx-staffbar-icon" aria-hidden="true"><Icon name="shield" size={16} /></span>
+          <span className="nx-staffbar-label">Admin</span>
+          {adminCount > 0
+            ? <span className="nx-staffbar-count"><b data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</b> to review</span>
+            : <span className="nx-staffbar-ok">All clear</span>}
+          <Icon name="chevron-right" size={16} />
+        </button>
+      )}
 
       <div className="nx-filter" role="search">
         <Icon name="search" size={16} />
         <input
           ref={inputRef}
           type="search"
-          placeholder="Filter conversations"
+          placeholder="Find a chat"
           aria-label="Filter conversations"
           data-testid="sidebar-filter-input"
           value={filter}
@@ -490,7 +476,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             onClick={() => { onTab(t); storeTab(t) }}
           >
             <span>{TAB_LABEL[t]}</span>
-            <span className={`nx-folder-count${t === 'unread' && counts.unread > 0 ? ' hot' : ''}`} data-testid={`folder-count-${t}`}>{counts[t]}</span>
+            {t === 'unread' && counts.unread > 0 && <span className="nx-folder-count hot" data-testid={`folder-count-${t}`}>{counts[t]}</span>}
           </button>
         ))}
       </div>
@@ -540,11 +526,6 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             <div className="nx-empty-body">{emptyText}</div>
             {all.length === 0 && <button type="button" className="ds-btn ds-btn--primary ds-btn--sm" onClick={() => onDialog({ kind: 'newDm' })}>New direct message</button>}
           </div>
-        )}
-        {!q && all.length > 0 && (
-          <button type="button" className="nx-folder-add" data-testid="folder-new" onClick={() => void newFolder()}>
-            <Icon name="plus" size={14} /> New category
-          </button>
         )}
         {archivedCount > 0 && (
           <button type="button" className="nx-archived-toggle" data-testid="archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>

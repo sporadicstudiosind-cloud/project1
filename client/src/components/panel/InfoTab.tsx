@@ -1,7 +1,7 @@
 import { compressImageForUpload } from '../../media/compressImage' // ---- media ----
 import { VerifiedTick } from '../VerifiedTick'
 import { CustomRoleBadges, nameColorProps } from '../roles/CustomRoleBadges'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { actions } from '../../actions'
 import { api, errorMessage } from '../../api'
 import { convAvatar, memberName, otherMember, presenceLabel, presenceState } from '../../conv'
@@ -51,25 +51,29 @@ function canManageOf(conv: Conversation): boolean {
   return conv.myRole === 'owner' || conv.myRole === 'admin'
 }
 
+/** `children`: the 1.7 sheet's own controls, shown under the header; the older copies of those controls are then left out. */
+interface InfoProps { conv: Conversation; meId: number; children?: ReactNode }
+
 /** Info tab body: a DM shows the other person's profile; a group shows details and members. */
-export function InfoTab({ conv, meId }: { conv: Conversation; meId: number }) {
-  if (conv.type === 'dm') return <DmInfo conv={conv} meId={meId} />
-  return <GroupInfo conv={conv} meId={meId} />
+export function InfoTab(p: InfoProps) {
+  if (p.conv.type === 'dm') return <DmInfo {...p} />
+  return <GroupInfo {...p} />
 }
 
 // ---------- shared: notification, slow mode, pin/archive/mute ----------
 
-function ChatSettings({ conv }: { conv: Conversation }) {
+function ChatSettings({ conv, slim }: { conv: Conversation; slim?: boolean }) {
   const level = notifyLevelOf(conv)
   const slow = slowModeOf(conv)
   const role = useAppState().me?.role
   const canManage = canManageOf(conv) || role === 'owner' || role === 'admin' // site staff too, #general and the Suggestion box included
   const slowOptions = SLOW_OPTIONS.includes(slow) ? SLOW_OPTIONS : [...SLOW_OPTIONS, slow].sort((a, b) => a - b)
 
+  if (slim && (conv.type !== 'group' || (!canManage && slow === 0))) return null
   return (
     <section className="sp-section" aria-label="Chat settings">
       <div className="sp-section-title">Chat settings</div>
-      <label className="sp-field">
+      {!slim && <label className="sp-field">
         <span className="label">Notifications</span>
         <select
           className="input"
@@ -81,7 +85,7 @@ function ChatSettings({ conv }: { conv: Conversation }) {
           <option value="mentions">Mentions only</option>
           <option value="none">Nothing</option>
         </select>
-      </label>
+      </label>}
 
       {conv.type === 'group' &&
         (canManage ? (
@@ -105,7 +109,7 @@ function ChatSettings({ conv }: { conv: Conversation }) {
           slow > 0 && <div className="muted-text">Slow mode: one message every {slowLabel(slow)}.</div>
         ))}
 
-      <div className="sp-toggles">
+      {!slim && <div className="sp-toggles">
         {conv.globalKind !== 'general' && (
         <button
           type="button"
@@ -135,14 +139,14 @@ function ChatSettings({ conv }: { conv: Conversation }) {
         >
           {conv.muted ? 'Unmute' : 'Mute'}
         </button>
-      </div>
+      </div>}
     </section>
   )
 }
 
 // ---------- DM ----------
 
-function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
+function DmInfo({ conv, meId, children }: InfoProps) {
   const state = useAppState()
   const other = otherMember(conv, meId)
   const [profile, setProfile] = useState<{ user: UserProfile; mutualConversations: MutualConversation[] } | null>(null)
@@ -214,6 +218,7 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
           </div>
         )}
       </section>
+      {children}
 
       <section className="sp-section" aria-label="In common">
         <div className="sp-section-title">{profile ? `${groups.length} group${groups.length === 1 ? '' : 's'} in common` : 'In common'}</div>
@@ -248,9 +253,9 @@ function DmInfo({ conv, meId }: { conv: Conversation; meId: number }) {
         </button>
       </section>
 
-      <ChatThemePicker conv={conv} />
+      {!children && <ChatThemePicker conv={conv} />}
 
-      <ChatSettings conv={conv} />
+      <ChatSettings conv={conv} slim={!!children} />
     </div>
   )
 }
@@ -300,7 +305,7 @@ function GroupPhotoControls({ conv }: { conv: Conversation }) {
   )
 }
 
-function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
+function GroupInfo({ conv, meId, children }: InfoProps) {
   const myRole = useAppState().me?.role
   const isSiteStaff = myRole === 'owner' || myRole === 'admin'
   const canManage = canManageOf(conv)
@@ -329,13 +334,14 @@ function GroupInfo({ conv, meId }: { conv: Conversation; meId: number }) {
         {!conv.isGlobal && <div className="muted-text">{conv.members.length} members</div>}
         {conv.topic && <p className="sp-bio">{conv.topic}</p>}
       </section>
+      {children}
 
       <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={!conv.isGlobal} />
 
       {!conv.isGlobal && <MembersList conv={conv} meId={meId} canManage={canManage} />}
 
-      <ChatSettings conv={conv} />
-      {(!conv.isGlobal || isSiteStaff) && <ChatThemePicker conv={conv} />}
+      <ChatSettings conv={conv} slim={!!children} />
+      {!children && (!conv.isGlobal || isSiteStaff) && <ChatThemePicker conv={conv} />}
 
 
       {!conv.isGlobal && (

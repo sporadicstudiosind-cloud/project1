@@ -19,7 +19,7 @@ test('categories, quick pin, general seen-by', async ({ browser }) => {
   await row.hover(); await row.getByTestId('conv-quick-pin').click();
   await expect(row.getByTestId('conv-quick-pin')).toHaveAttribute('aria-pressed', 'true');
   await row.getByTestId('conv-quick-pin').click();
-  await pg.getByTestId('folder-new').click();
+  await pg.getByTestId('more-menu').click(); await pg.getByTestId('folder-new').click();
   await pg.getByTestId('folder-name-input').fill('Friends'); await pg.keyboard.press('Enter');
   await expect(pg.getByTestId('folder')).toContainText('Friends');
   await pg.getByTestId('conversation-item').first().getByTestId('conv-menu').click();

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-export const BASE_URL = 'http://localhost:3101';
+export const BASE_URL = `http://localhost:${3101 + Number(process.env.E2E_SLOT ?? 0)}`;
 export const PASSWORD = 'password123';
 /** Registered by e2e/global-setup.ts (first account = admin). */
 export const ADMIN_USERNAME = 'admin';

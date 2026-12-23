@@ -136,3 +136,15 @@
 .adm-sec-head { margin-bottom: var(--ds-space-4); }
 .adm-sec-head h3 { margin: 0; font-family: var(--ds-font-display); font-size: var(--ds-text-xl); }
 .adm-sec-head p { margin: var(--ds-space-1) 0 0; }
+
+/* 1.7: one way to move around at a time. Wide screens use the side list; phones get the page tabs plus the part chips. */
+@media (min-width: 861px) { .adm-secbar { display: none; } }
+@media (max-width: 860px) {
+  .adm-nav-search, .adm-navbtn--sub { display: none; }
+  .adm-nav { position: sticky; top: 0; gap: 4px; scrollbar-width: none; }
+  .adm-page-head { margin-bottom: var(--ds-space-2); }
+}
+.adm-nav { border: 0; box-shadow: none; }
+.adm-nav-head { gap: 6px; padding: 2px 0 var(--ds-space-2); }
+.adm-embed { border: 0; box-shadow: var(--ds-shadow-1); }
+.adm-sec-head p { max-width: 62ch; }

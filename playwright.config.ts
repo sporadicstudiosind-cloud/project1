@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 3101;
-const FAKE_OR_PORT = 4010;
+// E2E_SLOT=1,2,… runs several suites side by side (own ports, database and results). E2E_NOBUILD=1 reuses client/dist.
+const SLOT = Number(process.env.E2E_SLOT ?? 0);
+const PORT = 3101 + SLOT;
+const FAKE_OR_PORT = 4010 + SLOT;
+const TMP = `/tmp/claude-0/sc-e2e${SLOT || ''}`;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -9,7 +12,7 @@ export default defineConfig({
   fullyParallel: false,
   retries: 0,
   // Keep artifacts out of the repo.
-  outputDir: '/tmp/claude-0/sc-e2e-results',
+  outputDir: `${TMP}-results`,
   expect: { timeout: 10_000 },
   reporter: [['list']],
   globalSetup: './e2e/global-setup.ts',
@@ -44,8 +47,8 @@ export default defineConfig({
     {
       // The e2e database is deleted on every run so tests start from a clean state.
       command:
-        'rm -f /tmp/claude-0/sc-e2e.db* && mkdir -p /tmp/claude-0/sc-e2e-uploads && npm run build -w client && ' +
-        `PORT=${PORT} NODE_ENV=test DB_PATH=/tmp/claude-0/sc-e2e.db UPLOAD_DIR=/tmp/claude-0/sc-e2e-uploads JWT_SECRET=e2e VOICE_DIRECT=1 ` +
+        `rm -f ${TMP}.db* && mkdir -p ${TMP}-uploads && ${process.env.E2E_NOBUILD ? '' : 'npm run build -w client && '}` +
+        `PORT=${PORT} NODE_ENV=test DB_PATH=${TMP}.db UPLOAD_DIR=${TMP}-uploads JWT_SECRET=e2e VOICE_DIRECT=1 ` +
         `OPENROUTER_BASE_URL=http://localhost:${FAKE_OR_PORT} node --no-warnings server/src/index.js`,
       url: `http://localhost:${PORT}/api/health`,
       reuseExistingServer: false,
