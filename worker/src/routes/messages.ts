@@ -266,7 +266,8 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     isStaff(user.role) ? null : getAllSettings(c.env),
     online(c),
     clientId0 ? first<{ id: number }>(db,
-      'SELECT id FROM messages WHERE user_id = ? AND client_id = ? AND conversation_id = ? AND created_at > ? ORDER BY id DESC LIMIT 1',
+      // The unary + keeps the planner on idx_messages_client; it was walking the whole recent chat instead.
+      'SELECT id FROM messages WHERE user_id = ? AND client_id = ? AND +conversation_id = ? AND +created_at > ? ORDER BY id DESC LIMIT 1',
       me, clientId0, convId, now() - DEDUPE_MS) : null,
     enforceSiteSend(c.env, user, conv), // ---- 1.5 ---- staff-only lockdown, dms kill switch
     enforceSanctions(c.env, user, { hasAttachment: !!input.attachment }), // ---- 1.5 ---- slow / readonly / nomedia (cached index)
@@ -325,7 +326,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
     stmt(db, 'UPDATE conversations SET updated_at = ? WHERE id = ?', t, convId),
     stmt(db, 'UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?', mid, convId, me),
     // A new message un-archives the chat for everyone else.
-    stmt(db, "UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND user_id != ? AND conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind = 'general')", convId, me),
+    stmt(db, "UPDATE conversation_members SET archived = 0 WHERE conversation_id = ? AND archived = 1 AND user_id != ? AND conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind = 'general')", convId, me),
   ]);
 
   if (screen?.verdict?.violation && screen.verdict.severity !== 'low') await flagBlockViolation(c, screen.verdict, mid, me, convId, text);

@@ -459,8 +459,8 @@ r.post('/:id/read', async (c) => {
     if (!m || m.conversation_id !== convId) throw new HttpError(400, 'messageId: not in this conversation');
   }
   // Reading implies delivery.
-  await run(c.env.DB, 'UPDATE conversation_members SET last_read_message_id = MAX(last_read_message_id, ?), last_delivered_message_id = MAX(last_delivered_message_id, ?) WHERE conversation_id = ? AND user_id = ?',
-    messageId, messageId, convId, me);
+  await run(c.env.DB, 'UPDATE conversation_members SET last_read_message_id = MAX(last_read_message_id, ?), last_delivered_message_id = MAX(last_delivered_message_id, ?) WHERE conversation_id = ? AND user_id = ? AND (last_read_message_id < ? OR last_delivered_message_id < ?)',
+    messageId, messageId, convId, me, messageId, messageId); // no write when nothing moves
   const stored = (await first<{ last_read_message_id: number }>(c.env.DB,
     'SELECT last_read_message_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, me))?.last_read_message_id ?? 0;
   const payload = { conversationId: convId, userId: me, messageId: stored };

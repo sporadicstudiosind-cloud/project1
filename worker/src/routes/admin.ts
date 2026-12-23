@@ -100,8 +100,15 @@ const daysField = (def: number, max: number) => z.coerce.number().int().min(1).m
 // User rows here carry their custom roles (crCol): hierarchy checks, permissions and badges read them.
 const userRow = (db: D1Database, id: number) => first<UserRow>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id);
 const msgRow = (db: D1Database, id: number) => first<any>(db, 'SELECT * FROM messages WHERE id = ?', id);
-const userWithCount = (db: D1Database, id: number) => first<any>(db, `SELECT u.*, ${crCol('u')}, (SELECT COUNT(*) FROM messages m WHERE m.user_id = u.id AND m.kind = 'user') AS message_count
-  FROM users u WHERE u.id = ?`, id);
+// The message count scans that user's messages, so it is cached for an hour.
+const userWithCount = async (db: D1Database, id: number) => {
+  const [u, n] = await Promise.all([
+    first<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id),
+    cached(db, `mc:${id}`, 60 * 60_000, async () =>
+      (await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM messages WHERE user_id = ? AND kind = 'user'", id))?.n ?? 0),
+  ]);
+  return u && { ...u, message_count: n };
+};
 
 /** AdminUser: the public user plus moderation/account fields. */
 function adminUser(u: any, on: Set<number>) {
@@ -464,7 +471,7 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
 r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
   const db = c.env.DB;
   const { days } = query(c, z.object({ days: daysField(14, 365) }));
-  return c.json(await cached(db, `admin:activity:${days}:${utcDayStart(Date.now())}`, 15 * 60_000, async () => {
+  return c.json(await cached(db, `admin:activity:${days}:${utcDayStart(Date.now())}`, 60 * 60_000, async () => {
   const start = utcDayStart(Date.now()) - (days - 1) * DAY;
   const dayOf = "strftime('%Y-%m-%d', created_at / 1000, 'unixepoch')";
   const [msgs, signups, flags] = await Promise.all([

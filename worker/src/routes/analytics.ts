@@ -239,11 +239,12 @@ const TOTALS_SQL = `SELECT
   (SELECT COUNT(*) FROM users) AS users,
   (SELECT COUNT(*) FROM users WHERE banned_at IS NOT NULL) AS banned,
   (SELECT COUNT(*) FROM users WHERE created_at >= ?4) AS new_users,
-  (SELECT COUNT(DISTINCT user_id) FROM messages INDEXED BY idx_messages_created WHERE kind = 'user' AND created_at >= ?1) AS active_today,
-  (SELECT COUNT(DISTINCT user_id) FROM messages INDEXED BY idx_messages_created WHERE kind = 'user' AND created_at >= ?2) AS active_7,
-  (SELECT COUNT(DISTINCT user_id) FROM messages INDEXED BY idx_messages_created WHERE kind = 'user' AND created_at >= ?3) AS active_30,
+  act.active_today, act.active_7, act.active_30,
   (SELECT COUNT(*) FROM conversations WHERE type = 'group' AND is_global = 0) AS groups,
-  (SELECT COUNT(*) FROM conversations WHERE type = 'dm') AS dms`;
+  (SELECT COUNT(*) FROM conversations WHERE type = 'dm') AS dms
+  FROM (SELECT COUNT(DISTINCT CASE WHEN created_at >= ?1 THEN user_id END) AS active_today,
+    COUNT(DISTINCT CASE WHEN created_at >= ?2 THEN user_id END) AS active_7, COUNT(DISTINCT user_id) AS active_30
+    FROM messages INDEXED BY idx_messages_created WHERE kind = 'user' AND created_at >= ?3) act`; // one pass, not three
 // One pass over messages for every message-level total.
 const MSG_TOTALS_SQL = `SELECT SUM(kind = 'user') AS messages, SUM(kind = 'user' AND created_at >= ?1) AS period,
   SUM(attachment_url IS NOT NULL AND attachment_url NOT LIKE 'https://static.klipy.com/%') AS files,
@@ -427,7 +428,7 @@ async function extras(env: Env, q: Q) {
 }
 
 // ---------- routes ----------
-const AN_TTL = 10 * 60_000;
+const AN_TTL = 60 * 60_000;
 
 r.get('/overview', async (c) => {
   const q = mk(c.env.DB);

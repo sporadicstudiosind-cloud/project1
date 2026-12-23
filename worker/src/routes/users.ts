@@ -79,23 +79,18 @@ r.get('/search', async (c: Ctx) => {
 // conversations, then everyone else (public profiles, not banned) by recent activity.
 r.get('/suggested', async (c) => {
   const me = c.get('user').id;
+  // DM size comes from the conversations.message_count counter. Counting the messages themselves read ~41k rows a call.
   const rows = await all<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u
     LEFT JOIN (
-      SELECT b.user_id AS uid, COUNT(DISTINCT a.conversation_id) AS shared
-      FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id AND b.user_id != a.user_id
-      WHERE a.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1) GROUP BY b.user_id
+      SELECT b.user_id AS uid, COUNT(*) AS shared, SUM(CASE WHEN cv.type = 'dm' THEN cv.message_count ELSE 0 END) AS msgs
+      FROM conversation_members a
+      JOIN conversations cv ON cv.id = a.conversation_id AND cv.is_global != 1
+      JOIN conversation_members b ON b.conversation_id = a.conversation_id AND b.user_id != a.user_id
+      WHERE a.user_id = ? GROUP BY b.user_id
     ) s ON s.uid = u.id
-    LEFT JOIN (
-      SELECT CASE WHEN m.user_id = ? THEN b.user_id ELSE m.user_id END AS uid, COUNT(*) AS msgs
-      FROM messages m
-      JOIN conversation_members a ON a.conversation_id = m.conversation_id AND a.user_id = ?
-      JOIN conversation_members b ON b.conversation_id = m.conversation_id AND b.user_id != a.user_id
-      WHERE m.deleted_at IS NULL AND m.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1) AND (m.user_id = a.user_id OR m.user_id = b.user_id)
-      GROUP BY uid
-    ) x ON x.uid = u.id
     WHERE u.id != ? AND u.banned_at IS NULL AND u.name_held_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
-    ORDER BY COALESCE(x.msgs, 0) DESC, COALESCE(s.shared, 0) DESC, u.last_seen DESC, u.id DESC
-    LIMIT 20`, me, me, me, me);
+    ORDER BY COALESCE(s.msgs, 0) DESC, COALESCE(s.shared, 0) DESC, u.last_seen DESC, u.id DESC
+    LIMIT 20`, me, me);
   const on = await online(c);
   return c.json({ users: rows.map((u) => toPublicUser(u, on)!) });
 });

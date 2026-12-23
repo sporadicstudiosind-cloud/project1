@@ -1,6 +1,6 @@
 import type { Env } from './env';
-import { first, batch, stmt } from './db';
-import { getAllSettings, invalidateSettings, type Settings } from './settings';
+import { all, batch, stmt } from './db';
+import { getAllSettings, type Settings } from './settings';
 
 // Port of server/src/ai-providers.js. Three providers, tried in order (primary setting first, then the rest):
 //   - workers_ai : Cloudflare Workers AI binding (env.AI). Free daily neuron allocation, resets 00:00 UTC.
@@ -230,31 +230,39 @@ export type AiState = {
 };
 export type Usage = Record<string, { day: string; count: number }>;
 /** Everything one operation needs: settings snapshot, persisted state, and usage counters. Save with saveAi(). */
-export type AiCtx = { s: Settings; st: AiState; usage: Usage };
+export type AiCtx = { s: Settings; st: AiState; usage: Usage; saved: { st: string; usage: string } };
 
 const UPSERT = 'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value';
 
 export async function loadAi(env: Env): Promise<AiCtx> {
-  const [s, row] = await Promise.all([
+  // Both counters are read fresh here, not from the settings cache, so saving them need not clear that cache.
+  const [s, rows] = await Promise.all([
     getAllSettings(env),
-    first<{ value: string }>(env.DB, "SELECT value FROM settings WHERE key = 'ai_state'"),
+    all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('ai_state', 'ai_usage')"),
   ]);
+  const row = rows.find((r) => r.key === 'ai_state');
+  let usage: Usage = {};
+  try { usage = JSON.parse(rows.find((r) => r.key === 'ai_usage')?.value ?? '{}') ?? {}; } catch { /* corrupt: start clean */ }
   let st: AiState = { cool: {}, caps: {}, attempts: {} };
   try {
     const p = row ? JSON.parse(row.value) : null;
     if (p && typeof p === 'object') st = { cool: p.cool ?? {}, caps: p.caps ?? {}, attempts: p.attempts ?? {} };
   } catch { /* corrupt state: start clean */ }
-  return { s, st, usage: { ...(s.ai_usage ?? {}) } };
+  return { s, st, usage, saved: { st: JSON.stringify(st), usage: JSON.stringify(usage) } };
 }
 
-/** Persists cooldowns/capabilities/attempts and daily usage in one batch. Never throws (state is best-effort). */
+/** Persists cooldowns/capabilities/attempts and daily usage in one batch, only what changed since loadAi. Never throws (state is best-effort). */
 export async function saveAi(env: Env, ai: AiCtx): Promise<void> {
-  invalidateSettings();
+  const st = JSON.stringify(ai.st);
+  const usage = JSON.stringify(ai.usage);
+  const writes = [
+    ...(st !== ai.saved.st ? [stmt(env.DB, UPSERT, 'ai_state', st)] : []),
+    ...(usage !== ai.saved.usage ? [stmt(env.DB, UPSERT, 'ai_usage', usage)] : []),
+  ];
+  if (!writes.length) return;
   try {
-    await batch(env.DB, [
-      stmt(env.DB, UPSERT, 'ai_state', JSON.stringify(ai.st)),
-      stmt(env.DB, UPSERT, 'ai_usage', JSON.stringify(ai.usage)),
-    ]);
+    await batch(env.DB, writes);
+    ai.saved = { st, usage };
   } catch (err) {
     console.warn(`[moderation] could not save AI state: ${(err as Error)?.message ?? 'unknown error'}`);
   }

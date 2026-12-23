@@ -26,7 +26,7 @@ const PENDING_KEY = 'pendingDelivered';
 // ---- public notice ---- { text, on } shown on the login page (see setPublicNotice).
 const PUBLIC_NOTICE_KEY = 'publicNotice';
 export type PublicNotice = { text: string; on: boolean };
-const FLUSH_MS = 3000;
+const FLUSH_MS = 30_000; // each flush also runs the whole alarm, so 3 s meant ~10k needless alarms a day. Live ticks are sent at once either way.
 type PendingMap = Record<string, { c: number; u: number; m: number }>;
 
 export class ChatHub extends DurableObject<Env> {
@@ -415,20 +415,31 @@ export class ChatHub extends DurableObject<Env> {
     const conversationId = Number(data?.conversationId);
     const messageId = Number(data?.messageId);
     if (![conversationId, messageId].every((n) => Number.isInteger(n) && n > 0)) return;
+    await this.loadPending();
+    if ((this.pending[`${conversationId}:${userId}`]?.m ?? 0) >= messageId) return; // already recorded: no lookups
     const m = await first<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM messages WHERE id = ? AND conversation_id = ?', messageId, conversationId);
     if (!m || m.user_id === userId) return;
     const cm = await first<{ last_delivered_message_id: number }>(this.env.DB,
       'SELECT last_delivered_message_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?', conversationId, userId);
     if (!cm) return;
-    await this.loadPending();
     const key = `${conversationId}:${userId}`;
     const known = Math.max(cm.last_delivered_message_id ?? 0, this.pending[key]?.m ?? 0);
     if (messageId <= known) return;
     this.pending[key] = { c: conversationId, u: userId, m: messageId };
     await this.ctx.storage.put(PENDING_KEY, this.pending);
     await this.scheduleFlush();
-    const members = await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', conversationId);
-    await this.send(members.map((x) => x.user_id), 'conversation:delivered', { conversationId, userId, messageId });
+    await this.send(await this.membersOf(conversationId), 'conversation:delivered', { conversationId, userId, messageId });
+  }
+
+  /** Member ids for receipt fan-out, kept 15 s: every member's device reports each message, all within a moment. */
+  private memberMemo = new Map<number, { at: number; ids: number[] }>();
+  private async membersOf(conversationId: number): Promise<number[]> {
+    const hit = this.memberMemo.get(conversationId);
+    if (hit && Date.now() - hit.at < 15_000) return hit.ids;
+    const ids = (await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', conversationId)).map((r) => r.user_id);
+    if (this.memberMemo.size > 200) this.memberMemo.clear();
+    this.memberMemo.set(conversationId, { at: Date.now(), ids });
+    return ids;
   }
 
   private pending: PendingMap = {};

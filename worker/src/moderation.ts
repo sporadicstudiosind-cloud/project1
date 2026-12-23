@@ -37,7 +37,9 @@ export async function isModerationActive(env: Env): Promise<boolean> {
   return isActive(env, await getAllSettings(env));
 }
 
-async function countPending(env: Env): Promise<number> {
+/** Backlog size. With `cap`, stops counting there: a long backlog was re-read in full for every message sent. */
+async function countPending(env: Env, cap?: number): Promise<number> {
+  if (cap) return (await first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM (SELECT 1 FROM messages WHERE moderation_status = 'pending' AND deleted_at IS NULL LIMIT ?)", cap))?.n ?? 0;
   return (await first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM messages WHERE moderation_status = 'pending' AND deleted_at IS NULL"))?.n ?? 0;
 }
 
@@ -224,8 +226,8 @@ export async function queueModeration(env: Env, messageId: number): Promise<void
       await run(env.DB, "UPDATE messages SET moderation_status = 'skipped' WHERE id = ?", messageId);
       return;
     }
-    await run(env.DB, "UPDATE messages SET moderation_status = 'pending' WHERE id = ?", messageId);
-    const pending = await countPending(env);
+    await run(env.DB, "UPDATE messages SET moderation_status = 'pending' WHERE id = ? AND moderation_status IS NOT 'pending'", messageId);
+    const pending = await countPending(env, batchSizeOf(s));
     // A full batch is sent right away; otherwise wait a little for more messages to share the request.
     await hub(env).scheduleModeration(pending >= batchSizeOf(s) ? 0 : waitMsOf(s));
   } catch (err) {
@@ -320,10 +322,10 @@ export async function sweep(env: Env): Promise<number | null> {
   sweeping = true;
   let ai: AiCtx | null = null;
   try {
-    ai = await loadAi(env);
-    if (!isActive(env, ai.s)) return null;
-    const size = batchSizeOf(ai.s);
-    const waitMs = waitMsOf(ai.s);
+    const s = await getAllSettings(env);
+    if (!isActive(env, s)) return null;
+    const size = batchSizeOf(s);
+    const waitMs = waitMsOf(s);
     // Expire very old backlog entries so the queue can't grow forever.
     // At most hourly per isolate: it reads every pending row each time and the sweep runs every few seconds.
     if (Date.now() - lastExpireAt > 3600_000) {
@@ -341,6 +343,7 @@ export async function sweep(env: Env): Promise<number | null> {
       const oldest = Math.min(...rows.map((r) => r.touched));
       const waitLeft = oldest + waitMs - Date.now();
       if (rows.length < size && waitLeft > 0) return waitLeft;
+      ai ??= await loadAi(env);   // only when there is something to check: most ticks find an empty queue
       if (budget < COST_ROUND) return 1000;   // out of budget for this invocation: the next alarm continues
       budget -= COST_ROUND;
 
