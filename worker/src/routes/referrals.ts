@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, first, run } from '../db';
+import { cached } from '../kv-cache';
 import { assertCanPost, HttpError, body, isBlockedBetween, later, online, requireAuth, requireMember, type Ctx } from '../http';
 import { permissionsFor } from '../settings';
 import { serializeMessageForViewers, toMe, toPublicUser } from '../serialize';
@@ -16,6 +17,15 @@ import {
 const r = new Hono<AppEnv>();
 const EFFECTS = Object.keys(EFFECT_PRICES) as [Effect, ...Effect[]];
 
+/** The ranking adds up everyone's ledger, so who is on it is kept for 10 minutes; names and pictures are always fresh. */
+async function topEarners(db: D1Database) {
+  const ranks = await cached(db, 'credits:top', 10 * 60_000, () => all<{ id: number; earned: number }>(db, `SELECT u.id, SUM(l.amount) AS earned FROM credit_ledger l JOIN users u ON u.id = l.user_id
+    WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind NOT IN ('grant', 'sale') AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`));
+  if (!ranks.length) return [];
+  const users = new Map((await all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?)) AND u.banned_at IS NULL AND u.discoverable != 0`, JSON.stringify(ranks.map((x) => x.id)))).map((u) => [u.id, u]));
+  return ranks.filter((x) => users.has(x.id)).map((x) => ({ ...users.get(x.id), earned: x.earned }));
+}
+
 async function overview(c: Ctx, me: number) {
   const db = c.env.DB;
   await settleReferrals(c.env, me);
@@ -25,8 +35,7 @@ async function overview(c: Ctx, me: number) {
     all<any>(db, `SELECT u.*, ${crCol('u')}, r.eligible AS ref_eligible, r.rewarded_at AS ref_rewarded, r.created_at AS ref_at
       FROM referrals r JOIN users u ON u.id = r.invitee_id WHERE r.inviter_id = ? ORDER BY r.created_at DESC LIMIT 50`, me),
     first<any>(db, `SELECT u.*, ${crCol('u')} FROM referrals r JOIN users u ON u.id = r.inviter_id WHERE r.invitee_id = ? AND u.banned_at IS NULL`, me),
-    all<any>(db, `SELECT u.*, ${crCol('u')}, SUM(l.amount) AS earned FROM credit_ledger l JOIN users u ON u.id = l.user_id
-      WHERE l.amount > 0 AND u.banned_at IS NULL AND l.kind NOT IN ('grant', 'sale') AND u.discoverable != 0 GROUP BY u.id ORDER BY earned DESC, MAX(l.created_at) LIMIT 10`),
+    topEarners(db),
     first<{ pfp_effect: string | null; name_color: string | null; cosmetics: string | null }>(db, 'SELECT pfp_effect, name_color, cosmetics FROM users WHERE id = ?', me),
     online(c),
   ]);

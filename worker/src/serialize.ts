@@ -219,6 +219,11 @@ export async function serializeMessage(env: Env, id: number, viewer: Viewer | nu
   return m ? serializeMessageRow(env, m, viewer, online) : null;
 }
 
+/** Unread messages for the member row `cm`. Stops at 100 (the app shows "99+"): someone who never opens a busy chat used
+ *  to cost thousands of rows on every load. */
+const UNREAD_SQL = `(SELECT COUNT(*) FROM (SELECT 1 FROM messages m WHERE m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
+  AND m.user_id != cm.user_id AND m.deleted_at IS NULL AND m.kind = 'user' LIMIT 100))`;
+
 /** Serialize several conversations for one viewer in a fixed number of queries. Order follows `convIds`. */
 export async function serializeConversations(env: Env, convIds: number[], viewerId: number, online: Set<number> = new Set()) {
   if (!convIds.length) return [];
@@ -233,8 +238,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
         AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),
     // One index seek per conversation (the GROUP BY form read every message of every conversation).
     all<any>(db, `SELECT m.* FROM json_each(?) j JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE conversation_id = j.value)`, J),
-    all<any>(db, `SELECT m.conversation_id, COUNT(*) AS n FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-      WHERE m.conversation_id IN ${L} AND m.id > cm.last_read_message_id AND m.user_id != ? AND m.deleted_at IS NULL AND m.kind = 'user' GROUP BY m.conversation_id`, viewerId, J, viewerId),
+    all<any>(db, `SELECT cm.conversation_id, ${UNREAD_SQL} AS n FROM conversation_members cm WHERE cm.user_id = ? AND cm.conversation_id IN ${L}`, viewerId, J),
     all<any>(db, `SELECT * FROM messages WHERE conversation_id IN ${L} AND pinned_at IS NOT NULL AND deleted_at IS NULL ORDER BY pinned_at DESC`, J),
     first<any>(db, 'SELECT id, role, read_receipts FROM users WHERE id = ?', viewerId),
   ]);
@@ -282,8 +286,7 @@ export async function perMemberConversations(env: Env, convId: number, memberIds
   const base = await serializeConversation(env, convId, memberIds[0], online);
   if (!base) return out;
   const prefs = await all<any>(env.DB, `SELECT cm.user_id, cm.role, cm.muted, cm.notify, cm.pinned, cm.archived, cm.folder_id, u.read_receipts, u.role AS user_role,
-      (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
-         AND m.user_id != cm.user_id AND m.deleted_at IS NULL AND m.kind = 'user') AS unread
+      ${UNREAD_SQL} AS unread
     FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`, convId);
   const readsRaw = new Map((await all<any>(env.DB, 'SELECT user_id, last_read_message_id, (SELECT read_receipts FROM users WHERE id = user_id) AS rr FROM conversation_members WHERE conversation_id = ?', convId))
     .map((r) => [r.user_id, r]));

@@ -2,7 +2,7 @@ import { earnedBadges } from '../themes';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env, UserRow } from '../env';
-import { all, batch, first, now, run, stmt } from '../db';
+import { all, batch, first, now, run, stmt, overReadBudget, STATS_PAUSED } from '../db';
 import { body, query, idParam, HttpError, later, need, requirePerm, requireAuth, requireStaff, online, type Ctx } from '../http';
 import { hub, disconnectUser, emitConversationRefresh, emitToConversation, emitToUser, emitToUsers, conversationMemberIds } from '../hub';
 import { hashPassword, verifyPassword } from '../security';
@@ -440,7 +440,7 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
   const db = c.env.DB;
   const startOfToday = utcDayStart(Date.now());
   const [s, on] = await Promise.all([
-    cached(db, 'admin:stats', 3 * 60_000, () => first<Record<string, number>>(db, `SELECT
+    cached(db, 'admin:stats', 15 * 60_000, () => first<Record<string, number>>(db, `SELECT
         (SELECT COUNT(*) FROM users) AS users,
         (SELECT COUNT(*) FROM users WHERE banned_at IS NOT NULL) AS bannedUsers,
         (SELECT COUNT(*) FROM users WHERE suspended_until > ?) AS suspendedUsers,
@@ -634,12 +634,15 @@ r.get('/users/:id/stats', async (c) => {
   const uid = idParam(c, 'id');
   const now = Date.now();
   const since = now - 14 * 86400000;
-  // Heavy per-user counts: cached 10 min across isolates (the drawer and analytics re-open often).
-  const [row, daily, badges] = await cached(c.env.DB, `ustats:${uid}`, 10 * 60_000, () => Promise.all([
+  // Heavy per-user counts: cached 1 hour across isolates (the drawer and analytics re-open often).
+  const [row, daily, badges] = await cached(c.env.DB, `ustats:${uid}`, 60 * 60_000, async () => {
+    if (await overReadBudget(c.env.DB)) throw new HttpError(503, STATS_PAUSED);
+    return Promise.all([
     first<any>(c.env.DB, STATS_SQL, uid, now - 7 * 86400000, now - 30 * 86400000),
     all<{ day: number; n: number }>(c.env.DB, DAILY_SQL, uid, since),
     earnedBadges(c.env, uid),
-  ]));
+  ]);
+  });
   if (!row) throw new HttpError(404, 'User not found');
   const counts = new Map(daily.map((d) => [d.day, d.n]));
   const today = Math.floor(now / 86400000);

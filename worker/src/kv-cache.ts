@@ -1,7 +1,7 @@
 // Cross-isolate result cache in D1 (kv_cache): a hit costs one row read. A small in-memory layer skips even that.
 const mem = new Map<string, { exp: number; v: unknown }>();
 
-export async function cached<T>(db: D1Database, key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+export async function cached<T>(db: D1Database, key: string, ttlMs: number | ((v: T) => number), fn: () => Promise<T>): Promise<T> {
   const t = Date.now();
   const m = mem.get(key);
   if (m && m.exp > t) return m.v as T;
@@ -14,7 +14,7 @@ export async function cached<T>(db: D1Database, key: string, ttlMs: number, fn: 
     }
   } catch { /* table missing: compute */ }
   const v = await fn();
-  const exp = t + ttlMs;
+  const exp = t + (typeof ttlMs === 'function' ? ttlMs(v) : ttlMs);
   if (mem.size > 300) mem.clear();
   mem.set(key, { exp, v });
   try {

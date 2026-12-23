@@ -1,5 +1,6 @@
 // Group invite links and group goals. Mirrored in server/src/groups.js.
 import type { Env } from './env';
+import { cached } from './kv-cache';
 import { all, batch, first, now, run, stmt } from './db';
 import { goalItem, type ItemKind } from './cosmetics';
 import { conversationMemberIds, emitToUsers } from './hub';
@@ -22,10 +23,14 @@ export const GOALS: { people: number; kind: ItemKind; id: string }[] = [
 const LABEL: Record<string, string> = { title: 'title', send: 'send animation', bubble: 'chat bubbles' };
 export const goalReward = (g: { kind: ItemKind; id: string }) => `${goalItem(g.kind, g.id).name} ${LABEL[g.kind]}`;
 
-export const activeCount = async (env: Env, convId: number) => (await first<{ n: number }>(env.DB, `SELECT COUNT(*) AS n FROM (
-  SELECT m.user_id FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = m.user_id
-  WHERE m.conversation_id = ? AND m.created_at >= ? AND m.kind = 'user' AND m.deleted_at IS NULL GROUP BY m.user_id HAVING COUNT(*) >= ?)`,
-convId, now() - WEEK, ACTIVE_MESSAGES))?.n ?? 0;
+/** Counting reads a busy group's whole week of messages, so the answer is kept: 5 minutes for a quiet group, up to 2 hours
+ *  for a very busy one (about 2 seconds per message read). */
+export const activeCount = async (env: Env, convId: number) => (await cached(env.DB, `active:${convId}`,
+  (v: { n: number; msgs: number }) => Math.min(7_200_000, Math.max(300_000, v.msgs * 2000)), () => countActive(env, convId))).n;
+const countActive = async (env: Env, convId: number) => (await first<{ n: number; msgs: number }>(env.DB, `SELECT COALESCE(SUM(x.c >= ?), 0) AS n, COALESCE(SUM(x.c), 0) AS msgs FROM (
+  SELECT COUNT(*) AS c FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = m.user_id
+  WHERE m.conversation_id = ? AND m.created_at >= ? AND m.kind = 'user' AND m.deleted_at IS NULL GROUP BY m.user_id) x`,
+ACTIVE_MESSAGES, convId, now() - WEEK)) ?? { n: 0, msgs: 0 };
 const reachedGoals = async (env: Env, convId: number) => (await all<{ people: number }>(env.DB, 'SELECT people FROM group_goals WHERE conversation_id = ?', convId)).map((x) => x.people);
 
 /** Unlocks any goal the group has just reached, for everyone in it right now, and says so in the chat. `by` is any member. */

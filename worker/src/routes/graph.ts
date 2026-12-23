@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { all as dbAll, first as dbFirst, run as dbRun } from '../db';
+import { all as dbAll, first as dbFirst, overReadBudget, run as dbRun, STATS_PAUSED } from '../db';
 import { HttpError, parse, requireAuth, requireStaff } from '../http';
 import { audit } from '../settings';
 
@@ -11,7 +11,7 @@ import { audit } from '../settings';
 // spends no CPU on them.
 //
 // D1 budget per request: cache hit = 1 read of graph_cache + 1 audit insert. Miss = 8 aggregate statements (each edge
-// type is ONE GROUP BY, 1 bound param each) + 1 cache upsert + 1 audit insert. Cached per window for 10 minutes in the
+// type is ONE GROUP BY, 1 bound param each) + 1 cache upsert + 1 audit insert. Cached per window for an hour in the
 // graph_cache table (migration 0025); ?refresh=1 recomputes at most once per 30 seconds per window.
 
 const r = new Hono<AppEnv>();
@@ -27,7 +27,7 @@ type Row = Record<string, any>;
 
 const DAY = 86400000;
 const WINDOWS: Record<string, number | null> = { '7d': 7, '30d': 30, '90d': 90, all: null };
-const CACHE_MS = 10 * 60 * 1000;
+const CACHE_MS = 60 * 60 * 1000;
 const REFRESH_MIN_MS = 30 * 1000;
 /** Above this many people, only the strongest MAX_EDGES links are returned. */
 const NODE_CAP = 500;
@@ -160,6 +160,10 @@ r.get('/', async (c) => {
   let cached = false;
   if (hit && !refresh && t - hit.computed_at < CACHE_MS) {
     try { data = JSON.parse(hit.data); cached = true; } catch { data = null; }
+  }
+  if (!data && await overReadBudget(db)) {
+    if (!hit) throw new HttpError(503, STATS_PAUSED);
+    data = JSON.parse(hit.data); cached = true;
   }
   if (!data) {
     data = await compute(db, p.window);
