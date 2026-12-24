@@ -1,0 +1,13 @@
+/* Sheets and dialogs of the 1.5 shell, in one download (see later.ts). */
+export { NewDmDialog } from '../../components/NewDmDialog'
+export { NewGroupDialog } from '../../components/NewGroupDialog'
+export { DiscoverDialog } from '../../components/DiscoverDialog'
+export { SearchModal } from '../../components/SearchModal'
+export { SavedDialog } from '../../components/SavedDialog'
+export { GroupSettings } from '../../components/GroupSettings'
+export { AnnouncementsDialog } from '../../components/announce/AnnouncementsDialog'
+export { ProfileCard } from '../../components/panel/ProfileCard'
+export { ChatInfoSheet } from './ChatInfoSheet'
+export { SettingsSheet } from './SettingsSheet'
+export { ShopTab } from './ShopTab'
+export { ItemsTab } from './ItemsTab'

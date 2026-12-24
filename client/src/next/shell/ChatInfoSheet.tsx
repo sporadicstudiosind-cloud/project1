@@ -1,13 +1,11 @@
-import { useEffect, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { convTitle, memberName, NOTIFY_LABEL, notifyLevel, otherMember } from '../../conv'
 import { setConversationPrefs } from '../../featureActions'
 import { errorMessage } from '../../api'
 import { InfoTab } from '../../components/panel/InfoTab'
 import { MediaTab } from '../../components/panel/MediaTab'
 import { StarredTab } from '../../components/panel/StarredTab'
-import { ThreadView } from '../../components/panel/ThreadView'
-import { OPEN_THREAD_EVENT, type OpenThreadDetail } from '../../components/panel/panelEvents'
-import { closePanel, closeThread, openThread, setPanelTab, usePanelState, type PanelTab } from '../../components/panel/panelState'
+import { closePanel, setPanelTab, usePanelState, type PanelTab } from '../../components/panel/panelState'
 import { setNotifyLevel } from '../../components/sidebar/sidebarActions'
 import type { Conversation, NotifyLevel } from '../../types'
 import { toast } from '../../ui'
@@ -22,22 +20,11 @@ const fail = (e: unknown) => toast.error(errorMessage(e))
 
 /**
  * Chat info panel (opened by the top bar name or the dock). Every 1.4 side-panel tab (Info, Media & files,
- * Starred, Thread) plus every chat action from the 1.4 conversation menu and chat header.
+ * Starred) plus every chat action from the 1.4 conversation menu and chat header.
  */
 export function ChatInfoSheet({ conv, meId, staff, onGroupSettings }: { conv: Conversation; meId: number; staff: boolean; onGroupSettings: () => void }) {
   const panel = usePanelState()
-  useEffect(() => {
-    const onThread = (e: Event) => {
-      const d = (e as CustomEvent<OpenThreadDetail>).detail
-      openThread({ conversationId: d.conversationId, messageId: d.messageId })
-    }
-    window.addEventListener(OPEN_THREAD_EVENT, onThread)
-    return () => window.removeEventListener(OPEN_THREAD_EVENT, onThread)
-  }, [])
-  useEffect(() => { if (panel.thread && panel.thread.conversationId !== conv.id) closeThread() }, [conv.id, panel.thread])
-
-  const threadOpen = panel.thread !== null && panel.thread.conversationId === conv.id
-  const tab: PanelTab = panel.tab === 'thread' && !threadOpen ? 'info' : panel.tab
+  const tab: PanelTab = panel.tab === 'thread' ? 'info' : panel.tab
   const other = conv.type === 'dm' ? otherMember(conv, meId) : undefined
   const title = conv.type === 'dm' ? (other ? memberName(other) : 'Chat') : convTitle(conv, meId)
   const level = notifyLevel(conv)
@@ -69,11 +56,6 @@ export function ChatInfoSheet({ conv, meId, staff, onGroupSettings }: { conv: Co
     { id: 'info', label: 'Info', content: <InfoTab conv={conv} meId={meId}>{actionsBar}{isGroup && <><AddPeople conv={conv} /><GroupCrew conv={conv} /></>}</InfoTab> },
     { id: 'media', label: 'Media & files', content: <MediaTab conversationId={conv.id} /> },
     { id: 'starred', label: 'Starred', content: <StarredTab conversationId={conv.id} meId={meId} /> },
-    ...(threadOpen && panel.thread
-      ? [{ id: 'thread', label: 'Thread', content: (
-          <ThreadView key={`${panel.thread.conversationId}-${panel.thread.messageId}`} conversationId={panel.thread.conversationId} messageId={panel.thread.messageId} meId={meId} />
-        ) }]
-      : []),
   ]
 
   return (

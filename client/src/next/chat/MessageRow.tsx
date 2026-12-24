@@ -22,14 +22,12 @@ import { SEND_FX, SendFx } from './SendFx'
 import { CustomRoleBadges, nameColorProps, safeColor } from '../../components/roles/CustomRoleBadges'
 import { ReceiptTicks } from '../../components/ReceiptTicks'
 import { PollCard } from '../../components/PollCard'
-import { ForwardDialog } from '../../components/ForwardDialog'
-import { ReactorsDialog } from '../../components/chat/ReactorsDialog'
-import { Lightbox } from '../../components/chat/Lightbox'
-import { EmojiPicker } from '../../components/chat/EmojiPicker'
+import { EmojiPicker, ForwardDialog, Lightbox, ReactorsDialog } from './later'
 import { EditedButton } from '../../components/chat/EditHistory'
 import { DeletedContent } from '../../components/chat/DeletedContent'
 import { SuggestionVotes } from '../../components/chat/SuggestionVotes'
-import { openReplies } from '../../components/chat/RepliesSheet'
+import { openReplies } from '../../components/chat/openReplies'
+import type { Trail } from './units'
 import { BookmarkGlyph, CopyGlyph, ForwardGlyph, LinkGlyph } from '../shell/icons'
 import { FloatMenu, type Anchor, type MenuItemDef } from '../shell/FloatMenu'
 
@@ -76,6 +74,10 @@ interface Props {
   live?: boolean
   jump?: boolean
   readOnly?: boolean
+  /** Drawn above a reply: the original again, or only the line that joins it to the message above. */
+  trail?: Trail
+  /** Shown in the replies view, over the chat that already shows the same message. */
+  inThread?: boolean
   /** Set by ds BubbleGroup when this row sits in a gooey run. */
   gooIndex?: number
 }
@@ -113,7 +115,33 @@ function AttachmentView({ attachment, onOpenImage, ghost }: { attachment: Attach
   )
 }
 
-function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live, jump, readOnly = false, gooIndex }: Props) {
+/** iMessage-style reply: the original again as an outlined bubble on its author's side of the chat, with a line that
+    runs across and down into the reply. Tapping it opens the replies. */
+function ReplyTrail({ kind, msg, quoted, mine, me, conv, ghost, onOpen }: { kind: Trail; msg: Message; quoted?: Message; mine: boolean; me: Me; conv: Conversation; ghost: boolean; onOpen: () => void }) {
+  const r = msg.replyTo!
+  const fromMe = r.author.id === me.id
+  const who = fromMe ? 'you' : nameIn(conv, r.author.id, r.author.displayName)
+  const line = <i className="nx-trail-line" aria-hidden="true" />
+  if (kind !== 'quote') return <div className="nx-trail nx-trail--line" data-side={mine ? 'me' : 'them'} data-from={mine === (kind === 'line') ? 'me' : 'them'}><span className="sr-only">Reply to {who}</span>{line}</div>
+  const live = quoted ? { ...r, body: quoted.body, deleted: quoted.deleted, hasAttachment: !!quoted.attachment } : r
+  const pic = !live.deleted && !live.body && quoted?.attachment?.type.startsWith('image/') ? quoted.attachment : null
+  const faces = !fromMe && conv.type !== 'dm' && r.author.id !== msg.userId // answering yourself: the name is already above
+  const face = quoted?.author ?? conv.members.find((m) => m.id === r.author.id)
+  return (
+    <div className="nx-trail" data-side={mine ? 'me' : 'them'} data-from={fromMe ? 'me' : 'them'}>
+      <div className={cx('nx-trail-in', faces && 'nx-trail-in--face')}>
+        {faces && <span className="nx-trail-name">{who}</span>}
+        {faces && <Avatar name={r.author.displayName} src={face?.avatarUrl ?? undefined} color={face?.avatarColor} size="sm" className="nx-trail-face" />}
+        <button type="button" className={cx('nx-trail-bubble', pic && 'nx-trail-bubble--pic')} data-testid={ghost ? undefined : 'reply-quote'} aria-label={`Reply to ${who}: ${quoteText(live)}. Show replies`} onClick={onOpen}>
+          {pic ? <img src={gifSrc(pic.url)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : quoteText(live)}
+        </button>
+        {line}
+      </div>
+    </div>
+  )
+}
+
+function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live, jump, readOnly = false, gooIndex, trail, inThread = false }: Props) {
   const mine = msg.userId === me.id
   const toast = useSafeToast()
   const sel = useSelection()
@@ -177,7 +205,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
 
   const choosePlace = () => {
     const row = rootRef.current
-    const list = row?.closest('[data-testid="message-list"]')
+    const list = row?.closest('[data-testid="message-list"], [data-list]')
     if (!row || !list) return
     setPlace(row.getBoundingClientRect().top - list.getBoundingClientRect().top > 320 ? 'top' : 'bottom')
   }
@@ -383,7 +411,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           { id: 'quote', label: 'Quote', icon: <Icon name="chat" size={16} />, hide: !msg.body.trim(), more: true },
           { id: 'link', label: 'Copy link', icon: <LinkGlyph size={16} />, more: true },
           { id: 'star', label: msg.starred ? 'Unstar' : 'Star', icon: <Icon name="star" size={16} />, more: true },
-          { id: 'replies', label: `View ${msg.replyCount ?? 0} ${(msg.replyCount ?? 0) === 1 ? 'Reply' : 'Replies'}`, icon: <Icon name="chat" size={16} />, hide: !(msg.replyCount ?? 0), more: true },
+          { id: 'replies', label: `View ${msg.replyCount ?? 0} ${(msg.replyCount ?? 0) === 1 ? 'Reply' : 'Replies'}`, icon: <Icon name="chat" size={16} />, hide: !(msg.replyCount ?? 0) || inThread, more: true },
           { id: 'reactions', label: 'Who reacted', icon: <Icon name="smile" size={16} />, hide: msg.reactions.length === 0, more: true },
           { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} />, more: true },
           { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: mine || !canModerate(me, msg.author, 'hide_messages'), more: true },
@@ -398,7 +426,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const showQuick = !msg.deleted && msg.kind !== 'system' && !readOnly
   const placement = `${place}-${mine ? 'end' : 'start'}` as const
 
-  const showReplies = !gone && !pending && !failed && (msg.replyCount ?? 0) > 0 && !readOnly
+  const showReplies = !gone && !pending && !failed && (msg.replyCount ?? 0) > 0 && !readOnly && !inThread
   const lastOfRun = position === 'single' || position === 'last'
   const showTick = mine && !first && !pending && lastOfRun
   const quiet = mine && conv.type === 'dm' // you know who you are
@@ -406,7 +434,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   return (
     <div
       ref={rootRef}
-      id={`message-${msg.id}`}
+      id={inThread ? undefined : `message-${msg.id}`}
       className={cx('nx-msg', mine ? 'nx-msg--me' : 'nx-msg--them', mentioned && 'nx-msg--mentioned', pending && 'nx-msg--pending', failed && 'nx-msg--failed', ghost && 'nx-msg--ghost', selecting && 'nx-msg--selecting', selected && 'nx-msg--selected', tint && 'nx-msg--tint')}
       style={tint ? ({ '--nx-bub': tint } as CSSProperties) : undefined}
       data-sendfx={isNew && sendFx ? sendFx : undefined}
@@ -432,7 +460,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
         </div>
       )}
 
-      <div className="nx-col">
+      <div className={cx('nx-col', trail === 'quote' && 'nx-col--quote')}>
         {first && (
           <div className="nx-head">
             {!quiet && <><UserLink userId={msg.userId} name={author.displayName} className={cx('nx-author', nc.className)} style={nc.style} testid="message-author">{authorName}</UserLink>
@@ -465,23 +493,8 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           </div>
         ) : (
           <>
-          {msg.replyTo && (() => {
-            // iMessage-style reply: the original sits above as a faint outlined bubble on its author's side, joined to
-            // this bubble by a thin curved line. Tapping it jumps to the original.
-            const r = msg.replyTo
-            const fromMe = r.author.id === me.id
-            const who = fromMe ? 'you' : nameIn(conv, r.author.id, r.author.displayName)
-            return (
-              <div className={cx('nx-replyto', mine ? 'nx-replyto--me' : 'nx-replyto--them')}>
-                <span className="nx-replyto-cap">{mine ? (fromMe ? "You replied" : `You replied to ${who}`) : `Replied to ${who}`}</span>
-                <button type="button" className="nx-replyto-bubble" data-testid={t('reply-quote')} aria-label={`Jump to the message from ${fromMe ? 'you' : who}`}
-                  onClick={() => { actions.jumpTo(conv.id, r.id).catch(() => toast('That message is no longer available', { tone: 'warn' })) }}>
-                  {quoteText(quoted ? { ...r, body: quoted.body, deleted: quoted.deleted, hasAttachment: !!quoted.attachment } : r)}
-                </button>
-                <span className="nx-replyto-line" aria-hidden="true" />
-              </div>
-            )
-          })()}
+          {trail && msg.replyTo && <ReplyTrail kind={trail} msg={msg} quoted={quoted} mine={mine} me={me} conv={conv} ghost={ghost}
+            onOpen={() => (readOnly ? void actions.jumpTo(conv.id, msg.replyTo!.id).catch(() => toast('That message is no longer available', { tone: 'warn' })) : openReplies(conv.id, msg.replyTo!.id))} />}
           <Bubble from={mine ? 'me' : 'them'} position={position} gooIndex={gooIndex} className={cx(mediaOnly && 'nx-media')}>
             {bubbleInner}
           </Bubble>

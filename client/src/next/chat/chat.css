@@ -270,23 +270,69 @@
 .nx-chat .nx-list { padding: var(--ds-space-4) var(--ds-space-4) var(--ds-space-2); flex: initial; }
 @media (max-width: 600px) { .nx-chat .nx-list { padding-inline: var(--ds-space-3); } }
 
-/* ---- iMessage-style replies ---- */
-.nx-replyto { display: flex; flex-direction: column; max-width: 100%; margin-top: 2px; }
-.nx-replyto--me { align-items: flex-end; }
-.nx-replyto--them { align-items: flex-start; }
-.nx-replyto-cap { font-size: 11px; color: var(--ds-text-muted); padding: 0 6px 2px; }
-.nx-replyto-bubble {
-  max-width: min(100%, 26rem); padding: 6px 12px; border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--ds-text-muted) 35%, transparent);
-  background: color-mix(in srgb, var(--ds-surface) 55%, transparent); color: var(--ds-text-muted); font: inherit; font-size: var(--ds-text-sm);
-  text-align: left; cursor: pointer; opacity: .9; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
-  transition: opacity var(--ds-dur-fast), border-color var(--ds-dur-fast);
+/* ---- iMessage-style replies ----
+   .nx-trail sits above a reply. It takes no part in the bubble column's width (width 0), and its inside spans the whole
+   row, so the original can be on its own author's side while the line runs across and down into the reply. */
+.nx-trail { --line: color-mix(in srgb, var(--ds-text-muted) 42%, transparent); --edge: 8px; display: flex; width: 0; min-width: 100%; margin: 3px 0 4px; }
+.nx-trail[data-side="them"] { --edge: 44px; }
+.nx-trail[data-side="me"] { justify-content: flex-end; }
+.nx-trail-in { flex: none; display: grid; align-items: center; width: calc(var(--nx-w, 100%) - var(--edge)); }
+.nx-trail-bubble {
+  grid-row: 2; min-width: 0; max-width: 22rem; padding: 5px 12px; border-radius: calc(var(--nx-bubble-r, 20px) * .85); border: 1.5px solid var(--line);
+  background: color-mix(in srgb, var(--ds-bg) 60%, transparent); color: color-mix(in srgb, var(--ds-text) 74%, transparent); font: inherit; font-size: var(--ds-text-sm); line-height: 1.35; text-align: left; cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; transition: border-color var(--ds-dur-fast), color var(--ds-dur-fast);
 }
-.nx-replyto-bubble:hover { opacity: 1; border-color: color-mix(in srgb, var(--ds-text-muted) 60%, transparent); }
-/* the thread line: drops from the quoted bubble and curves into the reply */
-.nx-replyto-line { display: block; width: 14px; height: 14px; margin: -3px 0 -2px; border: 0 solid color-mix(in srgb, var(--ds-text-muted) 60%, transparent); }
-.nx-replyto--them .nx-replyto-line { margin-left: 18px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 10px; }
-.nx-replyto--me .nx-replyto-line { margin-right: 18px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: 10px; }
-.nx-msg--ghost .nx-replyto { visibility: hidden; }
+.nx-trail-bubble:hover { color: var(--ds-text); border-color: color-mix(in srgb, var(--ds-text-muted) 70%, transparent); }
+.nx-trail-bubble--pic { padding: 3px; display: block; line-height: 0; }
+.nx-trail-bubble--pic img { display: block; max-width: 120px; max-height: 96px; border-radius: 13px; object-fit: cover; }
+.nx-trail-face { --s: 22px; grid-row: 2; align-self: end; margin-right: 6px; opacity: .85; }
+.nx-trail-name { grid-row: 1; padding: 0 12px 1px; font-size: 11px; color: color-mix(in srgb, var(--ds-text) 66%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-trail-line { box-sizing: border-box; pointer-events: none; border: 0 solid var(--line); }
+/* across: from the side of the original, over, and down into the reply */
+.nx-trail[data-side="me"][data-from="them"] .nx-trail-in { grid-template-columns: minmax(0, auto) minmax(56px, 1fr); }
+.nx-trail[data-side="me"][data-from="them"] .nx-trail-in--face { grid-template-columns: auto minmax(0, auto) minmax(56px, 1fr); }
+.nx-trail[data-side="them"][data-from="me"] .nx-trail-in { grid-template-columns: minmax(56px, 1fr) minmax(0, auto); }
+.nx-trail[data-side="me"][data-from="them"] .nx-trail-line, .nx-trail[data-side="them"][data-from="me"] .nx-trail-line { grid-row: 2; align-self: end; height: calc(50% + 11px); min-height: 22px; border-top-width: 2px; }
+.nx-trail[data-side="me"][data-from="them"] .nx-trail-line { margin: 0 20px -10px 5px; border-right-width: 2px; border-top-right-radius: 16px; }
+.nx-trail[data-side="them"][data-from="me"] .nx-trail-line { margin: 0 5px -10px 20px; border-left-width: 2px; border-top-left-radius: 16px; }
+.nx-trail[data-side="them"][data-from="me"] .nx-trail-line { grid-column: 1; }
+.nx-trail[data-side="them"][data-from="me"] .nx-trail-bubble { grid-column: 2; }
+.nx-trail-in--face .nx-trail-name { grid-column: 2 / -1; }
+/* same side: straight down from the original to the reply */
+.nx-trail:is([data-side="me"][data-from="me"], [data-side="them"][data-from="them"]) .nx-trail-in { width: auto; max-width: min(23rem, calc(var(--nx-w, 100%) * .76)); }
+.nx-trail[data-side="them"][data-from="them"] .nx-trail-in--face { grid-template-columns: auto minmax(0, auto); }
+.nx-trail:is([data-side="me"][data-from="me"], [data-side="them"][data-from="them"]) .nx-trail-line { grid-row: 3; grid-column: 1; width: 2px; height: 14px; margin: 0 0 -9px; border-left-width: 2px; transform: translateX(16px); }
+.nx-trail[data-side="me"][data-from="me"] .nx-trail-line { justify-self: end; transform: translateX(-16px); }
+.nx-trail[data-side="them"][data-from="them"] .nx-trail-in--face .nx-trail-line { transform: translateX(44px); }
+/* the original (or another reply to it) is right above: only a line, running up the edge past the name to that message */
+.nx-trail--line { position: relative; height: 5px; margin: 0; }
+.nx-trail.nx-trail--line[data-side][data-from] .nx-trail-line { position: absolute; bottom: -12px; height: 26px; min-height: 0; width: 2px; margin: 0; transform: none; border-width: 0 0 0 2px; }
+.nx-trail--line[data-side="them"] .nx-trail-line { left: 1px; }
+.nx-trail--line[data-side="me"] .nx-trail-line { right: 1px; }
+.nx-head + .nx-trail.nx-trail--line[data-side][data-from] .nx-trail-line { height: 46px; }
+/* the one above is on the other side: the line bends towards it */
+.nx-trail.nx-trail--line[data-side="me"][data-from="them"] .nx-trail-line { width: 26px; border-width: 2px 2px 0 0; border-top-right-radius: 12px; }
+.nx-trail.nx-trail--line[data-side="them"][data-from="me"] .nx-trail-line { width: 26px; border-width: 2px 0 0 2px; border-top-left-radius: 12px; }
+.nx-msg--ghost .nx-trail { visibility: hidden; }
+
+/* The replies to one message: the chat blurs where it is and only these bubbles stay, above the chat's own message box.
+   The blur is on ::before so the menus inside (position: fixed on phones) keep working. */
+.nx-thread { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; cursor: default; }
+.nx-thread::before { content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--ds-bg) 58%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.nx-thread:has(.ds-popover) { z-index: 30; }
+.nx-chat[data-thread] > .nx-pinned, .nx-chat[data-thread] .nx-pills, .nx-chat[data-thread] > .nx-nudge { visibility: hidden; }
+.nx-thread-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; outline: none; scrollbar-width: thin; padding: calc(var(--g-top) + 64px) 18px calc(var(--g-foot) + 8px); }
+.nx-thread-inner { flex: none; width: 100%; max-width: 940px; margin: auto auto 0; }
+.nx-thread-bar { position: absolute; z-index: 2; top: calc(var(--g-top) + 10px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 16px; border-radius: 99px; background: var(--ds-surface); box-shadow: var(--g-edge), var(--g-shadow); font-size: var(--ds-text-sm); white-space: nowrap; }
+.nx-thread .ds-bubble { animation: none; }
+@media (max-width: 600px) { .nx-thread-list { padding-inline: var(--ds-space-3); } }
+[data-motion="lite"] .nx-thread::before, [data-glass="off"] .nx-thread::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: color-mix(in srgb, var(--ds-bg) 95%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="lite"], [data-reduce-motion="true"]) .nx-thread::before { animation: nx-fade .24s ease-out; }
+  html:not([data-motion="lite"], [data-reduce-motion="true"]) .nx-thread-bar { animation: nx-fade .3s ease-out .08s backwards; }
+  html:not([data-motion="lite"], [data-reduce-motion="true"]) .nx-thread-inner > :not([data-testid="replies-parent"]) { animation: nx-swap .34s cubic-bezier(.2, .9, .25, 1) .06s backwards; }
+}
+@keyframes nx-fade { from { opacity: 0; } }
 /* "Checking…" (AI moderation in progress) is a tiny clock beside the bubble: no layout change when it clears. */
 .nx-checking { position: absolute; bottom: 4px; left: -18px; display: inline-flex; color: var(--ds-text-muted); opacity: .75; pointer-events: auto; }
 .nx-msg--them .nx-checking { left: auto; right: -18px; }

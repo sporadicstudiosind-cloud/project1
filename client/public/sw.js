@@ -5,8 +5,8 @@ const PREFIX = 'sillychat-shell-';
 const CACHE = PREFIX + BUILD_ID;
 const SHELL = '/index.html';
 // Static files precached at install. Hashed /assets/* files are discovered from index.html at install time.
-const STATIC = ['/manifest.webmanifest', '/favicon.png', '/logo-glass.webp', '/apple-touch-icon.png',
-  '/pwa-icons/icon-192.png', '/pwa-icons/icon-512.png', '/pwa-icons/icon-maskable-512.png'];
+// The big install icons are left out: only the system asks for them, and they would be downloaded again with every update.
+const STATIC = ['/manifest.webmanifest', '/favicon.png', '/logo-glass.webp'];
 const STATIC_SET = new Set(STATIC);
 // Never intercepted: authenticated API, realtime, and user-uploaded files.
 const BYPASS = /^\/(api|uploads|ws|socket\.io)(\/|$)/;
@@ -26,11 +26,13 @@ async function precache() {
   if (!shellRes.ok) throw new Error('shell fetch failed: ' + shellRes.status);
   const html = await shellRes.clone().text();
   await cache.put(SHELL, shellRes);
-  const assets = [...new Set(html.match(/\/assets\/[^"'\s<>)]+/g) || [])];
+  // Not the complete stylesheet (data-full): only the admin panel and the classic look use it.
+  const assets = [...new Set(html.replace(/ data-full="[^"]*"/, '').match(/\/assets\/[^"'\s<>)]+/g) || [])];
   // Best effort for the rest: one missing optional file must not fail the whole install.
   await Promise.all([...assets, ...STATIC].map(async (url) => {
     try {
-      const res = await fetch(url, { cache: 'no-cache' });
+      // Hashed files never change, so the copy the page just downloaded is used instead of a second download.
+      const res = await fetch(url, url.startsWith('/assets/') ? undefined : { cache: 'no-cache' });
       if (res.ok) await cache.put(url, res);
     } catch {
       // Left out of the cache; it will be fetched from the network when needed.

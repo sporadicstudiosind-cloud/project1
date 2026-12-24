@@ -1,25 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useServerMeta } from './shell/meta'
 import '../privacy.css'
-
-/** Opens on #privacy from anywhere (signed in or not). Close returns to where you were. */
-export function usePrivacyRoute(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => location.hash === '#privacy')
-  useEffect(() => {
-    const on = () => setOpen(location.hash === '#privacy')
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
-  }, [])
-  const close = () => {
-    if (history.length > 1 && location.hash === '#privacy') history.back()
-    else { history.replaceState(null, '', location.pathname + location.search); setOpen(false) }
-  }
-  return [open, close]
-}
-
-export function PrivacyLink({ children = 'Privacy policy', testId = 'privacy-link' }: { children?: string; testId?: string }) {
-  return <a href="#privacy" className="privacy-link" data-testid={testId}>{children}</a>
-}
 
 export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
   const meta = useServerMeta() as ReturnType<typeof useServerMeta> & { aiProviders?: string[] }

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { errorMessage } from '../../api'
 import { fetchTopSuggestions } from '../../suggestionVotes'
-import type { Conversation, Me, Message } from '../../types'
-import { MessageItem } from '../MessageItem'
+import type { Conversation, Message } from '../../types'
 import './suggestions.css'
 
 // ---- algo ---- Suggestion box "Top / New" sort and the server-ranked Top list (Wilson score lower bound).
@@ -32,7 +31,7 @@ export function SuggestionSortBar({ value, onChange }: { value: SuggestionSort; 
 }
 
 /** The Suggestion box ranked by the server (Wilson score lower bound), 20 per page. */
-export function TopSuggestions({ conv, me }: { conv: Conversation; me: Me }) {
+export function TopSuggestions({ conv, row }: { conv: Conversation; row: (m: Message) => ReactNode }) {
   const [items, setItems] = useState<Message[] | null>(null)
   const [page, setPage] = useState(0)
   const [hasMore, setHasMore] = useState(false)
@@ -67,7 +66,7 @@ export function TopSuggestions({ conv, me }: { conv: Conversation; me: Me }) {
         <div key={m.id} className="top-suggestion" data-testid="top-suggestion" data-message-id={m.id}>
           <span className="top-rank" aria-label={`Rank ${i + 1}`}>#{i + 1}</span>
           <div className="top-suggestion-body">
-            <MessageItem msg={m} first me={me} conv={conv} onReply={() => {}} />
+            {row(m)}
           </div>
         </div>
       ))}

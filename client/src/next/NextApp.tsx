@@ -1,3 +1,7 @@
+import './styles' // first: every 1.5 stylesheet, in a fixed order
+import { AnnouncementsDialog, ChatInfoSheet, DiscoverDialog, GroupSettings, NewDmDialog, NewGroupDialog, ProfileCard, SavedDialog, SearchModal, SettingsSheet } from './shell/later'
+import { warmLater } from '../part'
+import { withFullStyles } from '../fullStyles'
 import { ResizeEdge, useWidth } from '../ds/resize'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { otherMember, type SidebarTab } from '../conv'
@@ -9,29 +13,23 @@ import { VIEW_AS_EVENT } from '../viewAs'
 import { errorMessage } from '../api'
 import { toast } from '../ui'
 import type { Dialog, Me } from '../types'
+import { usePanelState } from '../components/panel/panelState'
 import { OPEN_ADMIN_EVENT } from '../components/panel/panelEvents'
-import { ProfileLayer } from '../components/panel/ProfileCard'
+import { ProfileLayer } from '../components/panel/ProfileLayer'
 import { CREDITS_EVENT, type CreditsTab } from '../invite'
-import { useSettingsEvents } from '../components/settings/SettingsLauncher'
+import { useSettingsEvents } from '../components/settings/openSettings'
 import type { SettingsTab } from '../components/settings/tabs'
 import { readStoredTab } from '../components/sidebar/sidebarPrefs'
 import { AnnouncementBanner } from '../components/moderation/AnnouncementBanner'
 import { ViewAsBanner } from '../components/ViewAsBanner'
-import { hasConsoleSections } from '../components/admin/AdminConsole'
-import { can } from '../components/admin/access'
-import { NewDmDialog } from '../components/NewDmDialog'
-import { NewGroupDialog } from '../components/NewGroupDialog'
-import { DiscoverDialog } from '../components/DiscoverDialog'
-import { SearchModal } from '../components/SearchModal'
-import { SavedDialog } from '../components/SavedDialog'
-import { GroupSettings } from '../components/GroupSettings'
-import { AnnouncementsDialog } from '../components/announce/AnnouncementsDialog'
+import { can, hasConsoleSections } from '../components/admin/access'
 import { ToastProvider, applyGlassLevel, detectGlassLevel } from '../ds'
 import { ChatPane } from './chat/ChatPane'
-import { ChatInfoSheet } from './shell/ChatInfoSheet'
 import { useCollapsed, setCollapsed, useIsMobile } from './shell/hooks'
-import { NotificationsSheet, PinnedSheet, SettingsSheet } from './shell/Sheets'
+import { NotificationsSheet, PinnedSheet } from './shell/Sheets'
 import { InviteSheet } from './shell/InviteSheet'
+import * as chatLater from './chat/later'
+import * as shellLater from './shell/later'
 import { BringGroup } from './shell/BringGroup'
 import { NextSidebar } from './shell/Sidebar'
 import { CallBar, IncomingCall } from './shell/CallBar'
@@ -41,16 +39,14 @@ import { UserBar } from './shell/UserBar'
 import { AlertsPage, leaveChat, PhoneTabs, YouPage, type PhoneTab } from './shell/PhoneShell'
 import { isPhone, usePhoneKeyboard } from '../backstack'
 import { useApplyTheme, storedThemeId, loadThemeState, themeGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
-import './shell/shell.css'
-import './legacy-skin.css'
-import './glass.css'
-import './phone.css'
-import './motion.css'
 import { startMotion } from './motion'
 
 // The admin app is another agent's file; accept a default or a named export.
+// Sheets, dialogs and pickers are fetched the first time they open, or quietly a few seconds after the app is up.
+const WARM = [...Object.values(chatLater), ...Object.values(shellLater)]
+
 const AdminApp = lazy(() =>
-  import('./admin/AdminApp').then((m) => {
+  withFullStyles(import('./admin/AdminApp')).then((m) => {
     const mod = m as unknown as { default?: React.ComponentType<AdminProps>; AdminApp?: React.ComponentType<AdminProps> }
     return { default: (mod.default ?? mod.AdminApp) as React.ComponentType<AdminProps> }
   }),
@@ -158,6 +154,11 @@ export default function NextApp({ me }: { me: Me }) {
     return () => window.removeEventListener(CREDITS_EVENT, on)
   }, [])
 
+  const infoOpen = usePanelState().open
+  const infoWas = useRef(false)
+  if (infoOpen) infoWas.current = true
+  const infoUsed = infoWas.current
+
   const onDialog = useCallback((d: Dialog) => {
     if (d.kind === 'settings') openSettings()
     else setDialog(d)
@@ -172,6 +173,7 @@ export default function NextApp({ me }: { me: Me }) {
   const from = trail.current.from
   const go = !from || !view ? undefined : VIEWS.indexOf(view) > VIEWS.indexOf(from) ? 'on' : 'back'
   useEffect(startMotion, [])
+  useEffect(() => warmLater(WARM), [])
   const blocked = other ? state.blockedIds.includes(other.id) : false
   const showAdmin = hasConsoleSections(me)
 
@@ -237,7 +239,7 @@ export default function NextApp({ me }: { me: Me }) {
           {mobile && view !== 'chat' && <PhoneTabs me={me} tab={phoneTab} onTab={setPhoneTab} />}
         </div>
 
-        {active && !spectateConv && (
+        {active && !spectateConv && infoUsed && (
           <ChatInfoSheet conv={active} meId={me.id} staff={staff} onGroupSettings={() => setDialog({ kind: 'group', conversationId: active.id })} />
         )}
         {settings && <SettingsSheet key={settings.seq} me={me} tab={settings.tab} onClose={() => setSettings(null)} />}
@@ -258,7 +260,7 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'group' && <GroupSettings conversationId={dialog.conversationId} me={me} onClose={close} />}
         <BringGroup />
         <IncomingCall />
-        <ProfileLayer />
+        <ProfileLayer card={ProfileCard} />
       </div>
     </ToastProvider>
   )

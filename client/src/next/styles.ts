@@ -1,0 +1,12 @@
+/* The 1.5 stylesheets in the order the look depends on; loaded before any part that is fetched later. Keep the order. */
+import './shell/invite.css'
+import './shell/items.css'
+import './chat/sendfx.css'
+import './themes/themes.css'
+import './chat/chat.css'
+import './shell/voice.css'
+import './shell/shell.css'
+import './legacy-skin.css'
+import './glass.css'
+import './phone.css'
+import './motion.css'

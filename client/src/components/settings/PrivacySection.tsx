@@ -1,5 +1,4 @@
-import { PrivacyLink } from '../PrivacyPolicy'
-import { TermsLink } from '../TermsOfService'
+import { PrivacyLink, TermsLink } from '../legal'
 import type { Me } from '../../types'
 import { useServerMeta } from '../shell/meta'
 import { BlockedUsers } from '../BlockedUsers'

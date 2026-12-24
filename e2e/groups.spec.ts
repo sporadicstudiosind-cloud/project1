@@ -15,6 +15,7 @@ test('group link, joining, goals and removal', async ({ browser }) => {
   const open = async (w: number, h: number) => { const p = await (await browser.newContext({ viewport: { width: w, height: h }, storageState: next })).newPage(); p.on('pageerror', (e) => errors.push(String(e))); return p; };
   const a = await open(1280, 800);
   await login(a, ADMIN_USERNAME, ADMIN_PASSWORD);
+  await expect(a.locator('.nx-convs')).toBeVisible(); // signed in: before this the server would refuse the request below
   const groupName = `Lunch ${uniq()}`;
   const conv = (await call(a, 'POST', '/conversations', { type: 'group', name: groupName, memberIds: [] })).body.conversation;
   await a.locator('.nx-convs').getByText(groupName).click();

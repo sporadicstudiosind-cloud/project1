@@ -1,75 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
-import { EMOJI_CATEGORY_IDS, EMOJI_CATEGORY_LABELS, EMOJI_DATA, type EmojiCategoryId } from './emojiData'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { EMOJI_CATEGORY_IDS, EMOJI_CATEGORY_LABELS, type EmojiCategoryId } from './emojiData'
+import { load, searchEmoji, type EmojiEntry } from './emojiSearch'
 import { EmojiGlyph, useCustomEmoji } from '../../customEmoji'
 import { frecentEmoji, recordEmojiUse } from '../../lib/frecency' // ---- algo ----
 import './composer.css'
 import '../../emoji.css'
 
-/** A picker cell. `name` is the shortcode without colons (e.g. "thumbs_up"). */
-export interface EmojiEntry {
-  char: string
-  name: string
-  keywords: string
-  category: EmojiCategoryId
-}
-
 const COLS = 8
-const MAX_RESULTS = 240
 const RECENT_MAX = 24
-
-/** Parsed once, on first use: the dataset is about 30 KB of text. */
-let parsed: { all: EmojiEntry[]; byCategory: Record<EmojiCategoryId, EmojiEntry[]>; byName: Map<string, EmojiEntry>; byChar: Map<string, EmojiEntry> } | null = null
-
-function load() {
-  if (parsed) return parsed
-  const byCategory = {} as Record<EmojiCategoryId, EmojiEntry[]>
-  const all: EmojiEntry[] = []
-  const byName = new Map<string, EmojiEntry>()
-  const byChar = new Map<string, EmojiEntry>()
-  for (const cat of EMOJI_CATEGORY_IDS) {
-    const list = EMOJI_DATA[cat].split(' ').map((tok) => {
-      const [char, name, kw = ''] = tok.split('|')
-      return { char, name, keywords: kw.split(',').join(' '), category: cat }
-    })
-    byCategory[cat] = list
-    for (const e of list) {
-      all.push(e)
-      if (!byName.has(e.name)) byName.set(e.name, e)
-      byChar.set(e.char, e)
-    }
-  }
-  parsed = { all, byCategory, byName, byChar }
-  return parsed
-}
-
-/** Matching score for a query (lower is better), or -1 when the entry does not match. */
-function score(e: EmojiEntry, q: string): number {
-  const name = e.name.toLowerCase()
-  if (name === q) return 0
-  if (name.startsWith(q)) return 1
-  if (name.split(/[_\-]/).some((w) => w.startsWith(q))) return 2
-  if (e.keywords.split(' ').some((w) => w.startsWith(q))) return 3
-  if (name.includes(q)) return 4
-  return -1
-}
-
-/** Shortcode and keyword search over every category, best matches first. */
-export function searchEmoji(query: string, limit = MAX_RESULTS): EmojiEntry[] {
-  const q = query.trim().toLowerCase().replace(/^:+|:+$/g, '')
-  if (!q) return []
-  const scored: { e: EmojiEntry; s: number }[] = []
-  for (const e of load().all) {
-    const s = score(e, q)
-    if (s >= 0) scored.push({ e, s })
-  }
-  scored.sort((a, b) => a.s - b.s)
-  return scored.slice(0, limit).map((x) => x.e)
-}
-
-/** Looks up a shortcode (no colons) for `:name:` replacement. */
-export function emojiByShortcode(name: string): EmojiEntry | undefined {
-  return load().byName.get(name.toLowerCase())
-}
 
 /** Used emoji, best first by frecency (see lib/frecency.ts). Replaces the old most-recent-first list. */
 export function readRecentEmoji(): string[] {
@@ -293,110 +231,4 @@ export function EmojiPicker({ onPick, onClose, anchor }: EmojiPickerProps) {
       </div>
     </div>
   )
-}
-
-/**
- * ":shortcode" autocomplete for a textarea. Once the typed name is complete (":smile:"), it is replaced
- * with the emoji straight away. Returns a popup to render above the input while suggestions are open.
- */
-export function useEmojiShortcodes(
-  taRef: RefObject<HTMLTextAreaElement | null>,
-  setText: (text: string) => void,
-  caretRef: { current: [number, number] | null },
-) {
-  const [token, setToken] = useState<{ start: number; query: string } | null>(null)
-  const [index, setIndex] = useState(0)
-  const items = token && token.query.length >= 2 ? searchEmoji(token.query, 8) : []
-  const open = items.length > 0
-  const activeIndex = Math.min(index, Math.max(items.length - 1, 0))
-
-  const insertAt = (start: number, end: number, insert: string, value: string) => {
-    const next = value.slice(0, start) + insert + value.slice(end)
-    const pos = start + insert.length
-    caretRef.current = [pos, pos]
-    setText(next)
-  }
-
-  /** Called with the textarea after every edit. */
-  const onTextChange = (el: HTMLTextAreaElement) => {
-    const caret = el.selectionStart ?? el.value.length
-    const before = el.value.slice(0, caret)
-    const complete = /(^|\s):([a-z0-9_+\-]{2,40}):$/i.exec(before)
-    if (complete) {
-      const entry = emojiByShortcode(complete[2])
-      if (entry) {
-        const start = caret - complete[0].length + complete[1].length
-        insertAt(start, caret, entry.char, el.value)
-        setToken(null)
-        return
-      }
-    }
-    const partial = /(^|\s):([a-z0-9_+\-]{2,24})$/i.exec(before)
-    setToken(partial ? { start: caret - partial[2].length - 1, query: partial[2] } : null)
-    setIndex(0)
-  }
-
-  const pick = (e: EmojiEntry) => {
-    const el = taRef.current
-    if (!el || !token) return
-    const caret = el.selectionStart ?? el.value.length
-    insertAt(token.start, caret, e.char, el.value)
-    setToken(null)
-  }
-
-  /** Returns true when the key was consumed by the popup. */
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (!open) return false
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setIndex((activeIndex + 1) % items.length)
-      return true
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setIndex((activeIndex - 1 + items.length) % items.length)
-      return true
-    }
-    if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') {
-      e.preventDefault()
-      pick(items[activeIndex])
-      return true
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      setToken(null)
-      return true
-    }
-    return false
-  }
-
-  const popup = open ? (
-    <div className="shortcode-popup" role="listbox" aria-label="Emoji suggestions" data-testid="shortcode-popup">
-      {items.map((e, i) => (
-        <button
-          key={e.char + e.name}
-          id={`shortcode-option-${i}`}
-          type="button"
-          role="option"
-          aria-selected={i === activeIndex}
-          className={`shortcode-option${i === activeIndex ? ' active' : ''}`}
-          onMouseDown={(ev) => {
-            ev.preventDefault()
-            pick(e)
-          }}
-          onMouseEnter={() => setIndex(i)}
-        >
-          <span className="shortcode-char" aria-hidden="true">{e.char}</span>
-          <span className="shortcode-name">:{e.name}:</span>
-        </button>
-      ))}
-    </div>
-  ) : null
-
-  return {
-    onTextChange,
-    onKeyDown,
-    popup,
-    activeDescendant: open ? `shortcode-option-${activeIndex}` : undefined,
-  }
 }

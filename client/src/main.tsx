@@ -1,23 +1,11 @@
+import './styles' // first: every shared stylesheet, in a fixed order
+import { withFullStyles } from './fullStyles'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/figtree'
-import '@fontsource-variable/bricolage-grotesque'
-import './index.css'
 import { initTheme } from './theme'
 import { registerPwa } from './pwa'
 import { consumePushDeepLink, initPushBridge } from './push'
 import App from './App.tsx'
-import './motion.css'
-import './motion2.css'
-import './redesign.css'
-import './themes.css'
-import './themes-extra.css'
-import './themes-ultra.css'
-import './mobilefix.css'
-import './chatbg.css'
-import './chattheme.css'
-import './menus.css'
-import './polish.css' // keep last: glass, spring motion and type polish layer on top (see motion.ts)
 import { initMotion } from './motion'
 initMotion()
 import { initChatBg } from './chatbg'
@@ -40,7 +28,7 @@ initPushBridge()
 
 if (new URLSearchParams(location.search).get('ds') === '1') {
   // Design-system preview (dev aid): lazy, never loaded in normal use.
-  void import('./DsPreview.tsx').then(({ default: DsPreview }) => {
+  void withFullStyles(import('./DsPreview.tsx')).then(({ default: DsPreview }) => {
     createRoot(document.getElementById('root')!).render(<StrictMode><DsPreview /></StrictMode>)
   })
 } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('screen')) {

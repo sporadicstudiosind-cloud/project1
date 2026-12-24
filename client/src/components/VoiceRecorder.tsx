@@ -46,13 +46,15 @@ function micError(err: unknown): string {
 interface VoiceRecorderProps {
   conversationId: number
   disabled?: boolean
+  /** Sends the clip as a reply to this message. */
+  replyToId?: number
 }
 
 /**
  * Mic button for the composer. Recording replaces the composer row with a timer and
  * stop/cancel controls; on stop the clip is uploaded and sent as an attachment-only message.
  */
-export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) {
+export function VoiceRecorder({ conversationId, disabled, replyToId }: VoiceRecorderProps) {
   const [supported] = useState(voiceSupported)
   const [recording, setRecording] = useState(false)
   const [sending, setSending] = useState(false)
@@ -105,7 +107,7 @@ export function VoiceRecorder({ conversationId, disabled }: VoiceRecorderProps) 
     setSending(true)
     try {
       const attachment = await api.upload(file)
-      await actions.sendMessage(conversationId, { body: '', attachment })
+      await actions.sendMessage(conversationId, { body: '', attachment, ...(replyToId ? { replyToId } : {}) })
     } catch (err) {
       setError(errorMessage(err))
     } finally {

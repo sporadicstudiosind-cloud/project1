@@ -42,7 +42,7 @@ import {
   type MessageAction,
 } from './chat/MessageMenu'
 import './chat/message.css'
-import { openReplies } from './chat/RepliesSheet'
+import { openReplies } from './chat/openReplies'
 import { EditedButton } from './chat/EditHistory' // ---- chatfx ----
 import { DeletedContent } from './chat/DeletedContent' // ---- deleted retention ----
 import { SuggestionVotes } from './chat/SuggestionVotes' // ---- algo ----

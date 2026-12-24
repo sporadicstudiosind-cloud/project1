@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { actions } from '../../actions'
 import { errorMessage } from '../../api'
 import { nameColorProps } from '../../components/roles/CustomRoleBadges'
-import { openSettings } from '../../components/settings/SettingsLauncher'
+import { openSettings } from '../../components/settings/openSettings'
 import { useAppState } from '../../hooks'
 import { buyTheme, EFFECT_NAMES, sendGift, takeGiftTarget, wearColor, wearEffect, wearItem, type GiftKind, type ItemKind, type Referrals } from '../../invite'
 import { getNotifSettings, setNotifSettings } from '../../notifications/settings'

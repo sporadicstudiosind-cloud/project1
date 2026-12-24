@@ -1,4 +1,3 @@
-import { io } from 'socket.io-client'
 import { WsTransport } from './wsTransport'
 
 // Singleton. Connected after login (see realtime.ts), disconnected on logout.
@@ -87,6 +86,9 @@ async function usesWebSocket(): Promise<boolean> {
 
 export const socket = new RealtimeSocket()
 
-void usesWebSocket().then((ws) => {
-  socket.attach(ws ? new WsTransport() : (io({ withCredentials: true, autoConnect: false }) as unknown as Transport))
+// Socket.IO is only downloaded when the backend uses it (the Node server); Cloudflare never does.
+void usesWebSocket().then(async (ws) => {
+  if (ws) return socket.attach(new WsTransport())
+  const { io } = await import('socket.io-client')
+  socket.attach(io({ withCredentials: true, autoConnect: false }) as unknown as Transport)
 })

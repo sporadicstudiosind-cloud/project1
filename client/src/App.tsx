@@ -1,10 +1,15 @@
 import { startViewAs, VIEW_AS_EVENT } from './viewAs'
-import { ViewAsBanner } from './components/ViewAsBanner'
-import { setSidebarCollapsed, useSidebarCollapsed } from './sidebarCollapse'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
-// 1.5: lazy so classic (1.4) users download none of it.
+// Each UI is its own download: 1.5 users never fetch classic 1.4, and the other way round.
 const NextApp = lazy(() => import('./next/NextApp'))
+const SignedIn = lazy(() => withFullStyles(import('./ClassicApp')))
+const AuthPage = part(() => withFullStyles(import('./components/AuthPage')).then((m) => m.AuthPage))
+const SettingsLauncher = part(() => import('./components/settings/SettingsLauncher').then((m) => m.SettingsLauncher))
+const QuickSwitcher = part(() => import('./components/shell/QuickSwitcher').then((m) => m.QuickSwitcher))
+const ShortcutsHelp = part(() => import('./components/shell/ShortcutsHelp').then((m) => m.ShortcutsHelp))
+const PrivacyPolicy = part(() => import('./components/PrivacyPolicy').then((m) => m.PrivacyPolicy))
+const TermsOfService = part(() => import('./components/TermsOfService').then((m) => m.TermsOfService))
 // 1.5 is the default for everyone. ?next=0 (or Settings > Appearance) switches this device to classic 1.4; ?next=1 back.
 const nextLocal = (): string | null => { try { return localStorage.getItem('sc-next') } catch { return null } }
 const nextOn = (_user: Me) => {
@@ -15,39 +20,24 @@ const nextOn = (_user: Me) => {
   } catch { /* storage blocked */ }
   return nextLocal() !== '0'
 }
-import './App.css'
+import { withFullStyles } from './fullStyles'
+import { part } from './part'
 import { actions } from './actions'
 import { UiHosts } from './ui'
 import { applyPalette, checkUnlocks, chooseTheme, effectivePalette } from './palette'
 import { InAppPings } from './components/InAppPings'
-import { PrivacyPolicy, usePrivacyRoute } from './components/PrivacyPolicy'
-import { TermsOfService, useTermsRoute } from './components/TermsOfService'
+import { usePrivacyRoute, useTermsRoute } from './components/legal'
 import { useAppState } from './hooks'
 import { startRealtime } from './realtime'
-import type { Conversation, Dialog, Me } from './types'
-import { AuthPage } from './components/AuthPage'
+import type { Dialog, Me } from './types'
 import { NextBoot, NextLogin, nextUiOn } from './next/screens/lazy' // ---- 1.5 opt-in ----
-import { AdminConsole } from './components/admin/AdminConsole'
-import { AnnouncementBanner } from './components/moderation/AnnouncementBanner'
-import { ChatView } from './components/ChatView'
-import { GroupSettings } from './components/GroupSettings'
-import { NewDmDialog } from './components/NewDmDialog'
-import { DiscoverDialog } from './components/DiscoverDialog'
-import { SavedDialog } from './components/SavedDialog'
-import { NewGroupDialog } from './components/NewGroupDialog'
-import { SearchModal } from './components/SearchModal'
-import { Sidebar } from './components/Sidebar'
-import { SettingsLauncher, openSettings } from './components/settings/SettingsLauncher'
-import { ProfileLayer } from './components/panel/ProfileCard'
+import { openSettings } from './components/settings/openSettings'
 import { OPEN_ADMIN_EVENT } from './components/panel/panelEvents'
-import { SPECTATE_EVENT, startSpectate, stopSpectate, type SpectateRequest } from './spectate' // ---- spectate ----
+import { SPECTATE_EVENT, startSpectate, type SpectateRequest } from './spectate' // ---- spectate ----
 import { errorMessage } from './api'
 import { toast } from './ui'
 // ---- v3:SHELL ----
 import { MaintenanceScreen } from './components/shell/MaintenanceScreen'
-import { QuickSwitcher } from './components/shell/QuickSwitcher'
-import { ShortcutsHelp } from './components/shell/ShortcutsHelp'
-import { WelcomePanel } from './components/shell/WelcomePanel'
 import { clearMaintenance, useApiMaintenance } from './components/shell/maintenance'
 import { useDeviceBlocked } from './components/shell/deviceBlock' // ---- device ban ----
 import { DeviceBlockedScreen } from './components/shell/DeviceBlockedScreen'
@@ -55,8 +45,6 @@ import { NameHeldScreen } from './components/shell/NameHeldScreen' // ---- name 
 import { formatDocumentTitle, refreshServerMeta, totalUnread, useServerMeta } from './components/shell/meta'
 import { useGlobalShortcuts } from './components/shell/useGlobalShortcuts'
 import { useRouting } from './components/shell/useRouting'
-import './components/shell/shell.css'
-import { AnnouncementsDialog } from './components/announce/AnnouncementsDialog' // ---- announcements ----
 // ---- end v3:SHELL ----
 
 // Live settings (branding, maintenance) are re-read this often while signed in and visible.
@@ -227,7 +215,7 @@ export default function App() {
     )
   } else {
     screen = (
-      <SignedIn
+      <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><SignedIn
         me={me}
         dialog={dialog}
         openDialog={openDialog}
@@ -240,7 +228,7 @@ export default function App() {
         spectating={state.spectate?.conversation}
         appName={meta.appName}
         welcomeMessage={meta.welcomeMessage}
-      />
+      /></Suspense>
     )
   }
 
@@ -248,104 +236,11 @@ export default function App() {
     <>
       {screen}
       {!bootDone && <NextBoot ready={state.status !== 'loading'} onDone={() => setBootDone(true)} />}
-      {!(authed && nextOn(me)) && <SettingsLauncher />}
+      {authed && !nextOn(me) && <SettingsLauncher />}
       <UiHosts />
       {authed && <InAppPings activeId={state.activeId} />}
       {privacyOpen && <PrivacyPolicy onClose={closePrivacy} />}
       {termsOpen && <TermsOfService onClose={closeTerms} />}
-    </>
-  )
-}
-
-interface SignedInProps {
-  me: Me
-  dialog: Dialog | null
-  openDialog: (dialog: Dialog) => void
-  onClose: () => void
-  switcherOpen: boolean
-  setSwitcherOpen: (open: boolean) => void
-  helpOpen: boolean
-  setHelpOpen: (open: boolean) => void
-  active: Conversation | undefined
-  /** ---- spectate ---- a conversation watched read-only; shown instead of the active chat */
-  spectating: Conversation | undefined
-  appName: string
-  welcomeMessage: string
-}
-
-function SignedIn({
-  me,
-  dialog,
-  openDialog,
-  onClose,
-  switcherOpen,
-  setSwitcherOpen,
-  helpOpen,
-  setHelpOpen,
-  active,
-  spectating,
-  appName,
-  welcomeMessage,
-}: SignedInProps) {
-  const sidebarCollapsed = useSidebarCollapsed()
-  return (
-    <>
-      <div className="app-root">
-        <AnnouncementBanner />
-        <ViewAsBanner />
-        <div className={`app${active || spectating ? ' has-active' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
-          <Sidebar me={me} onDialog={openDialog} />
-          {sidebarCollapsed && (
-            <button type="button" className="sidebar-reopen" data-testid="sidebar-expand" aria-label="Show sidebar" title="Show sidebar (Ctrl+B)" onClick={() => setSidebarCollapsed(false)}>
-              <span aria-hidden="true">›</span>
-            </button>
-          )}
-          <main className="main">
-            {spectating ? (
-              <ChatView
-                key={`spectate-${spectating.id}`}
-                conversation={spectating}
-                me={me}
-                onBack={stopSpectate}
-                onGroupSettings={() => {}}
-                spectate
-              />
-            ) : active ? (
-              <ChatView
-                key={active.id}
-                conversation={active}
-                me={me}
-                onBack={() => void actions.openConversation(null)}
-                onGroupSettings={(conversationId) => openDialog({ kind: 'group', conversationId })}
-              />
-            ) : (
-              <WelcomePanel
-                appName={appName}
-                welcomeMessage={welcomeMessage}
-                onNewDm={() => openDialog({ kind: 'newDm' })}
-                onNewGroup={() => openDialog({ kind: 'newGroup' })}
-                onSwitcher={() => setSwitcherOpen(true)}
-                onShortcuts={() => setHelpOpen(true)}
-              />
-            )}
-          </main>
-        </div>
-      </div>
-
-      {dialog?.kind === 'newDm' && <NewDmDialog onClose={onClose} />}
-      {dialog?.kind === 'discover' && <DiscoverDialog onClose={onClose} />}
-      {dialog?.kind === 'admin' && <AdminConsole me={me} onClose={onClose} initialUserId={dialog.userId} />}
-      {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={onClose} />}
-      {dialog?.kind === 'search' && <SearchModal me={me} onClose={onClose} />}
-      {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={onClose} />}
-      {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={onClose} />}
-      {dialog?.kind === 'group' && (
-        <GroupSettings conversationId={dialog.conversationId} me={me} onClose={onClose} />
-      )}
-      {/* The one profile popover layer: every UserLink anywhere in the app opens its card here. */}
-      <ProfileLayer />
-      {switcherOpen && <QuickSwitcher me={me} onClose={() => setSwitcherOpen(false)} />}
-      {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
     </>
   )
 }

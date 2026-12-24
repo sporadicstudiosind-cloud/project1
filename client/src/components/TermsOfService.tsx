@@ -1,26 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useServerMeta } from './shell/meta'
-import { PrivacyLink } from './PrivacyPolicy'
+import { PrivacyLink } from './legal'
 import '../privacy.css'
-
-/** Opens on #terms from anywhere (signed in or not). Close returns to where you were. */
-export function useTermsRoute(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => location.hash === '#terms')
-  useEffect(() => {
-    const on = () => setOpen(location.hash === '#terms')
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
-  }, [])
-  const close = () => {
-    if (history.length > 1 && location.hash === '#terms') history.back()
-    else { history.replaceState(null, '', location.pathname + location.search); setOpen(false) }
-  }
-  return [open, close]
-}
-
-export function TermsLink({ children = 'Terms of Service', testId = 'terms-link' }: { children?: string; testId?: string }) {
-  return <a href="#terms" className="privacy-link" data-testid={testId}>{children}</a>
-}
 
 export function TermsOfService({ onClose }: { onClose: () => void }) {
   const meta = useServerMeta()

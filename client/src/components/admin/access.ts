@@ -63,6 +63,11 @@ export function can(me: Pick<Me, 'role' | 'permissions'>, key: string): boolean 
   return me.role === 'owner' || (me.permissions ?? []).includes(key)
 }
 
+/** Any of these opens at least one admin section (keep in step with the `visible` rules in AdminConsole's TABS). */
+const CONSOLE_KEYS = ['review_flags', 'view_users', 'view_conversations', 'view_audit', 'view_dashboard', 'view_analytics', 'view_user_graph', 'manage_blocklist', 'manage_settings', 'manage_ai', 'manage_custom_roles', 'manage_invites', 'broadcast', 'delete_messages', 'view_system']
+/** True when the account can open at least one section (the sidebar shield only shows then: no empty console). */
+export const hasConsoleSections = (me: Pick<Me, 'role' | 'permissions'>): boolean => CONSOLE_KEYS.some((k) => can(me, k))
+
 /** The permission comes from the base role itself (not only a custom role), as the server's basePermissions checks. */
 export function canBase(me: Pick<Me, 'role' | 'basePermissions'>, key: string): boolean {
   return me.role === 'owner' || (me.basePermissions ?? []).includes(key)

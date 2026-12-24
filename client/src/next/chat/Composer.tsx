@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Dialog, Icon, IconButton, Input, Popover, Switch, cx } from '../../ds'
-import { nameIn } from '../../conv'
 import { actions } from '../../actions'
 import { api, req } from '../../api'
 import { createPoll } from '../../featureActions'
@@ -10,19 +9,20 @@ import { describeSendError, refusalReason, retryAfterSeconds } from '../../compo
 import { useAppState } from '../../hooks'
 import { store } from '../../store'
 import { getDraft, saveDraft } from '../../drafts'
-import type { Attachment, Message } from '../../types'
+import type { Attachment } from '../../types'
 import { SuspendedBanner, useSuspendedUntil } from '../../components/moderation/suspension'
 import { useMentionAutocomplete } from '../../components/MentionPopup'
-import { EmojiPicker, useEmojiShortcodes } from '../../components/chat/EmojiPicker'
+import { useEmojiShortcodes } from '../../components/chat/emojiShortcodes'
+import { EmojiPicker, GifPicker, ScheduleWheel } from './later'
 import { FxPicker } from './SendFx'
 import { ScheduledChip } from '../../components/chat/Schedule'
-import { HoldSendButton, ScheduleWheel } from '../../components/chat/ScheduleWheel'
+import { HoldSendButton } from '../../components/chat/HoldSendButton'
 import { VoiceRecorder } from '../../components/VoiceRecorder'
 import { toast } from '../../ui'
 import { CalendarGlyph, PollGlyph } from '../shell/icons'
-import { GifPicker } from '../../components/chat/GifPicker'
 import { useCommandAutocomplete } from '../../components/chat/CommandPopup'
 import { gifAttachment, useGifsEnabled, type Gif } from '../../gifApi'
+import { isPhone } from '../../backstack'
 import { errorMessage, formatSize } from './parts'
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -146,15 +146,15 @@ function PlanDialog({ conversationId, onClose }: { conversationId: number; onClo
 
 interface ComposerProps {
   conversationId: number
-  replyTo: Message | null
-  onCancelReply: () => void
+  /** The message being answered (its replies are on screen above). `quick`: opened to answer it right away. */
+  reply: { id: number; quick: boolean } | null
   onSent: () => void
 }
 
 /** A little personality: a different prompt each time a chat opens. */
 const SILLY_PLACEHOLDERS = ['Write a message', 'Say something silly…', 'Type away ✨', 'Spill the tea ☕', 'Drop a message 💬', 'What’s on your mind?', 'Yap here 🗣️']
 
-export function Composer({ conversationId, replyTo, onCancelReply, onSent }: ComposerProps) {
+export function Composer({ conversationId, reply, onSent }: ComposerProps) {
   const [text, setText] = useState(() => getDraft(conversationId))
   const [staged, setStaged] = useState<Staged[]>([])
   const [notice, setNotice] = useState<string | null>(null)
@@ -185,7 +185,6 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const suspendedUntil = useSuspendedUntil()
   const appState = useAppState()
   const conv = appState.conversations[conversationId]
-  const myId = appState.me?.id
   const MAX_BODY = appState.me?.limits?.messageMax ?? DEFAULT_MAX_BODY
   const COUNT_FROM = MAX_BODY - 500
   const maxUploadBytes = appState.me?.limits?.uploadMax ?? MAX_UPLOAD_BYTES
@@ -323,7 +322,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const sendGif = (gif: Gif) => {
     setGifOpen(false)
     const input: SendInput = { body: '', attachment: gifAttachment(gif) }
-    if (replyTo) input.replyToId = replyTo.id
+    if (reply) { input.replyToId = reply.id; onSent() }
     actions.sendMessage(conversationId, input).catch((err: unknown) => setNotice(describeSendError(err)))
   }
 
@@ -333,7 +332,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
     const ready = staged.filter((s) => s.attachment)
     const batch: { input: SendInput; chip: Staged | null }[] =
       ready.length === 0 ? [{ input: { body }, chip: null }] : ready.map((s, i) => ({ input: { body: i === 0 ? body : '', attachment: s.attachment ?? undefined }, chip: s }))
-    if (replyTo) batch[0].input.replyToId = replyTo.id
+    if (reply) batch[0].input.replyToId = reply.id
     if (fx) batch[0].input.fx = fx
     setText('')
     setStaged([])
@@ -408,7 +407,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   }, [conversationId])
 
   // Focus the composer when a reply starts.
-  useEffect(() => { if (replyTo) taRef.current?.focus() }, [replyTo?.id])
+  useEffect(() => { if (reply && (reply.quick || !isPhone())) taRef.current?.focus() }, [reply])
   // Owner request: the caret lands in the composer every time a chat opens (switching chats reuses this component,
   // so this keys on conversationId). Skipped only while a dialog is open. preventScroll keeps the list where it is.
   useEffect(() => {
@@ -451,15 +450,6 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
         <div className="nx-bar ds-glass" data-testid="edit-bar">
           <div className="nx-bar-text"><strong>Editing your message</strong><span>Enter to save · Esc to cancel</span></div>
           <IconButton label="Cancel edit" size="sm" onClick={cancelEdit}><Icon name="close" size={16} /></IconButton>
-        </div>
-      )}
-      {replyTo && !editing && (
-        <div className="nx-bar ds-glass" data-testid="reply-bar">
-          <div className="nx-bar-text">
-            <strong>{replyTo.userId === myId ? 'Replying to yourself' : `Replying to ${conv ? nameIn(conv, replyTo.userId, replyTo.author.displayName) : replyTo.author.displayName}`}</strong>
-            <span>{replyTo.deleted ? 'Message deleted' : replyTo.body || 'Attachment'}</span>
-          </div>
-          <IconButton label="Cancel reply" size="sm" onClick={onCancelReply}><Icon name="close" size={16} /></IconButton>
         </div>
       )}
       {staged.length > 0 && (
@@ -508,7 +498,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           data-testid="message-input"
           disabled={off}
           rows={1}
-          placeholder={placeholder}
+          placeholder={reply ? 'Reply' : placeholder}
           aria-label="Message"
           aria-autocomplete="list"
           aria-activedescendant={mention.activeDescendant ?? shortcodes.activeDescendant ?? commands.activeDescendant}
@@ -530,7 +520,7 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
               <div className="nx-picker"><GifPicker onPick={sendGif} onClose={() => setGifOpen(false)} /></div>
             </Popover>
           )}
-          <VoiceRecorder conversationId={conversationId} disabled={off} />
+          <VoiceRecorder conversationId={conversationId} replyToId={reply?.id} disabled={off} />
         </div>
         <HoldSendButton
           canSend={canSend || (!!editing && body.length > 0)}

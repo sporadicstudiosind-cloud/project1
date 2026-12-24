@@ -3,7 +3,6 @@ import { socket } from '../../socket'
 import { store } from '../../store'
 import type { AuditEntry } from '../../types'
 import { toast } from '../../ui'
-import { auditSentence } from './ux2/auditFormat'
 
 /** Payload of the `staff:action` socket event (sent to the owner's sockets for destructive actions by others). */
 export interface StaffActionPayload {
@@ -14,7 +13,8 @@ export interface StaffActionPayload {
 }
 
 /** "Alice banned @bob" style sentence, reusing the audit wording so the toast and the audit log agree. */
-export function staffActionSentence(p: StaffActionPayload): string {
+export async function staffActionSentence(p: StaffActionPayload): Promise<string> {
+  const { auditSentence } = await import('./ux2/auditFormat') // only the owner ever needs it
   const entry = {
     id: 0,
     admin: p.admin,
@@ -34,7 +34,7 @@ export function bindStaffActions(): () => void {
     const me = store.getState().me
     if (!me || me.role !== 'owner' || !p?.admin) return
     if (p.admin.id === me.id) return
-    toast.info(staffActionSentence(p), { duration: 7000, title: 'Staff action', notify: 'staff' })
+    void staffActionSentence(p).then((text) => toast.info(text, { duration: 7000, title: 'Staff action', notify: 'staff' }), () => undefined)
   }
   socket.on('staff:action', onAction)
   return () => socket.off('staff:action', onAction)

@@ -1,8 +1,7 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Icon, Skeleton, Badge, cx } from '../../ds'
 import { actions } from '../../actions'
 import { nameIn } from '../../conv'
-import { dayLabel, isSameDay } from '../../format'
 import { useAppState } from '../../hooks'
 import { errorMessage } from '../../api'
 import { store } from '../../store'
@@ -12,20 +11,21 @@ import { UserLink } from '../../components/UserLink'
 import { SeenByStack } from '../../components/SeenByStack'
 import { fetchSeen } from '../shell/folders'
 import { viewAsActive } from '../../viewAs'
-import { BlockedNotice } from '../../components/ChatMenu'
+import { BlockedNotice } from '../../components/BlockedNotice'
 import { ConnectionBanner } from '../../components/chat/ConnectionBanner'
-import { RepliesSheetHost } from '../../components/chat/RepliesSheet'
+import { OPEN_REPLIES_EVENT, type OpenRepliesDetail } from '../../components/chat/openReplies'
 import { SelectionBar } from '../../components/chat/SelectionBar'
 import { SuggestionSortBar, TopSuggestions, type SuggestionSort } from '../../components/chat/TopSuggestions'
 import { EmptyGroupInvite } from '../shell/GroupCrew'
 import { ChatNudge } from '../shell/Nudge'
 import { Composer } from './Composer'
-import { MessageRow, isSimple, type Position } from './MessageRow'
+import { RepliesView } from './later'
+import { MessageRow, isSimple } from './MessageRow'
+import { buildUnits, positionOf, trailOf, useRowWidth, type Unit } from './units'
 import { tokensFor } from '../themes'
 import { useResolvedTheme } from '../../theme'
 import './chat.css'
 
-const GROUP_GAP_MS = 5 * 60 * 1000
 /* Scrolling, rebuilt (one model on every device):
    The list is a bottom-anchored scroller (flex column-reverse, scroll anchoring off). The browser measures offsets
    from the bottom, so loading older messages above, images growing above, or rows rendering late never move what
@@ -41,37 +41,9 @@ const fromBottom = (el: HTMLElement) => Math.max(0, -el.scrollTop)
 const fromTop = (el: HTMLElement) => el.scrollHeight - el.clientHeight + el.scrollTop
 const JUMP_FLASH_MS = 1600
 
-type Unit =
-  | { key: string; kind: 'day'; label: string }
-  | { key: string; kind: 'unread'; count: number }
-  | { key: string; kind: 'system'; msg: Message }
-  | { key: string; kind: 'cluster'; msgs: Message[] }
-
 function firstUnreadId(items: Message[], readUpTo: number | undefined, unreadCount: number): number | null {
   if (!readUpTo || unreadCount <= 0) return null
   return items.find((m) => m.id > readUpTo)?.id ?? null
-}
-
-function buildUnits(items: Message[], unreadId: number | null, unreadCount: number): Unit[] {
-  const units: Unit[] = []
-  let cur: Extract<Unit, { kind: 'cluster' }> | null = null
-  items.forEach((m, i) => {
-    const prev = items[i - 1]
-    const newDay = !prev || !isSameDay(prev.createdAt, m.createdAt)
-    if (newDay) { units.push({ key: `d-${m.id}`, kind: 'day', label: dayLabel(m.createdAt) }); cur = null }
-    if (m.id === unreadId) { units.push({ key: `u-${m.id}`, kind: 'unread', count: unreadCount }); cur = null }
-    if (m.kind === 'system') { units.push({ key: `s-${m.id}`, kind: 'system', msg: m }); cur = null; return }
-    const sameCluster = cur && prev && prev.userId === m.userId && (prev.kind ?? 'user') === 'user' && m.createdAt - prev.createdAt <= GROUP_GAP_MS
-    if (sameCluster && cur) cur.msgs.push(m)
-    else { cur = { key: `c-${m.id}`, kind: 'cluster', msgs: [m] }; units.push(cur) }
-  })
-  return units
-}
-
-
-function positionOf(i: number, n: number): Position {
-  if (n === 1) return 'single'
-  return i === 0 ? 'first' : i === n - 1 ? 'last' : 'middle'
 }
 
 function HistorySkeleton() {
@@ -124,6 +96,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const unreadId = useMemo(() => firstUnreadId(items, readAnchor?.messageId, unreadCount), [items, readAnchor, unreadCount])
   const units = useMemo(() => buildUnits(items, unreadId, unreadCount), [items, unreadId, unreadCount])
   const byId = useMemo(() => new Map(items.map((m) => [m.id, m])), [items])
+  const trails = useMemo(() => new Map(items.map((m, i) => [m.id, trailOf(m, m.id === unreadId ? undefined : items[i - 1], me.id)])), [items, unreadId, me.id])
   const lastOwnId = items.findLast((m) => m.userId === me.id)?.id
   const memberSeen = lastOwnId === undefined ? [] : conv.members.filter((m) => m.id !== me.id && m.lastReadMessageId >= lastOwnId)
   // #general has no member list in its payload: ask the server who has read my latest message (refreshes every 15s).
@@ -140,7 +113,16 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const seenBy = big ? (bigSeen.id === lastOwnId ? bigSeen.users : []) : memberSeen
   const seenTotal = big && bigSeen.id === lastOwnId ? bigSeen.count : undefined
 
-  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  // The replies being shown over the chat; the message box answers them. `quick`: opened with Reply, so sending goes straight back.
+  const [thread, setThread] = useState<{ id: number; quick: boolean; seed?: Message } | null>(null)
+  const startReply = useCallback((m: Message) => setThread({ id: m.id, quick: true, seed: m }), [])
+  const focusReply = useCallback(() => setThread((t) => t && { ...t, quick: t.quick }), [])
+  const closeThread = useCallback(() => setThread(null), [])
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<OpenRepliesDetail>).detail; if (d?.conversationId === conv.id) setThread({ id: d.messageId, quick: false }) }
+    window.addEventListener(OPEN_REPLIES_EVENT, on)
+    return () => window.removeEventListener(OPEN_REPLIES_EVENT, on)
+  }, [conv.id])
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('new')
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -169,6 +151,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const lastKeyRef = useRef<string | undefined>(undefined)
   const innerRef = useRef<HTMLDivElement>(null)
   const innerHRef = useRef(0)
+  useRowWidth(innerRef)
   const latestId = conv.lastMessage?.id
   const latestIsMine = conv.lastMessage?.userId === me.id
 
@@ -318,7 +301,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const renderCluster = (u: Extract<Unit, { kind: 'cluster' }>): ReactNode => {
     const n = u.msgs.length
     const rowFor = (m: Message, i: number, gooIndex?: number) => (
-      <MessageRow key={m.clientId ? `c-${m.clientId}` : m.id < 0 ? `p-${m.id}` : m.id} msg={m} first={i === 0} position={positionOf(i, n)} me={me} conv={conv} onReply={setReplyTo}
+      <MessageRow key={m.clientId ? `c-${m.clientId}` : m.id < 0 ? `p-${m.id}` : m.id} msg={m} first={i === 0} position={positionOf(i, n)} me={me} conv={conv} onReply={startReply} trail={trails.get(m.id)}
         quoted={m.replyTo ? byId.get(m.replyTo.id) : undefined} live={isLive(m)} jump={jumpFlash === m.id} readOnly={readOnly} gooIndex={gooIndex} />
     )
     const out: ReactNode[] = []
@@ -350,7 +333,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   const scheme = useResolvedTheme()
   const chatTokens = useMemo(() => (conv.theme ? (tokensFor(conv.theme, scheme) as React.CSSProperties) : undefined), [conv.theme, scheme])
   return (
-    <section className="nx-chat" data-palette={conv.theme || undefined} data-testid="chat-root" style={chatTokens}>
+    <section className="nx-chat" data-thread={thread ? '' : undefined} data-palette={conv.theme || undefined} data-testid="chat-root" style={chatTokens}>
       <ConnectionBanner />
       {readOnly && (
         <div className="nx-banner nx-spectate" role="status" data-testid="spectate-banner">
@@ -369,7 +352,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
         </div>
       )}
       {conv.globalKind === 'suggestions' && <SuggestionSortBar value={suggestionSort} onChange={setSuggestionSort} />}
-      {conv.globalKind === 'suggestions' && suggestionSort === 'top' && <div className="nx-stage"><TopSuggestions key={conv.id} conv={conv} me={me} /></div>}
+      {conv.globalKind === 'suggestions' && suggestionSort === 'top' && <div className="nx-stage"><TopSuggestions key={conv.id} conv={conv} row={(m) => <MessageRow msg={m} first position="single" me={me} conv={conv} onReply={(x) => { setSuggestionSort('new'); startReply(x) }} readOnly={readOnly} inThread />} /></div>}
 
       <div className="nx-stage" style={conv.globalKind === 'suggestions' && suggestionSort === 'top' ? { display: 'none' } : undefined}>
         <div
@@ -380,6 +363,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
           aria-relevant="additions"
           aria-busy={!ready || loadingOlder}
           aria-label="Messages"
+          inert={!!thread}
           tabIndex={0}
           onScroll={onScroll}
           data-testid="message-list"
@@ -410,6 +394,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
           ))}
           </div>
         </div>
+        {thread && !readOnly && <RepliesView key={thread.id} conv={conv} me={me} messageId={thread.id} seed={thread.seed} onClose={closeThread} onReply={focusReply} />}
         <div className="nx-pills nx-pills--top">
           {unreadAbove && !showJump && (
             <Button size="sm" className="nx-pill" data-testid="jump-to-unread" onClick={jumpToUnread}>
@@ -448,10 +433,9 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
         {!viewAsActive() && <ChatNudge conv={conv} meId={me.id} />}
         <Composer
           conversationId={conv.id}
-          replyTo={replyTo ? (items.find((m) => m.id === replyTo.id) ?? replyTo) : null}
-          onCancelReply={() => setReplyTo(null)}
+          reply={thread}
           onSent={() => {
-            setReplyTo(null)
+            if (thread?.quick) closeThread()
             setNewCount(0)
             if (hasNewer) {
               bottomOnNextRef.current = true
@@ -461,7 +445,6 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
         />
         </>
       )}
-      {!readOnly && <RepliesSheetHost conv={conv} me={me} />}
     </section>
   )
 }

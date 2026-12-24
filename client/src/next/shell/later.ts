@@ -1,0 +1,15 @@
+import { part } from '../../part'
+
+const from = () => import('./extras')
+export const NewDmDialog = part(() => from().then((m) => m.NewDmDialog))
+export const NewGroupDialog = part(() => from().then((m) => m.NewGroupDialog))
+export const DiscoverDialog = part(() => from().then((m) => m.DiscoverDialog))
+export const SearchModal = part(() => from().then((m) => m.SearchModal))
+export const SavedDialog = part(() => from().then((m) => m.SavedDialog))
+export const GroupSettings = part(() => from().then((m) => m.GroupSettings))
+export const AnnouncementsDialog = part(() => from().then((m) => m.AnnouncementsDialog))
+export const ProfileCard = part(() => from().then((m) => m.ProfileCard))
+export const ChatInfoSheet = part(() => from().then((m) => m.ChatInfoSheet))
+export const SettingsSheet = part(() => from().then((m) => m.SettingsSheet))
+export const ShopTab = part(() => from().then((m) => m.ShopTab))
+export const ItemsTab = part(() => from().then((m) => m.ItemsTab))

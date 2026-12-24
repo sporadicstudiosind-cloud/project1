@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { actions } from '../../actions'
-import { openSettings } from '../../components/settings/SettingsLauncher'
+import { openSettings } from '../../components/settings/openSettings'
 import { EFFECT_NAMES, openCredits, useReferrals } from '../../invite'
 import type { ThemeState } from '../../palette'
 import { useResolvedTheme } from '../../theme'

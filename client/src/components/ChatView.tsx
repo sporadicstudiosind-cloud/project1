@@ -12,7 +12,8 @@ import { Composer } from './Composer'
 import { Icon, IconButton } from './Icon'
 import { MessageItem } from './MessageItem'
 import { SeenByStack } from './SeenByStack'
-import { BlockedNotice, ChatMenu } from './ChatMenu'
+import { ChatMenu } from './ChatMenu'
+import { BlockedNotice } from './BlockedNotice'
 import { PinnedBar } from './PinnedBar'
 import { ConnectionBanner } from './chat/ConnectionBanner'
 import { JumpToLatest } from './chat/JumpToLatest'
@@ -343,7 +344,7 @@ export function ChatView({ conversation: conv, me, onBack, onGroupSettings, spec
       {conv.globalKind === 'suggestions' && <SuggestionSortBar value={suggestionSort} onChange={setSuggestionSort} />}
       {conv.globalKind === 'suggestions' && suggestionSort === 'top' && (
         <div className="messages-stage">
-          <TopSuggestions key={conv.id} conv={conv} me={me} />
+          <TopSuggestions key={conv.id} conv={conv} row={(m) => <MessageItem msg={m} first me={me} conv={conv} onReply={() => {}} />} />
         </div>
       )}
 

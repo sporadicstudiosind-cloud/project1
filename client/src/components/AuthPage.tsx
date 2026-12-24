@@ -1,5 +1,4 @@
-import { PrivacyLink } from './PrivacyPolicy'
-import { TermsLink } from './TermsOfService'
+import { PrivacyLink, TermsLink } from './legal'
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { actions } from '../actions'
 import { ApiError, errorMessage } from '../api'

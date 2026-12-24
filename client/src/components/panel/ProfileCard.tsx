@@ -11,7 +11,6 @@ import { useAppState } from '../../hooks'
 import type { CustomRoleStatKey, MutualConversation, UserProfile, UserProfileResponse } from '../../types'
 import { CustomRoleBadges, nameColorProps } from '../roles/CustomRoleBadges'
 import { Avatar, PresenceDot } from '../Avatar'
-import { PROFILE_EVENT, type ProfileDetail } from './panelEvents'
 import { setBlockedUser } from './panelActions'
 import { useEscape } from '../../ui'
 import { ProfileGroupSection, ProfileStaffSection } from './ProfileStaffSection'
@@ -281,23 +280,3 @@ export function ProfileCard({ userId, anchor, onClose }: ProfileCardProps) {
   )
 }
 
-/** Mounted once in App. Listens for sillychat:profile (UserLink / openProfile) and shows the popover. */
-export function ProfileLayer() {
-  const [target, setTarget] = useState<ProfileDetail | null>(null)
-
-  useEffect(() => {
-    const onProfile = (e: CustomEvent<ProfileDetail>) => setTarget(e.detail)
-    window.addEventListener(PROFILE_EVENT, onProfile)
-    return () => window.removeEventListener(PROFILE_EVENT, onProfile)
-  }, [])
-
-  if (!target) return null
-  return (
-    <ProfileCard
-      key={`${target.userId}-${target.x}-${target.y}`}
-      userId={target.userId}
-      anchor={{ x: target.x, y: target.y }}
-      onClose={() => setTarget(null)}
-    />
-  )
-}

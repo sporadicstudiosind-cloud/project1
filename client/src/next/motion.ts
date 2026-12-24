@@ -27,6 +27,7 @@ const EXITS: [string, (el: HTMLElement) => Animation | undefined][] = [
     return play(side, { transform: to }, 220)
   }],
   ['.ds-overlay', (el) => { scrimOut(el, 170); return play(el.firstElementChild, shrink, 150) }],
+  ['.nx-thread', (el) => { play(el.querySelector('.nx-thread-inner'), { transform: 'translateY(14px) scale(.985)' }, 180); return play(el, { opacity: 0 }, 180) }],
   ['.nx-menu-scrim', (el) => { scrimOut(el, 200); return play(el.firstElementChild, { transform: 'translateY(108%)' }, 200) }],
   ['.modal-backdrop', (el) => { scrimOut(el, 170); return play(el.querySelector('.modal'), shrink, 150) }],
   ['.lightbox-backdrop', (el) => { play(el.querySelector('.lightbox'), { transform: 'scale(.94)' }, 170); return play(el, { opacity: 0 }, 170) }],

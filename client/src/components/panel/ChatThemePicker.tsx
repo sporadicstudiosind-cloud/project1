@@ -1,6 +1,6 @@
 import { THEME_BY_ID } from '../../next/themes/data'
 import { hasShop } from '../../invite'
-import { openSettings } from '../settings/SettingsLauncher'
+import { openSettings } from '../settings/openSettings'
 import { useEffect, useState } from 'react'
 import { api, errorMessage, req } from '../../api'
 import { SWATCH } from '../../palette'

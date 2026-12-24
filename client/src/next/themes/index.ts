@@ -1,5 +1,3 @@
-export { ThemePicker } from './ThemePicker'
-export type { ThemePickerProps } from './ThemePicker'
 export { applyTheme, applyMotion, applyUltra, initAppearance, storedMotion, storedThemeId, storedUltra } from './apply'
 export type { UltraFx } from './apply'
 export { THEMES, REGULAR_THEMES, ULTRA_THEMES, DEFAULT_THEME_ID, themeDef } from './data'

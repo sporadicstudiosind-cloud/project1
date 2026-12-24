@@ -13,20 +13,10 @@ import { useEscape } from '../../ui/overlays'
 import { Avatar } from '../Avatar'
 import { Icon, IconButton } from '../Icon'
 import { jumpTo } from '../panel/panelActions'
+import { OPEN_REPLIES_EVENT, type OpenRepliesDetail } from './openReplies'
 import './replies.css'
 
-const OPEN_REPLIES_EVENT = 'sillychat:open-replies'
 const DEFAULT_MAX_BODY = 4000
-
-interface OpenRepliesDetail {
-  conversationId: number
-  messageId: number
-}
-
-/** Opens the replies sheet for a message ("N Replies" link, message menu). RepliesSheetHost (in ChatView) listens. */
-export function openReplies(conversationId: number, messageId: number): void {
-  window.dispatchEvent(new CustomEvent<OpenRepliesDetail>(OPEN_REPLIES_EVENT, { detail: { conversationId, messageId } }))
-}
 
 /** Mounted once per open chat: shows the replies sheet when asked, and closes it when the chat changes. */
 export function RepliesSheetHost({ conv, me }: { conv: Conversation; me: Me }) {

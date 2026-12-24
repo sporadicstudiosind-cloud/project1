@@ -168,10 +168,6 @@ function visibleTabsFor(me: Me): TabDef[] {
   return TABS.filter((t) => !t.visible || t.visible(me))
 }
 
-/** True when the account can open at least one section (the sidebar shield only shows then: no empty console). */
-export function hasConsoleSections(me: Me): boolean {
-  return visibleTabsFor(me).length > 0
-}
 // ---- end v4:CLIENT-ADMIN ----
 
 

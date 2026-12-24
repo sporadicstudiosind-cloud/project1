@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
+import { splitCss } from './css-split.ts'
 
 const backend = 'http://localhost:3001'
 
@@ -32,7 +33,7 @@ function swBuildId(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), swBuildId()],
+  plugins: [react(), splitCss(), swBuildId()],
   server: {
     proxy: {
       '/api': backend,
