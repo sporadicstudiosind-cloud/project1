@@ -6,7 +6,7 @@ import { socket } from './socket'
 import { store } from './store'
 import { toast } from './ui'
 
-// Voice calls (1.7): DMs and small groups, up to 4 people. Each pair connects over WebRTC through the server's relay
+// Voice calls (1.7): DMs and groups of any size, up to 4 people in a call. Each pair connects over WebRTC through the server's relay
 // (iceTransportPolicy 'relay'), so nobody sees anyone's IP address. Whoever joins makes the offers, so two people never
 // offer to each other at once. The server keeps who is in which call (call:state); nothing is recorded.
 

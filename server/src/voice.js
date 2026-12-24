@@ -6,12 +6,10 @@ const now = () => Date.now();
 // Voice calls, mirroring worker/src/voice.ts + the hub. Who is in a call is kept on the sockets (socket.data.call).
 // Relay: TURN_KEY_ID / TURN_KEY_TOKEN. VOICE_DIRECT=1 (tests only) skips the relay, which would show peers' addresses.
 export const CALL_MAX = 4;
-export const CALL_GROUP_MAX = 10;
 const direct = () => process.env.VOICE_DIRECT === '1';
 export const voiceConfigured = () => direct() || !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_TOKEN);
 
 const check = db.prepare(`SELECT u.role, u.banned_at, u.suspended_until, u.name_held_at, c.type, c.is_global,
-    (SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?2) AS members,
     EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = ?2 AND user_id = ?1) AS member,
     (c.type = 'dm' AND EXISTS (SELECT 1 FROM conversation_members o JOIN blocks b
       ON (b.blocker_id = ?1 AND b.blocked_id = o.user_id) OR (b.blocker_id = o.user_id AND b.blocked_id = ?1)
@@ -20,8 +18,7 @@ const check = db.prepare(`SELECT u.role, u.banned_at, u.suspended_until, u.name_
 export function voiceBlock(userId, convId) {
   const r = check.get(userId, convId);
   if (!r || !r.member || r.banned_at) return 'You are not in this chat';
-  if (r.is_global) return 'Calls are only for DMs and small groups';
-  if (r.members > CALL_GROUP_MAX) return `Calls work in groups of up to ${CALL_GROUP_MAX} people`;
+  if (r.is_global) return 'Calls are only for DMs and groups';
   if (r.suspended_until && r.suspended_until > now()) return 'You cannot join calls while your account is suspended';
   if (r.name_held_at != null) return 'You cannot join calls until your name is approved';
   if (r.blocked) return 'You cannot call this person';

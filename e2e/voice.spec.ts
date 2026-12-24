@@ -54,5 +54,15 @@ test('voice call between two people', async ({ browser }) => {
   await b.evaluate(async (id) => { await fetch(`/api/blocks/${id}`, { method: 'POST' }) }, await a.evaluate(async () => (await (await fetch('/api/auth/me')).json()).user.id));
   await a.getByTestId('call-start').click();
   await expect(a.getByText('You cannot call this person')).toBeVisible(); await expect(b.getByTestId('call-ring')).toHaveCount(0);
+  // Big groups can call too (the button used to vanish at 11 people).
+  const ids: number[] = [];
+  for (let i = 0; i < 11; i++) {
+    const c = await browser.newContext(); const r = await c.request.post('/api/auth/register', { data: { username: usernameFor('vg', uniq()), displayName: `Guest ${i}`, password: PASSWORD } });
+    ids.push((await r.json()).user.id); await c.close();
+  }
+  await a.evaluate(async (memberIds) => { await fetch('/api/conversations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'group', name: 'Big crew', memberIds }) }) }, ids);
+  await a.locator('.nx-convs').getByText('Big crew').first().click();
+  await expect(a.getByTestId('chat-header')).toContainText('12 members');
+  await a.getByTestId('call-start').click(); await expect(a.getByTestId('call-bar')).toContainText('Waiting for others');
   expect(errors).toEqual([]);
 });

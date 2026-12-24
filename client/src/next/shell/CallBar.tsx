@@ -12,7 +12,7 @@ import { FloatMenu } from './FloatMenu'
 import './voice.css'
 
 const MAX = 4
-export const canCall = (c: Conversation) => !c.isGlobal && c.members.length > 1 && c.members.length <= 10
+export const canCall = (c: Conversation) => !c.isGlobal && c.members.length > 1
 
 /** Chat top bar: start a call, or join the one going on. */
 export function CallButton({ conv }: { conv: Conversation }) {

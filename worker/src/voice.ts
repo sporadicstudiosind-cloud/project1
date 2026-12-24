@@ -3,11 +3,10 @@ import { all, first, now, run } from './db';
 import { getSite } from './site-control';
 import { isStaff } from './permissions';
 
-// Voice calls (1.7), deliberately small: DMs and small groups, up to 4 people. Audio goes browser to browser (WebRTC),
+// Voice calls (1.7), deliberately small: DMs and groups of any size, up to 4 people in a call. Audio goes browser to browser (WebRTC),
 // always through Cloudflare's TURN relay so nobody in a call learns anyone's IP address. Nothing is recorded.
 // The hub (hub.ts) keeps who is in which call on the sockets themselves; this file has the checks and the relay login.
 export const CALL_MAX = 4;
-export const CALL_GROUP_MAX = 10;
 /** Relay logins outlive the client's 2 hour call limit by a little. */
 const RELAY_TTL = 2 * 3600 + 600;
 
@@ -16,15 +15,13 @@ export const voiceConfigured = (env: Env) => !!(env.TURN_KEY_ID && env.TURN_KEY_
 /** Why this user may not be in a call here, or null. Checked on joining and again on every heartbeat (30 s). */
 export async function voiceBlock(env: Env, userId: number, convId: number): Promise<string | null> {
   const r = await first<any>(env.DB, `SELECT u.role, u.banned_at, u.suspended_until, u.name_held_at, c.type, c.is_global,
-      (SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?2) AS members,
       EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = ?2 AND user_id = ?1) AS member,
       (c.type = 'dm' AND EXISTS (SELECT 1 FROM conversation_members o JOIN blocks b
         ON (b.blocker_id = ?1 AND b.blocked_id = o.user_id) OR (b.blocker_id = o.user_id AND b.blocked_id = ?1)
         WHERE o.conversation_id = ?2 AND o.user_id != ?1)) AS blocked
     FROM users u JOIN conversations c ON c.id = ?2 WHERE u.id = ?1`, userId, convId);
   if (!r || !r.member || r.banned_at) return 'You are not in this chat';
-  if (r.is_global) return 'Calls are only for DMs and small groups';
-  if (r.members > CALL_GROUP_MAX) return `Calls work in groups of up to ${CALL_GROUP_MAX} people`;
+  if (r.is_global) return 'Calls are only for DMs and groups';
   if (r.suspended_until && r.suspended_until > now()) return 'You cannot join calls while your account is suspended';
   if (r.name_held_at != null) return 'You cannot join calls until your name is approved';
   if (r.blocked) return 'You cannot call this person';
