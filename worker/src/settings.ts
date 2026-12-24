@@ -71,6 +71,7 @@ export const SETTING_DEFAULTS = {
   safety_destructive_per_hour: 20,      // per actor: bans + suspensions + deletions over a rolling hour; 0 = unlimited
   safety_owner_only_delete: true,       // only the owner may delete accounts
   safety_transcript_reason: false,      // admin transcript views need ?reason= (>= 3 characters)
+  owner_approval: [] as string[],       // ---- owner powers ---- kinds of staff action that wait for the owner (approvals.ts)
   safety_notify_owner: true,            // destructive actions by others push staff:action to the owner
   allow_username_change: true,
   edit_history_visibility: 'everyone' as 'everyone' | 'staff' | 'off', // ---- chatfx ---- owner only

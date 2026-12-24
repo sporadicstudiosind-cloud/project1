@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorMessage } from '../../api'
 import { Button } from '../../ds'
 import { openCredits } from '../../invite'
-import { claimLoot, itemInfo, loadLoot, useLoot, type Loot } from '../../loot'
+import { claimLoot, itemInfo, freshLoot, useLoot, type Loot } from '../../loot'
 import { toast } from '../../ui'
 
 export const say = (l: Loot, ids: string[]) => ids.map((id) => { const i = itemInfo(l, id); return i ? `${i.emoji} ${i.name}` : id }).join(', ')
@@ -16,7 +16,7 @@ export function FindCard() {
   const l = useLoot()
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState(false)
-  useEffect(() => { void loadLoot().catch(() => undefined) }, [])
+  useEffect(() => { void freshLoot().catch(() => undefined) }, [])
   if (!l || (!l.ready && !picked)) return null // nothing to pick up: nothing to show
   return (
     <section className="nx-inv-card" data-testid="find-card">

@@ -108,3 +108,6 @@ th.num .cv-sort { flex-direction: row-reverse; }
   .cv-dl dd { margin-bottom: 8px; }
   .cv-head-title { font-size: 18px; }
 }
+
+.cv-more > summary { width: fit-content; padding: 6px 2px; font-size: 13.5px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.cv-more[open] > summary { margin-bottom: 6px; }

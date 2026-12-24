@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AppEnv, Env, UserRow } from '../env';
 import { all, batch, courtHidden, first, now, run, stmt, overReadBudget, STATS_PAUSED } from '../db';
 import { body, query, idParam, HttpError, later, need, requirePerm, requireAuth, requireStaff, online, type Ctx } from '../http';
+import { approvalGate } from '../approvals';
 import { hub, disconnectUser, emitConversationRefresh, emitToConversation, emitToUser, emitToUsers, conversationMemberIds } from '../hub';
 import { hashPassword, verifyPassword } from '../security';
 import {
@@ -17,6 +18,7 @@ import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
   canViewStaffInfo,
+  loansOf,
 } from '../permissions';
 import { crCol } from '../custom-roles';
 import customRoleRoutes from './custom-roles';
@@ -43,7 +45,7 @@ import { cached, messageCounts } from '../kv-cache';
 const r = new Hono<AppEnv>();
 // Storage + system status (admin and owner only, its own 403 'Admins only' for everyone else): /api/admin/system/*
 r.route('/system', systemRoutes);
-r.use('*', requireAuth, requireStaff);
+r.use('*', requireAuth, requireStaff, approvalGate);
 // Owner-only safety analytics (its own 403 for everyone else): /api/admin/analytics/*
 r.route('/analytics', analyticsRoutes);
 // Custom roles: /api/admin/custom-roles* and /api/admin/users/:id/custom-roles*
@@ -125,6 +127,7 @@ function adminUser(u: any, on: Set<number>) {
     messageCount: u.message_count ?? 0,
     lastSeen: u.last_seen ?? null,
     grantedThemes: parseGranted(u.granted_themes),
+    frozenAt: u.powers_frozen_at ?? null, loans: loansOf(u),
   };
 }
 

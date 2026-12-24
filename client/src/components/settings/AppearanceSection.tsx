@@ -45,6 +45,7 @@ const FONT_OPTIONS: { value: FontSize; label: string }[] = [
   { value: 'S', label: 'Small' },
   { value: 'M', label: 'Medium' },
   { value: 'L', label: 'Large' },
+  { value: 'XL', label: 'Extra large' },
 ]
 
 const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
@@ -53,8 +54,9 @@ const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ]
 
-/** `themes`: 1.5 passes its own picker (mode, graphics level, themes, ULTRA effects) in place of the 1.4 controls. */
-export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode }) {
+/** `themes`: 1.5 passes its own picker (mode, graphics level, themes, ULTRA effects) in place of the 1.4 controls, and gets
+ *  the shared ones (background, density, text size) to place above its theme cards. */
+export function AppearanceSection({ me, themes }: { me?: Me; themes?: (basics: ReactNode) => ReactNode }) {
   const [theme, setTheme] = useState<ThemeChoice>(storedThemeChoice)
   const [density, setDensityState] = useState<Density>(getDensity)
   const [fontSize, setFontSizeState] = useState<FontSize>(getFontSize)
@@ -89,38 +91,8 @@ export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode 
     setMotionFollowsSystem(true)
   }
 
-  return (
-    <div className="settings-section-body">
-      <h3 className="settings-h">Appearance</h3>
-      <TryNew />
-
-      {themes ?? (<>
-      <fieldset className="settings-fieldset">
-        <legend className="label">Mode</legend>
-        <div className="segmented" role="radiogroup" aria-label="Light or dark mode">
-          {THEME_OPTIONS.map((o) => (
-            <label key={o.value} className={`segment${theme === o.value ? ' selected' : ''}`}>
-              <input
-                type="radio"
-                name="theme"
-                value={o.value}
-                checked={theme === o.value}
-                data-testid={`settings-theme-${o.value}`}
-                onChange={() => pickTheme(o.value)}
-              />
-              <span>{o.label}</span>
-            </label>
-          ))}
-        </div>
-        <span className="field-hint">
-          Currently {currentTheme() === 'dark' ? 'dark' : 'light'}.{' '}
-          {theme === 'system' ? 'Following your device setting.' : ''}
-        </span>
-      </fieldset>
-
-      {me && <ThemeGallery me={me} />}
-      </>)}
-
+  const basics = (
+    <>
       <ChatBackgroundPicker />
 
       <fieldset className="settings-fieldset">
@@ -161,6 +133,42 @@ export function AppearanceSection({ me, themes }: { me?: Me; themes?: ReactNode 
           ))}
         </div>
       </fieldset>
+    </>
+  )
+
+  return (
+    <div className="settings-section-body">
+      <h3 className="settings-h">Appearance</h3>
+      <TryNew />
+
+      {themes ? themes(basics) : (<>
+      <fieldset className="settings-fieldset">
+        <legend className="label">Mode</legend>
+        <div className="segmented" role="radiogroup" aria-label="Light or dark mode">
+          {THEME_OPTIONS.map((o) => (
+            <label key={o.value} className={`segment${theme === o.value ? ' selected' : ''}`}>
+              <input
+                type="radio"
+                name="theme"
+                value={o.value}
+                checked={theme === o.value}
+                data-testid={`settings-theme-${o.value}`}
+                onChange={() => pickTheme(o.value)}
+              />
+              <span>{o.label}</span>
+            </label>
+          ))}
+        </div>
+        <span className="field-hint">
+          Currently {currentTheme() === 'dark' ? 'dark' : 'light'}.{' '}
+          {theme === 'system' ? 'Following your device setting.' : ''}
+        </span>
+      </fieldset>
+
+      {me && <ThemeGallery me={me} />}
+      </>)}
+
+      {!themes && basics}
 
       {!themes && <EffectsSetting />}
 

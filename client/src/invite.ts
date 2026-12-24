@@ -45,9 +45,13 @@ export async function fetchInviter(): Promise<Inviter | null> {
 // ---- my invites ----
 let data: Referrals | null = null
 const subs = new Set<() => void>()
-const set = (d: Referrals | null) => { data = d; subs.forEach((f) => f()) }
+const set = (d: Referrals | null) => { data = d; got = Date.now(); subs.forEach((f) => f()) }
 export const useReferrals = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => data)
 export const hasReferrals = () => data !== null
+/** For screens that only need the numbers to be there: one request however many of them open at once. */
+let flight: Promise<void> | null = null
+let got = 0
+export const ensureReferrals = (maxAge = Infinity): Promise<void> => (data && Date.now() - got < maxAge ? Promise.resolve() : (flight ??= loadReferrals().finally(() => { flight = null })))
 export const resetReferrals = () => set(null)
 export async function loadReferrals() { set(await req<Referrals>('GET', '/referrals')) }
 export async function wearEffect(effect: EffectId | null, buy = false): Promise<Me> {

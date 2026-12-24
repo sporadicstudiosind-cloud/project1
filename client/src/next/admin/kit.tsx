@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Dialog, Input, TextArea, useToast } from '../../ds'
-import { errorMessage } from '../../api'
+import { ApiError, errorMessage } from '../../api'
 import { isMissing } from './api'
 
 /** Loads data once (and on `reload`). A missing endpoint becomes `missing`, any other failure `error`. */
@@ -122,7 +122,8 @@ export function useRun() {
         if (okMsg) toast(okMsg, { tone: 'success' })
         return r
       } catch (e) {
-        toast(isMissing(e) ? 'Not available yet' : errorMessage(e), { tone: isMissing(e) ? 'warn' : 'danger' })
+        const waiting = e instanceof ApiError && !!(e.data as { pending?: boolean } | null)?.pending // the owner decides first
+        toast(isMissing(e) ? 'Not available yet' : errorMessage(e), { tone: waiting ? 'success' : isMissing(e) ? 'warn' : 'danger' })
         return undefined
       } finally {
         setBusy(false)

@@ -668,3 +668,7 @@
 }
 
 .pc-title { font-size: 13px; font-weight: 600; color: var(--text-2, inherit); }
+
+/* A tick box with its label beside it (Read-only). */
+.sp-check { flex-direction: row; align-items: flex-start; gap: 8px; cursor: pointer; }
+.sp-check input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
 import { all, batch, courtHidden, first, now, stmt, globalLabel, globalMembersNote } from '../db';
+import { approvalGate } from '../approvals';
 import { HttpError, idParam, later, need, online, parse, requireAuth, requirePerm, requireStaff, type Ctx } from '../http';
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
@@ -32,7 +33,7 @@ import { UPLOAD_KEY_RE } from '../media-cleanup';
 // from migration 0024 and the conversations.message_count counter.
 
 const r = new Hono<AppEnv>();
-const staff = [requireAuth, requireStaff] as const;
+const staff = [requireAuth, requireStaff, approvalGate] as const;
 const view = [requireAuth, requireStaff, requirePerm('view_conversations')] as const;
 
 const PAGE = 25;
@@ -281,7 +282,7 @@ r.get('/:id/overview', ...view, async (c) => {
       avatarUrl: conv.avatar_url ?? null,
       theme: conv.theme ?? null,
       themeByStaff: !!conv.theme_by_staff,
-      slowModeSeconds: num(conv.slow_mode_seconds),
+      slowModeSeconds: num(conv.slow_mode_seconds), readOnly: !!conv.read_only,
       createdAt: conv.created_at,
       createdBy: userRef(conv.created_by, info?.creator_username ?? null, info?.creator_name ?? null),
       memberCount: num(info?.members),

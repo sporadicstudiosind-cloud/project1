@@ -140,10 +140,18 @@ r.get('/search/messages', searchMessagesHandler);
 // --- list ---
 r.get('/', async (c) => {
   const me = c.get('user').id;
-  const mine = await all<{ conversation_id: number }>(c.env.DB, 'SELECT conversation_id FROM conversation_members WHERE user_id = ?', me);
-  const conversations = (await serializeConversations(c.env, mine.map((x) => x.conversation_id), me, await online(c)))
+  const at = Date.now();
+  // ?since= : only chats that changed after that moment (the check right after connecting; usually none, one query).
+  const since = Number(c.req.query('since')) || 0;
+  const [mine, on] = await Promise.all([
+    since
+      ? all<{ conversation_id: number }>(c.env.DB, 'SELECT cm.conversation_id FROM conversation_members cm JOIN conversations v ON v.id = cm.conversation_id WHERE cm.user_id = ? AND v.updated_at > ?', me, since)
+      : all<{ conversation_id: number }>(c.env.DB, 'SELECT conversation_id FROM conversation_members WHERE user_id = ?', me),
+    online(c),
+  ]);
+  const conversations = (await serializeConversations(c.env, mine.map((x) => x.conversation_id), me, on))
     .sort((a, b) => b.updatedAt - a.updatedAt);
-  return c.json({ conversations });
+  return c.json({ conversations, at });
 });
 
 // --- create ---

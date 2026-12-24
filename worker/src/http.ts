@@ -5,7 +5,7 @@ import type { AppEnv, UserRow } from './env';
 import { first } from './db';
 import { COOKIE_NAME, verifyToken } from './security';
 import { onlineSet } from './hub';
-import { hasConsoleAccess } from './permissions';
+import { hasConsoleAccess, isFrozen, isSiteAdmin } from './permissions';
 import { basePermissionsFor, permissionsFor } from './settings';
 import { liftExpiredBan } from './sanctions'; // ---- 1.5 ----
 import { crCol } from './custom-roles';
@@ -37,6 +37,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (user?.banned_at && !(await liftExpiredBan(c.env, user))) throw new HttpError(403, 'This account has been banned'); // ---- 1.5 ---- timed bans lift themselves
   if (user?.banned_at) user.banned_at = null;
   if (!user || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
+  // Paused staff count as plain members everywhere a route looks at the role (the stored role is untouched).
+  if (isFrozen(user)) { user.role = 'user'; user.custom_roles_json = '[]'; }
   c.set('user', user);
   if (user.name_held_at != null && nameHoldBlocks(c.req.method, c.req.path)) throw new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' });
   await next();
@@ -112,6 +114,11 @@ export function assertCanPost(user: UserRow) {
   if (user.suspended_until && user.suspended_until > Date.now()) {
     throw new HttpError(403, `Your account is suspended until ${new Date(user.suspended_until).toISOString()}`);
   }
+}
+/** Read-only chats (set by the owner): everyone can read and react, only the owner and admins can write. */
+export const READ_ONLY_MESSAGE = 'This chat is read-only right now';
+export function assertWritable(user: { role: string }, conv: { read_only?: number | null }) {
+  if (conv.read_only && (!isSiteAdmin(user.role) || isFrozen(user))) throw new HttpError(403, READ_ONLY_MESSAGE, { readOnly: true });
 }
 export async function isBlockedBetween(c: Ctx, a: number, b: number) {
   return !!(await first(c.env.DB, 'SELECT 1 AS x FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', a, b, b, a));

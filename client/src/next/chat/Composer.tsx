@@ -443,6 +443,10 @@ export function Composer({ conversationId, reply, onSent }: ComposerProps) {
   const counterClass = body.length > MAX_BODY ? 'nx-count--over' : text.length > MAX_BODY - 100 ? 'nx-count--near' : ''
   const off = suspendedUntil !== null
 
+  // Locked by the owner: say so instead of offering a box that cannot send. Admins keep theirs.
+  if (conv?.readOnly && appState.me?.role !== 'owner' && appState.me?.role !== 'admin') {
+    return <div className="nx-composer-wrap"><div className="nx-readonly" role="status" data-testid="read-only-note"><Icon name="lock" size={16} />Only the owner and admins can write here right now</div></div>
+  }
   return (
     <div className="nx-composer-wrap">
       {suspendedUntil !== null && <SuspendedBanner until={suspendedUntil} />}

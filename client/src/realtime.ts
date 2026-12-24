@@ -6,6 +6,7 @@ import { notifyIncomingMessage, startNotifications } from './notify'
 import { bindModerationRealtime } from './modstate'
 import { bindAnnouncementRealtime } from './announce' // ---- announcements ----
 // ---- v4:CLIENT-ADMIN ----
+import { bindPowers } from './powers'
 import { bindStaffActions } from './components/admin/staffActions'
 // ---- end v4:CLIENT-ADMIN ----
 import { reportDelivered } from './receipts'
@@ -36,9 +37,9 @@ export function startRealtime(): () => void {
   let connectedBefore = false
 
   const onConnect = () => {
-    // First connect also refreshes the list: anything created between the initial load and the socket joining is otherwise missed.
+    // First connect also asks for changes: anything created between the initial load and the socket joining is otherwise missed.
     if (connectedBefore) void actions.resync()
-    else void actions.refreshConversations().catch(() => {})
+    else void actions.catchUpList().catch(() => {})
     connectedBefore = true
   }
 
@@ -171,6 +172,7 @@ export function startRealtime(): () => void {
   const unbindAnnouncements = bindAnnouncementRealtime() // ---- announcements ----
   // ---- v4:CLIENT-ADMIN ----
   const unbindStaff = bindStaffActions()
+  const unbindPowers = bindPowers()
   // ---- end v4:CLIENT-ADMIN ----
   const unbindSpectate = bindSpectateRealtime() // ---- spectate ----
   socket.connect()
@@ -181,6 +183,7 @@ export function startRealtime(): () => void {
     unbindModeration()
     // ---- v4:CLIENT-ADMIN ----
     unbindStaff()
+    unbindPowers()
     // ---- end v4:CLIENT-ADMIN ----
     socket.off('connect', onConnect)
     socket.off('message:new', onMessageNew)

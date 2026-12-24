@@ -5,6 +5,7 @@ import { requestNotificationPermission } from './notify'
 import { loadBlocks } from './featureActions'
 import { reportDeliveredFor } from './receipts'
 import { socket } from './socket'
+import { setStaffWaiting } from './staffWaiting'
 import { store } from './store'
 import { errorMessage } from './api'
 import { toast } from './ui'
@@ -25,9 +26,17 @@ const PAGE_SIZE = 50
 /** ---- spectate ---- the conversation is the one being watched read-only (not a member; see spectate.ts). */
 const isSpectating = (id: number) => store.getState().spectate?.conversation.id === id && (!store.getState().conversations[id] || viewAsActive())
 
-async function refreshConversations(): Promise<void> {
+/** When the server built the list we hold (its clock), for the cheap "anything since?" check on first connect. */
+let listAt = 0
+/** Signed in here before: the chat list is asked for together with the account, not after it. */
+const HERE = 'sc-in'
+const early = () => { try { return localStorage.getItem(HERE) === '1' ? api.listConversations().catch(() => null) : null } catch { return null } }
+const setHere = (on: boolean) => { try { if (on) localStorage.setItem(HERE, '1'); else localStorage.removeItem(HERE) } catch { /* storage blocked */ } }
+
+async function refreshConversations(ready?: Awaited<ReturnType<typeof api.listConversations>> | null): Promise<void> {
   if (viewAsActive()) return // view-as shows the target's list; a resync must not swap the admin's own list back in
-  const { conversations } = await api.listConversations()
+  const { conversations, at } = ready ?? await api.listConversations()
+  listAt = at ?? 0
   store.dispatch({ type: 'conversations', list: conversations })
   // Initial load, resync and reconnect all pass through here: mark what we just received as delivered.
   const myId = store.getState().me?.id
@@ -87,11 +96,12 @@ const joinGroupLink = (justSignedUp: boolean) => joinFromLink(justSignedUp, (id)
   await actions.openConversation(conv.id)
 }).catch((e) => { toast.error(errorMessage(e)) })
 
-async function afterAuth(): Promise<void> {
+async function afterAuth(ready?: Awaited<ReturnType<typeof early>>): Promise<void> {
+  setHere(true)
   applyAccountPrefs(store.getState().me?.prefs) // ---- prefs ----
   void loadBlocks().catch(() => {})
   try {
-    await refreshConversations()
+    await refreshConversations(ready)
   } catch {
     // Sidebar stays empty; the user can reload.
   }
@@ -332,15 +342,17 @@ async function postPending(conversationId: number, clientId: string, input: Send
 export const actions = {
   async bootstrap(): Promise<void> {
     let user: Me | null = null
+    const list = early()
     try {
       const res = await api.me()
       user = res.user
       setLatestAnnouncementId(res.latestAnnouncementId) // ---- announcements ----
+      setStaffWaiting(res.staffWaiting ?? 0)
     } catch {
       user = null
     }
     store.dispatch({ type: 'me', me: user })
-    if (user) { await afterAuth(); void joinGroupLink(false) }
+    if (user) { await afterAuth(await list); void joinGroupLink(false) } else setHere(false)
     // ---- v3:SCROLL ----
     if (user) restoreOnLoad()
     // ---- end v3:SCROLL ----
@@ -356,7 +368,7 @@ export const actions = {
   },
 
   // ---- v3:SHELL ----
-  async register(username: string, password: string, displayName?: string, inviteCode?: string): Promise<void> {
+  async register(username: string, password: string, displayName?: string, inviteCode?: string, avatarColor?: string): Promise<void> {
     void requestNotificationPermission()
     const ref = savedRef()
     const { user, latestAnnouncementId } = await api.register({
@@ -364,6 +376,7 @@ export const actions = {
       password,
       ...(displayName ? { displayName } : {}),
       ...(inviteCode ? { inviteCode } : {}),
+      ...(avatarColor ? { avatarColor } : {}),
       ...(ref ? { ref } : {}),
     })
     clearRef()
@@ -382,6 +395,7 @@ export const actions = {
     }
     stopPrefsSync() // ---- prefs ----
     forgetLastConversation()
+    setHere(false)
     store.dispatch({ type: 'me', me: null })
   },
 
@@ -389,6 +403,7 @@ export const actions = {
   clearSession(): void {
     stopPrefsSync() // ---- prefs ----
     forgetLastConversation()
+    setHere(false)
     store.dispatch({ type: 'me', me: null })
   },
 
@@ -404,6 +419,16 @@ export const actions = {
   fetchConversation,
 
   /** After a socket reconnect: catch up on the list and the open conversation. */
+  /** First connect: fetch only what changed between loading the list and the live connection joining. */
+  async catchUpList(): Promise<void> {
+    if (!listAt) return refreshConversations()
+    if (viewAsActive()) return
+    const { conversations } = await api.listConversations(listAt - 10_000)
+    for (const conversation of conversations) store.dispatch({ type: 'upsertConversation', conversation })
+    const myId = store.getState().me?.id
+    if (myId !== undefined && conversations.length) reportDeliveredFor(conversations, myId)
+  },
+
   async resync(): Promise<void> {
     await refreshConversations().catch(() => {})
     const id = store.getState().activeId

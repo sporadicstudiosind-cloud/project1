@@ -1,6 +1,6 @@
 import type { Env, UserRow } from './env';
 import { all, first, inList, isStaffChannel } from './db';
-import { isStaff, effectivePermissions, basePermissionsOf } from './permissions';
+import { isStaff, effectivePermissions, basePermissionsOf, isFrozen, loansOf } from './permissions';
 import { parsePrefs } from './prefs'; // ---- prefs ----
 import { publicCosmetics } from './cosmetics';
 import { crCol, publicCustomRoles, messageMaxFor, uploadMaxFor } from './custom-roles';
@@ -69,6 +69,7 @@ export const toMe = (u: UserRow, online: Set<number> = new Set(), permissions: s
   strikes: u.strikes ?? 0, readReceipts: u.read_receipts !== 0, discoverable: u.discoverable !== 0, theme: u.theme ?? null,
   permissions,
   basePermissions: basePermissionsOf(permissions, u.role), // base role only (no custom roles): e.g. file deletes need it
+  powersFrozen: isFrozen(u) || (u.role === 'user' && u.powers_frozen_at != null), loans: loansOf(u), // ---- owner powers ----
   prefs: parsePrefs(u.prefs), // ---- prefs ----
   limits: { messageMax: messageMaxFor(u), uploadMax: uploadMaxFor(u) }, // raised by custom-role perks
 });
@@ -268,7 +269,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
       })),
       lastMessage: lastBy.has(id) ? msgMap.get(lastBy.get(id)!) ?? null : null,
       unreadCount: me ? unreadBy.get(id) ?? 0 : 0,
-      notify: me?.notify ?? 'all', muted: (me?.notify ?? 'all') === 'none', slowModeSeconds: c.slow_mode_seconds ?? 0,
+      notify: me?.notify ?? 'all', muted: (me?.notify ?? 'all') === 'none', slowModeSeconds: c.slow_mode_seconds ?? 0, readOnly: !!c.read_only,
       myRole: me?.member_role ?? null,
       pinned: !!me?.conv_pinned, archived: !!me?.archived, folderId: me?.folder_id ?? null,
       pinnedMessages: (pinnedBy.get(id) ?? []).slice(0, 3).map((pm) => msgMap.get(pm.id)).filter(Boolean),

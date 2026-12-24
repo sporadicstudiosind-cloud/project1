@@ -2,7 +2,10 @@ import { startViewAs, VIEW_AS_EVENT } from './viewAs'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 // Each UI is its own download: 1.5 users never fetch classic 1.4, and the other way round.
-const NextApp = lazy(() => import('./next/NextApp'))
+const loadNext = () => import('./next/NextApp')
+const NextApp = lazy(loadNext)
+// Signed in here before: fetch the app's code while the server confirms the account, not after.
+try { if (nextUiOn() && localStorage.getItem('sc-in') === '1') void loadNext().catch(() => undefined) } catch { /* storage blocked */ }
 const SignedIn = lazy(() => withFullStyles(import('./ClassicApp')))
 const AuthPage = part(() => withFullStyles(import('./components/AuthPage')).then((m) => m.AuthPage))
 const SettingsLauncher = part(() => import('./components/settings/SettingsLauncher').then((m) => m.SettingsLauncher))
@@ -152,7 +155,7 @@ export default function App() {
     document.title = formatDocumentTitle(meta.appName, unread)
   }, [meta.appName, unread])
 
-  // Palette: the account's choice, else the owner's default. Unlock toasts check on sign-in and every 3 minutes.
+  // Palette: the account's choice, else the owner's default. Unlock toasts check on sign-in and every 5 minutes while the page is in view.
   const [privacyOpen, closePrivacy] = usePrivacyRoute()
   const [termsOpen, closeTerms] = useTermsRoute()
   const palette = effectivePalette(me, meta.defaultTheme)
@@ -164,7 +167,7 @@ export default function App() {
     if (!meId) return
     const use = (id: string) => void chooseTheme(id, meta.defaultTheme).then((u) => actions.applyUser(u)).catch(() => {})
     void checkUnlocks(use)
-    const t = window.setInterval(() => void checkUnlocks(use), 180000)
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void checkUnlocks(use) }, 300_000)
     return () => window.clearInterval(t)
   }, [meId, meta.defaultTheme])
 

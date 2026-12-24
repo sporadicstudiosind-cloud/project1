@@ -33,6 +33,7 @@ const registerSchema = z.object({
   username: usernameSchema,
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
+  avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), // the colour picked while signing up
   ref: z.string().trim().toLowerCase().max(16).optional(), // a member's invite link code; a bad one is ignored
   inviteCode: z.string().trim().max(64).optional(), // required when registration_mode is 'invite' (not for the first user)
 });
@@ -107,10 +108,21 @@ function consumeInvite(code) {
   if (!ok) throw new HttpError(403, 'Invalid or expired invite code');
 }
 
+// GET /api/auth/handle/:name -> { free, suggestion? }, asked while someone types a handle on the sign-up screen.
+router.get('/handle/:name', (req, res) => {
+  const { name } = req.params;
+  if (!usernameSchema.safeParse(name).success) return res.json({ free: false, suggestion: null });
+  const has = db.prepare('SELECT 1 FROM users WHERE username = ?');
+  if (!has.get(name)) return res.json({ free: true, suggestion: null });
+  const stem = name.slice(0, 20).replace(/_+$/, '');
+  const tries = Array.from({ length: 5 }, () => `${stem}${10 + crypto.randomInt(990)}`);
+  return res.json({ free: false, suggestion: tries.find((t) => !has.get(t)) ?? null });
+});
+
 // POST /api/auth/register
 // registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed' (403). The first account is always allowed.
 router.post('/register', registerLimiter, validate(registerSchema), async (req, res) => {
-  const { username, password, displayName, inviteCode, ref } = req.body;
+  const { username, password, displayName, inviteCode, ref, avatarColor: picked } = req.body;
   if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) {
     throw new HttpError(409, 'Username is already taken');
   }
@@ -131,7 +143,7 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
   }
   await assertNameAllowed(username, displayName ?? username); // ---- name holds ---- 400 "Pick a different name"
   const passwordHash = await hashPassword(password);
-  const avatarColor = AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
+  const avatarColor = picked?.toLowerCase() ?? AVATAR_PALETTE[crypto.randomInt(AVATAR_PALETTE.length)];
   let id;
   try {
     id = tx(() => {

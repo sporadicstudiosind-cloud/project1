@@ -76,8 +76,31 @@ export function basePermissions(role: string | null | undefined, rp: RolePermiss
   return [];
 }
 
+// ---- owner powers ---- (migration 0051; both columns ride along with `u.*`, so checking them costs no query)
+/** The owner paused this person's staff powers: they count as a plain member until un-paused. */
+export const isFrozen = (u: unknown): boolean => !!u && (u as any).role !== 'owner' && (u as any).powers_frozen_at != null;
+/** Powers that would outlast a loan (they hand out roles) or that do nothing on their own. */
+export const NOT_LENDABLE = ['manage_roles', 'manage_custom_roles', 'assign_custom_roles', 'manage_next_access'] as const;
+const LENDABLE = new Set<string>(ALL_KEYS.filter((k) => !(NOT_LENDABLE as readonly string[]).includes(k)));
+export const isLendable = (k: string) => LENDABLE.has(k);
+export interface Loan { perm: string; until: number }
+/** Powers lent to this person that have not run out. */
+export function loansOf(u: unknown, t = Date.now()): Loan[] {
+  const raw = (u as any)?.lent_json;
+  if (!raw || isFrozen(u)) return [];
+  try {
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list.filter((x) => x && LENDABLE.has(x.perm) && Number(x.until) > t).map((x) => ({ perm: x.perm, until: Number(x.until) })) : [];
+  } catch { return []; }
+}
+/** Powers used from a person's page: lending one also opens the people list while it lasts, or there is nowhere to use it. */
+const ON_PEOPLE = new Set(['edit_users', 'ban_users', 'suspend_users', 'delete_users', 'reset_passwords', 'logout_users', 'issue_warnings', 'mute_users', 'view_timeline', 'view_alts', 'bulk_actions', 'impersonate_users', 'lock_names', 'export_data']);
+const lentPermissions = (u: unknown): string[] => loansOf(u).flatMap((l) => (ON_PEOPLE.has(l.perm) ? [l.perm, 'view_users'] : [l.perm]));
+const hasLoan = (u: unknown, perm: string) => loansOf(u).some((l) => l.perm === perm);
+
 /** Grantable keys from a user row's custom roles (custom_roles_json). Owner-only and unknown keys never count. */
 export const customRolePermissions = (u: unknown): string[] => {
+  if (isFrozen(u)) return [];
   const keys = customKeysOf(u);
   return ALL_KEYS.filter((k) => keys.has(k));
 };
@@ -95,8 +118,8 @@ export function effectivePermissions(role: string | null | undefined, rp: RolePe
     baseOfList.set(everything, everything);
     return everything;
   }
-  const base = basePermissions(role, rp);
-  const held = new Set([...base, ...(u ? customRolePermissions(u) : [])]);
+  const base = isFrozen(u) ? [] : basePermissions(role, rp);
+  const held = new Set([...base, ...(u ? customRolePermissions(u) : []), ...lentPermissions(u)]);
   const list = ALL_KEYS.filter((k) => held.has(k));
   baseOfList.set(list, list.filter((k) => base.includes(k)));
   return list;
@@ -106,8 +129,8 @@ export function effectivePermissions(role: string | null | undefined, rp: RolePe
 export const basePermissionsOf = (perms: string[], role: string | null | undefined): string[] =>
   baseOfList.get(perms) ?? basePermissions(role).filter((k) => perms.includes(k));
 
-/** May open the admin console: a staff role, or any admin permission from a custom role. */
-export const hasConsoleAccess = (u: { role: string } & object) => isStaff(u.role) || customRolePermissions(u).length > 0;
+/** May open the admin console: a staff role, any admin permission from a custom role, or a power on loan. */
+export const hasConsoleAccess = (u: { role: string } & object) => !isFrozen(u) && (isStaff(u.role) || customRolePermissions(u).length > 0 || loansOf(u).length > 0);
 
 type Person = { id: number; role: string };
 /**
@@ -124,7 +147,10 @@ export const customRoleOutranks = (actor: Person, target: Person) => actor.id !=
  */
 export function canActOn(actor: Person, target: Person, perm?: string, basePerms?: string[]) {
   if (actor.id === target.id) return false;
+  if (isFrozen(actor)) return false;
   const byRank = rankOf(actor.role) > rankOf(target.role);
+  // A lent power works by rank for staff; anyone else may only use it on members without powers of their own.
+  if (perm && hasLoan(actor, perm) && (byRank || ((target.role ?? 'user') === 'user' && !hasConsoleAccess(target)))) return true;
   if (perm && !(basePerms ?? basePermissions(actor.role)).includes(perm)) return customRoleOutranks(actor, target);
   return byRank || customRoleOutranks(actor, target);
 }

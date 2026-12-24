@@ -1,3 +1,4 @@
+import { metaOnce } from './metaOnce'
 import { useSyncExternalStore } from 'react'
 import { req } from './api'
 import { getNotifSettings } from './notifications/settings'
@@ -40,7 +41,7 @@ export const CALL_MAX_PHONE = 3
 /** How many people a call in this chat holds for me. */
 export const callRoom = (conversationId: number) => (onPhone || state.phones.includes(conversationId) ? CALL_MAX_PHONE : CALL_MAX)
 let enabled: Promise<boolean> | null = null
-export const callsEnabled = () => (enabled ??= req<{ callsEnabled?: boolean }>('GET', '/meta').then((m) => !!m.callsEnabled && callsSupported()).catch(() => { enabled = null; return false }))
+export const callsEnabled = () => (enabled ??= metaOnce().then((m) => !!m.callsEnabled && callsSupported()).catch(() => { enabled = null; return false }))
 
 const MAX_CALL_MS = 2 * 3600_000 // the relay login lasts this long; also ends calls people forgot about
 const RING_MS = 30_000

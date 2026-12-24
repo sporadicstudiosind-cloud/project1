@@ -19,10 +19,32 @@ describe('account prefs', () => {
 
   it('rejects unknown keys and invalid values', async () => {
     const u = await makeUser(app, { prefix: 'pfb' });
-    for (const prefs of [{ mode: 'purple' }, { chatBg: 'nope' }, { density: 'huge' }, { fontSize: 'XL' }, { evil: 1 }, { reduceMotion: 'yes' }]) {
+    for (const prefs of [{ mode: 'purple' }, { chatBg: 'nope' }, { density: 'huge' }, { fontSize: 'XXL' }, { accent: 'red' }, { bubble: 'star' }, { font: 'comic' }, { evil: 1 }, { reduceMotion: 'yes' }]) {
       expect((await u.agent.patch('/api/users/me').send({ prefs })).status).toBe(400);
     }
     expect((await u.agent.get('/api/auth/me')).body.user.prefs).toEqual({});
+  });
+});
+
+describe('own look', () => {
+  it('keeps an accent, bubble shape and lettering, and the accent can go back to the theme', async () => {
+    const u = await makeUser(app, { prefix: 'pfl' });
+    let r = await u.agent.patch('/api/users/me').send({ prefs: { accent: '#15803d', bubble: 'soft', font: 'serif', fontSize: 'XL' } });
+    expect(r.status).toBe(200);
+    r = await u.agent.patch('/api/users/me').send({ prefs: { accent: null } });
+    expect((await u.agent.get('/api/auth/me')).body.user.prefs).toEqual({ accent: null, bubble: 'soft', font: 'serif', fontSize: 'XL' });
+  });
+});
+
+describe('sign-up handle check', () => {
+  it('says free, taken with a free suggestion, or not allowed', async () => {
+    const u = await makeUser(app, { prefix: 'hnd' });
+    const ask = async (n) => (await u.agent.get(`/api/auth/handle/${n}`)).body;
+    expect(await ask('nobody_here_1')).toEqual({ free: true, suggestion: null });
+    expect(await ask('x')).toEqual({ free: false, suggestion: null });
+    const taken = await ask(u.user.username.toUpperCase());
+    expect(taken.free).toBe(false);
+    expect((await ask(taken.suggestion)).free).toBe(true);
   });
 });
 

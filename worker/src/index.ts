@@ -1,3 +1,4 @@
+import { setApprovalApp } from './approvals';
 import voiceRoutes from './routes/voice';
 import { voiceConfigured } from './voice';
 import { Hono } from 'hono';
@@ -97,7 +98,7 @@ async function maintenanceStateUncached(env: Env) {
 async function sessionUser(c: Ctx) {
   const payload = await verifyToken(c.env, tokenFromRequest(c));
   if (!payload) return null;
-  const u = await first<any>(c.env.DB, 'SELECT id, role, token_version, banned_at FROM users WHERE id = ?', payload.sub);
+  const u = await first<any>(c.env.DB, "SELECT id, CASE WHEN powers_frozen_at IS NOT NULL AND role != 'owner' THEN 'user' ELSE role END AS role, token_version, banned_at FROM users WHERE id = ?", payload.sub);
   if (!u || u.banned_at || payload.tv !== (u.token_version ?? 0)) return null;
   return u as { id: number; role: string };
 }
@@ -171,7 +172,7 @@ app.get('/ws', async (c) => {
   if (c.req.header('Upgrade') !== 'websocket') throw new HttpError(426, 'Expected websocket');
   const token = tokenFromRequest(c) || parseCookie(c.req.header('cookie'))[COOKIE_NAME] || c.req.query('token') || '';
   const payload = await verifyToken(c.env, token);
-  const user = payload ? await first<any>(c.env.DB, `SELECT u.id, u.role, u.token_version, u.banned_at, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub) : null;
+  const user = payload ? await first<any>(c.env.DB, `SELECT u.id, u.role, u.token_version, u.banned_at, u.powers_frozen_at, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub) : null;
   if (!user || user.banned_at || payload!.tv !== (user.token_version ?? 0)) return c.text('unauthorized', 401);
   // ---- device ban ---- (cached per isolate, see devices.ts)
   const devBan = await bannedDevice(c.env.DB, [parseCookie(c.req.header('cookie'))[DEVICE_COOKIE], ...requestDeviceIds(c)]);
@@ -180,7 +181,7 @@ app.get('/ws', async (c) => {
     if (p) later(c, p);
     return c.json({ error: DEVICE_BANNED_MESSAGE, deviceBlocked: true }, 403);
   }
-  if (!isSiteAdmin(user.role)) {
+  if (!isSiteAdmin(user.role) || user.powers_frozen_at) {
     const m = await maintenanceState(c.env);
     if (m.on) return c.json({ error: m.message, maintenance: true }, 503);
   }
@@ -213,6 +214,8 @@ app.get('*', async (c) => {
     },
   });
 });
+
+setApprovalApp(app.fetch as any); // approved staff requests run through the whole app
 
 export default {
   fetch: app.fetch,

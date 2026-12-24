@@ -6,7 +6,7 @@ import { openProfile } from '../../components/UserLink'
 import { activeCustomStatus, presenceState } from '../../conv'
 import { Avatar, Button, Icon, type IconName } from '../../ds'
 import { useAppState } from '../../hooks'
-import { hasReferrals, loadReferrals, openCredits, useReferrals } from '../../invite'
+import { ensureReferrals, openCredits, useReferrals } from '../../invite'
 import { clearNotifs, markAllRead, useNotifs, useUnreadNotifs } from '../../notifcenter'
 import { usePwaInstall } from '../../pwa'
 import type { Dialog, Me } from '../../types'
@@ -80,7 +80,7 @@ export function YouPage({ me, onSettings, onDialog }: { me: Me; onSettings: (t: 
   const news = useAnnounceUnread(me.id)
   const install = usePwaInstall()
   const cs = activeCustomStatus(me)
-  useEffect(() => { if (!hasReferrals()) void loadReferrals().catch(() => undefined) }, [])
+  useEffect(() => { void ensureReferrals().catch(() => undefined) }, [])
   const st = presenceState({ online: me.status !== 'invisible', status: me.status }) as 'online' | 'away' | 'dnd' | 'offline'
   const row = (testid: string, icon: ReactNode, label: string, onClick: () => void, sub?: string, end?: ReactNode) => (
     <button key={testid} type="button" className="nx-you-row" data-testid={testid} onClick={onClick}>

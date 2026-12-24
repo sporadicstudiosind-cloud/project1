@@ -16,19 +16,21 @@ const BUBBLES = [
 const ASSEMBLE_MS = 600 // bubbles fly in (0-350) then the logo pops and wobbles (350-600)
 const REVEAL_MS = 240
 
-/** Boot splash: logo assembles from bubbles, then liquid glass parts to reveal the app. <900ms when data is ready. */
+/** Boot splash: logo assembles from bubbles, then liquid glass parts to reveal the app. The intro plays for visitors; people who are signed in skip it. */
 export function Boot({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const lite = useRef(isLite()).current
-  const [assembled, setAssembled] = useState(false)
+  // Signed in here before: no waiting for the intro, the glass parts the moment the chats are there.
+  const [back] = useState(() => { try { return localStorage.getItem('sc-in') === '1' } catch { return false } })
+  const [assembled, setAssembled] = useState(back)
   const [revealing, setRevealing] = useState(false)
   const done = useRef(onDone)
   done.current = onDone
 
   useEffect(() => {
-    if (lite) return
+    if (lite || back) return
     const t = window.setTimeout(() => setAssembled(true), ASSEMBLE_MS)
     return () => window.clearTimeout(t)
-  }, [lite])
+  }, [lite, back])
 
   useEffect(() => {
     if (lite) { if (ready) done.current(); return }
@@ -42,11 +44,11 @@ export function Boot({ ready, onDone }: { ready: boolean; onDone: () => void }) 
     return <div className="sc-boot sc-boot--lite" role="status" aria-label="Loading SillyChat"><Logo size={72} /></div>
   }
   return (
-    <div className={`sc-boot${revealing ? ' sc-boot--reveal' : ''}`} role="status" aria-label="Loading SillyChat">
+    <div className={`sc-boot${revealing ? ' sc-boot--reveal' : ''}${back ? ' sc-boot--back' : ''}`} role="status" aria-label="Loading SillyChat">
       <div className="sc-boot-pane sc-boot-pane--l" />
       <div className="sc-boot-pane sc-boot-pane--r" />
       <div className="sc-boot-center">
-        {BUBBLES.map((b, i) => (
+        {!back && BUBBLES.map((b, i) => (
           <span key={i} className="sc-boot-bubble" style={{ ['--bx' as string]: `${b.x}px`, ['--by' as string]: `${b.y}px`, width: b.s, height: b.s, animationDelay: `${b.d}ms` }} />
         ))}
         <Logo className="sc-boot-logo" size={96} />

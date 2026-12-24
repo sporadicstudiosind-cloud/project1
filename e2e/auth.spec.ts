@@ -77,52 +77,59 @@ test.describe('auth', () => {
   });
 });
 
-// 1.5: sign-up is a chat, one question at a time (name → handle → password → [invite] → confirm).
-test.describe('auth 1.5 chat sign-up', () => {
-  async function openChatSignup(page: import('@playwright/test').Page) {
+// Sign-up is one screen: name, colour, handle (made from the name), password.
+test.describe('auth one-screen sign-up', () => {
+  async function openSignup(page: import('@playwright/test').Page) {
     await page.goto('/?next=1');
     await page.getByTestId('auth-toggle').waitFor({ state: 'visible' });
-    if (!(await page.getByTestId('auth-register-chat').isVisible())) await page.getByTestId('auth-toggle').click();
-    await page.getByTestId('auth-register-chat').waitFor();
+    if (!(await page.getByTestId('auth-register-form').isVisible())) await page.getByTestId('auth-toggle').click();
+    await page.getByTestId('auth-register-form').waitFor();
   }
   async function answer(page: import('@playwright/test').Page, name: string, username: string) {
     await page.getByTestId('auth-displayname').fill(name);
-    await page.getByTestId('auth-next').click();
     await page.getByTestId('auth-username').fill(username);
-    await page.getByTestId('auth-next').click();
     await page.getByTestId('auth-password').fill(PASSWORD);
-    await page.getByTestId('auth-next').click();
     if (await page.getByTestId('auth-invite').isVisible().catch(() => false)) test.skip(true, 'server is invite-only');
     await page.getByTestId('auth-submit').waitFor({ state: 'visible' });
   }
 
-  test('register through the chat lands in the app', async ({ page }) => {
+  test('register lands in the app', async ({ page }) => {
     const s = uniq();
-    await openChatSignup(page);
+    await openSignup(page);
     await answer(page, `Chat ${s}`, usernameFor('chat', s));
     await expect(page.getByTestId('auth-terms-note')).toContainText('13 or older');
     await page.getByTestId('auth-submit').click();
-    await expect(page.getByTestId('auth-register-chat')).toHaveCount(0, { timeout: 15000 });
+    await expect(page.getByTestId('auth-register-form')).toHaveCount(0, { timeout: 15000 });
     await expect(page.getByTestId('auth-username')).toHaveCount(0);
   });
 
-  test('an invalid handle is stopped at its own step', async ({ page }) => {
-    await openChatSignup(page);
-    await page.getByTestId('auth-next').click(); // name is optional
+  test('an invalid handle is stopped beside its field', async ({ page }) => {
+    await openSignup(page);
     await page.getByTestId('auth-username').fill('x');
-    await page.getByTestId('auth-next').click();
-    await expect(page.getByTestId('auth-username')).toBeVisible();
-    await expect(page.getByTestId('auth-password')).toHaveCount(0);
+    await page.getByTestId('auth-password').fill(PASSWORD);
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-username')).toBeFocused();
+    await expect(page.getByTestId('auth-username')).toHaveAttribute('aria-invalid', 'true');
   });
 
-  test('a taken handle shows auth-error at the end', async ({ page }) => {
+  test('the handle follows the name, and a taken one offers a free one', async ({ page }) => {
     const s = uniq();
     const username = usernameFor('taken', s);
     await register(page, { username, displayName: `Taken ${s}` });
     await page.context().clearCookies();
-    await openChatSignup(page);
-    await answer(page, `Again ${s}`, username);
+    await openSignup(page);
+    await page.getByTestId('auth-displayname').fill(`Zoë & Max ${s}`);
+    await expect(page.getByTestId('auth-username')).toHaveValue(`zoe_max_${s}`.slice(0, 20).replace(/_+$/, ''));
+    await expect(page.getByTestId('auth-handle-free')).toBeVisible();
+    await page.getByTestId('auth-username').fill(username);
+    await page.getByTestId('auth-password').fill(PASSWORD);
+    await expect(page.getByTestId('auth-handle-suggest')).toBeVisible();
     await page.getByTestId('auth-submit').click();
-    await expect(page.getByTestId('auth-error')).toBeVisible();
+    await expect(page.getByTestId('auth-username')).toHaveAttribute('aria-invalid', 'true');
+    await page.getByTestId('auth-handle-suggest').click();
+    await page.getByTestId('auth-color-green').click();
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-register-form')).toHaveCount(0, { timeout: 15000 });
+    expect(await page.evaluate(() => JSON.parse(localStorage['sillychat-look']).accent)).toBe('#15803d');
   });
 });

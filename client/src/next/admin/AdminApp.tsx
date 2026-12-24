@@ -1,3 +1,4 @@
+import { useStaffWaiting } from '../../staffWaiting'
 import { useBackLayer } from '../../backstack'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Dialog, Icon, IconButton, Sheet, ToastProvider, type IconName } from '../../ds'
@@ -13,8 +14,9 @@ import { People } from './pages/People'
 import { Reports } from './pages/Reports'
 import { UserDrawer } from './pages/UserDrawer'
 import { AuditPage } from './pages/Audit'
+import { PowersPage } from './pages/Powers'
 import { UsagePage } from './pages/Usage'
-import { SitePage, AnnouncePage } from './pages/Site'
+import { SitePage } from './pages/Site'
 import { Embed } from './pages/Embed'
 
 // Rarely used 1.4 tabs, embedded as they are and reskinned by next/legacy-skin.css.
@@ -36,7 +38,7 @@ const KlipyKeyField = lazy(() => import('../../components/admin/KlipyKeyField').
 const AnnouncementsAdmin = lazy(() => import('../../components/announce/AnnouncementsAdmin').then((m) => ({ default: m.AnnouncementsAdmin })))
 
 export type AdminKey =
-  | 'dashboard' | 'insights' | 'analytics' | 'graph' | 'users' | 'moderation' | 'conversations' | 'roles' | 'customRoles'
+  | 'powers' | 'dashboard' | 'insights' | 'analytics' | 'graph' | 'users' | 'moderation' | 'conversations' | 'roles' | 'customRoles'
   | 'site' | 'announce' | 'signups' | 'look' | 'rules' | 'ai' | 'safety' | 'system' | 'audit'
 
 interface Ctx {
@@ -62,6 +64,7 @@ interface PageDef { id: string; label: string; icon: IconName }
 
 const PAGES: PageDef[] = [
   { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'powers', label: 'Your powers', icon: 'crown' },
   { id: 'people', label: 'People & roles', icon: 'users' },
   { id: 'safety', label: 'Safety', icon: 'flag' },
   { id: 'chats', label: 'All chats', icon: 'chat' },
@@ -80,6 +83,7 @@ const TABS: TabDef[] = [
   { key: 'insights', label: 'Insights', page: 'home', hint: 'Engagement, retention, moderation load and AI provider health', visible: (m) => can(m, 'view_dashboard'), render: () => E(<InsightsTab />) },
   { key: 'analytics', label: 'Activity charts', page: 'home', hint: 'People, chats and messages over time', visible: (m) => can(m, 'view_analytics'), render: (c) => E(<AnalyticsTab me={c.me} focus={null} onFocusConsumed={() => {}} />) },
   { key: 'graph', label: 'Who talks to whom', page: 'home', hint: 'Counts only; every view is logged', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
+  { key: 'powers', label: 'Your powers', page: 'powers', hint: 'Only you have these', visible: (m) => m.role === 'owner', render: (c) => <PowersPage openUser={c.openUser} /> },
   { key: 'users', label: 'Find people', page: 'people', hint: 'Search someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
   { key: 'roles', label: 'What roles can do', page: 'people', hint: 'Turn powers on or off for each role', visible: (m) => (m.role === 'owner' || m.role === 'admin') && can(m, 'view_users'), render: (c) => E(<RolesTab me={c.me} onDirtyChange={c.setDirty} />) },
   { key: 'customRoles', label: 'Custom roles', page: 'people', hint: 'Badges, colours, extra powers, perks and profile stats', visible: (m) => can(m, 'manage_custom_roles'), render: (c) => E(<CustomRolesTab me={c.me} onDirtyChange={c.setDirty} />) },
@@ -87,9 +91,9 @@ const TABS: TabDef[] = [
   { key: 'moderation', label: 'Reports inbox', page: 'safety', hint: 'Reports, flags, hidden messages and name approvals', visible: (m) => can(m, 'review_flags'), render: (c) => <Reports me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} onOpenChat={c.hasKey('conversations') ? c.openChat : undefined} /> },
   { key: 'rules', label: 'Filters & strikes', page: 'safety', hint: 'Word filters, blocklist, strikes and automatic penalties, @handle changes', visible: (m) => can(m, 'manage_blocklist') || can(m, 'manage_settings'), render: (c) => (<>{SETTINGS('rules')(c)}{can(c.me, 'manage_blocklist') && (<>{gap}{E(<SevereFilterAdmin me={c.me} />)}{gap}{E(<SpamFilterAdmin me={c.me} />)}{gap}{E(<BlocklistTab />)}</>)}</>) },
   { key: 'ai', label: 'AI moderation', page: 'safety', hint: 'Providers, keys, scan mode and image scanning', visible: (m) => can(m, 'manage_ai'), render: SETTINGS('ai') },
-  { key: 'conversations', label: 'All conversations', page: 'chats', hint: 'Every DM and group on the site: filter, read a transcript or watch live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => (<>{E(<ChatLimitAdmin me={c.me} />)}{gap}{E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />)}</>) },
-  { key: 'site', label: 'Emergency switches', page: 'site', hint: 'Lock the site, switch single features off, database budget', visible: (m) => can(m, 'manage_settings'), render: (c) => <SitePage me={c.me} go={c.go} hasKey={c.hasKey} onDirtyChange={c.setDirty} /> },
-  { key: 'announce', label: 'Announcements', page: 'site', hint: 'Banners, pop-ups and the login notice', visible: (m) => can(m, 'broadcast') || can(m, 'manage_settings'), render: (c) => (<><AnnouncePage />{gap}{can(c.me, 'broadcast') && E(<AnnouncementsAdmin />)}{can(c.me, 'manage_settings') && (<>{gap}{SETTINGS('announce')(c)}</>)}</>) },
+  { key: 'conversations', label: 'All conversations', page: 'chats', hint: 'Every DM and group on the site: filter, read a transcript or watch live (every view is logged)', visible: (m) => can(m, 'view_conversations'), render: (c) => (<>{E(<ConversationsTab me={c.me} focusId={c.focusConversation} onFocusConsumed={c.consumeConversation} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />)}{gap}{E(<ChatLimitAdmin me={c.me} />)}</>) },
+  { key: 'site', label: 'Emergency switches', page: 'site', hint: 'Lock the site, switch single features off, database budget', visible: (m) => can(m, 'site_control'), render: (c) => <SitePage go={c.go} hasKey={c.hasKey} onDirtyChange={c.setDirty} /> },
+  { key: 'announce', label: 'Announcements', page: 'site', hint: 'Posts, the banner at the top and the login notice', visible: (m) => can(m, 'broadcast') || can(m, 'manage_settings'), render: (c) => (<>{can(c.me, 'broadcast') && E(<AnnouncementsAdmin />)}{can(c.me, 'manage_settings') && (<>{gap}{SETTINGS('announce')(c)}</>)}</>) },
   { key: 'signups', label: 'Who can join', page: 'site', hint: 'Sign-up rules and invite codes', visible: (m) => can(m, 'manage_invites'), render: (c) => (<>{SETTINGS('signups')(c)}{gap}{E(<InvitesTab />)}</>) },
   { key: 'look', label: 'Themes & media', page: 'site', hint: 'Site name and colours, themes and grants, custom emoji, GIFs, voice clean-up', visible: (m) => can(m, 'manage_settings') || can(m, 'manage_ai') || can(m, 'delete_messages'), render: (c) => (<>{SETTINGS('look')(c)}{can(c.me, 'manage_ai') && (<>{gap}{E(<KlipyKeyField />)}</>)}</>) },
   { key: 'audit', label: 'Staff action log', page: 'logs', hint: 'Every staff action, filterable, with undo', visible: (m) => can(m, 'view_audit'), render: (c) => <AuditPage me={c.me} /> },
@@ -117,6 +121,7 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
   const [tab, setTab] = useState<AdminKey>(() => (tabs.find((t) => t.key === initialTab)?.key ?? tabs[0]?.key ?? 'dashboard'))
   const [drawerUser, setDrawerUser] = useState<number | null>(initialUserId ?? null)
   const [focusConv, setFocusConv] = useState<number | null>(null)
+  const waiting = useStaffWaiting()
   const [openFlags, setOpenFlags] = useState<number | null>(null)
   const [confirm, setConfirm] = useState<null | { next: () => void }>(null)
   const dirty = useRef(false)
@@ -142,49 +147,14 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
     return () => window.removeEventListener('beforeunload', onBefore)
   }, [])
   const guard = useCallback((next: () => void) => { if (dirty.current) setConfirm({ next }); else next() }, [])
-  // Each page is one long scroll: its parts are stacked sections, the chips/nav jump between them, and the
-  // highlighted part follows your scroll position.
+  // One part at a time: it opens at its top and only that part loads its data.
   const mainRef = useRef<HTMLElement>(null)
-  const spyLock = useRef(0)
-  const pendingScroll = useRef<AdminKey | null>(null)
-  const pageOf = useCallback((k: AdminKey) => tabs.find((t) => t.key === k)?.page, [tabs])
-  const scrollToSec = useCallback((k: AdminKey, smooth: boolean) => {
-    const main = mainRef.current
-    if (!main) return
-    const first = tabs.find((t) => t.page === pageOf(k))?.key === k
-    const el = main.querySelector<HTMLElement>(`[data-sec="${k}"]`)
-    const bar = main.querySelector<HTMLElement>('.adm-secbar')?.offsetHeight ?? 0
-    const top = first || !el ? 0 : el.offsetTop - bar - 8
-    spyLock.current = performance.now() + (smooth ? 900 : 150)
-    main.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' })
-  }, [tabs, pageOf])
-  const show = useCallback((k: AdminKey) => {
-    if (pageOf(k) === pageOf(tab)) { setTab(k); scrollToSec(k, true); return }
-    guard(() => { pendingScroll.current = k; setTab(k) })
-  }, [pageOf, tab, scrollToSec, guard])
+  const show = useCallback((k: AdminKey) => { if (k !== tab) guard(() => setTab(k)) }, [tab, guard])
   const go = useCallback((key: string) => {
     const k = ALIASES[key] ?? (key as AdminKey)
-    if (!tabs.some((t) => t.key === k)) return
-    show(k)
+    if (tabs.some((t) => t.key === k)) show(k)
   }, [tabs, show])
-  // A new page opens at its top, or at the part that was asked for.
-  useLayoutEffect(() => {
-    if (pendingScroll.current !== tab) return
-    pendingScroll.current = null
-    scrollToSec(tab, false)
-  }, [tab, scrollToSec])
-  const onMainScroll = () => {
-    const main = mainRef.current
-    if (!main || performance.now() < spyLock.current) return
-    const bar = main.querySelector<HTMLElement>('.adm-secbar')?.offsetHeight ?? 0
-    const secs = [...main.querySelectorAll<HTMLElement>('[data-sec]')]
-    if (secs.length < 2) return
-    const atEnd = main.scrollTop + main.clientHeight >= main.scrollHeight - 4
-    let cur = secs[0].dataset.sec as AdminKey
-    for (const el of secs) if (el.offsetTop - bar - 24 <= main.scrollTop) cur = el.dataset.sec as AdminKey
-    if (atEnd) cur = secs[secs.length - 1].dataset.sec as AdminKey
-    if (cur !== tab) setTab(cur)
-  }
+  useLayoutEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [tab])
   const hasKey = useCallback((key: string) => tabs.some((t) => t.key === (ALIASES[key] ?? key)), [tabs])
   const canDrawer = can(me, 'view_users')
   const openUser = useCallback((id: number) => { if (canDrawer) setDrawerUser(id) }, [canDrawer])
@@ -233,24 +203,23 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
             return (
               <div key={p.id} style={{ display: 'contents' }}>
                 <NavBtn def={first} icon={p.icon} label={p.label} selected={pageActive} current={pageActive && !multi} onClick={() => { if (!pageActive) go(first.key) }}
-                  count={inPage.some((t) => t.key === 'moderation') ? openFlags : null} pageId={multi ? p.id : undefined} />
+                  count={inPage.some((t) => t.key === 'moderation') ? openFlags : first.key === 'powers' ? waiting : null} pageId={multi ? p.id : undefined} />
                 {multi && pageActive && inPage.map((t) => <NavBtn key={t.key} def={t} sub label={t.label} selected={tab === t.key} current={tab === t.key} onClick={() => go(t.key)} />)}
               </div>
             )
           })}
         </nav>
 
-        <main className="adm-main" role="tabpanel" id="admin-panel" tabIndex={-1} ref={mainRef} onScroll={onMainScroll}>
+        <main className="adm-main" role="tabpanel" id="admin-panel" tabIndex={-1} ref={mainRef}>
           {active ? (() => {
             const page = PAGES.find((p) => p.id === active.page)
             const parts = tabs.filter((t) => t.page === active.page)
-            const at = parts.findIndex((t) => t.key === tab)
             return (
               <>
                 <header className="adm-page-head">
                   <div>
-                    <h2 className="admin-page-title">{parts.length > 1 ? page?.label : active.label}</h2>
-                    {parts.length === 1 && <p>{active.hint}</p>}
+                    <h2 className="admin-page-title">{active.label}</h2>
+                    <p>{active.hint}</p>
                   </div>
                   <span className="adm-only-narrow"><IconButton label="Close admin" onClick={requestClose}><Icon name="close" /></IconButton></span>
                 </header>
@@ -261,14 +230,11 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
                     ))}
                   </div>
                 )}
-                {parts.map((t, i) => (
-                  <LazySection key={t.key} id={t.key} rootRef={mainRef} force={i <= at} single={parts.length === 1}>
-                    {parts.length > 1 && <div className="adm-sec-head"><h3>{t.label}</h3><p className="adm-sub">{t.hint}</p></div>}
-                    <ErrorBoundary label={`The ${t.label} part`} resetKey={t.key}>
-                      <Suspense fallback={<p className="adm-sub">Loading...</p>}>{t.render(ctx)}</Suspense>
-                    </ErrorBoundary>
-                  </LazySection>
-                ))}
+                <section className="adm-sec" key={active.key} data-sec={active.key} aria-label={active.label}>
+                  <ErrorBoundary label={`The ${active.label} part`} resetKey={active.key}>
+                    <Suspense fallback={<p className="adm-sub">Loading...</p>}>{active.render(ctx)}</Suspense>
+                  </ErrorBoundary>
+                </section>
               </>
             )
           })() : (
@@ -293,24 +259,6 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
         </Dialog>
       </div>
     </ToastProvider>
-  )
-}
-
-/** A page part that mounts (and loads its data) only once it is near the screen, or when it was asked for. */
-function LazySection({ id, rootRef, force, single, children }: { id: string; rootRef: React.RefObject<HTMLElement | null>; force: boolean; single: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLElement>(null)
-  const [seen, setSeen] = useState(force)
-  useEffect(() => { if (force) setSeen(true) }, [force])
-  useEffect(() => {
-    if (seen || !ref.current || typeof IntersectionObserver === 'undefined') { if (typeof IntersectionObserver === 'undefined') setSeen(true); return }
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setSeen(true) }, { root: rootRef.current, rootMargin: '800px 0px' })
-    io.observe(ref.current)
-    return () => io.disconnect()
-  }, [seen, rootRef])
-  return (
-    <section ref={ref} className={`adm-sec${single ? ' is-single' : ''}`} data-sec={id} aria-label={id} style={seen ? undefined : { minHeight: 320 }}>
-      {seen ? children : null}
-    </section>
   )
 }
 

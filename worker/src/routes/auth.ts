@@ -13,6 +13,7 @@ import { bannedDeviceFresh, requestDeviceIds, noteBlockedAttempt, DEVICE_BANNED_
 import { emitConversationRefresh, disconnectUser, emitToUsers, conversationMemberIds } from '../hub';
 import { recordReferral } from '../referrals';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
+import { REQUEST_TTL_MS } from '../approvals';
 import { usernameSchema } from '../validation';
 import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
 import { wakeAccountPurge } from '../hub'; // ---- account purge ----
@@ -30,6 +31,7 @@ const registerSchema = z.object({
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(1).max(40).optional(),
   inviteCode: z.string().trim().max(64).optional(),
+  avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), // the colour picked while signing up
   ref: z.string().trim().toLowerCase().max(16).optional(), // a member's invite link code; a bad one is ignored
 });
 const loginSchema = z.object({
@@ -50,7 +52,7 @@ const getDummyHash = () => (dummyHash ??= hashPassword(crypto.randomUUID()));
 
 /** Best-effort per-isolate fixed-window limiter (Workers have no shared memory; each isolate counts on its own). */
 const hits = new Map<string, { n: number; reset: number }>();
-function rateLimit(c: Ctx, bucket: 'login' | 'sensitive' | 'register', limit: number, message: string) {
+function rateLimit(c: Ctx, bucket: 'login' | 'sensitive' | 'register' | 'handle', limit: number, message: string) {
   if ((c.env as any).DISABLE_RATE_LIMIT === '1') return;
   const nowMs = Date.now();
   const windowMs = 15 * 60 * 1000;
@@ -88,38 +90,58 @@ async function refundInvite(db: D1Database, code: string) {
   await run(db, 'UPDATE invites SET uses = uses - 1 WHERE code = ? AND uses > 0', code);
 }
 
+// GET /api/auth/handle/:name -> { free, suggestion? } while someone types a handle on the sign-up screen. Two indexed reads
+// at most. It says nothing the sign-up answer does not already say, and past the limit it just stops answering (null).
+r.get('/handle/:name', async (c) => {
+  const name = c.req.param('name');
+  if (!usernameSchema.safeParse(name).success) return c.json({ free: false, suggestion: null });
+  try { rateLimit(c, 'handle', 400, ''); } catch { return c.json({ free: null, suggestion: null }); }
+  const db = c.env.DB;
+  if (!(await first(db, 'SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', name))) return c.json({ free: true, suggestion: null });
+  const stem = name.slice(0, 20).replace(/_+$/, '');
+  const tries = Array.from({ length: 5 }, (_, i) => `${stem}${i < 2 ? '_' : ''}${10 + (crypto.getRandomValues(new Uint32Array(1))[0] % (i < 3 ? 90 : 900))}`);
+  const taken = new Set((await all<{ u: string }>(db, `SELECT username AS u FROM users WHERE username IN (${tries.map(() => '?').join(',')})`, ...tries)).map((x) => x.u.toLowerCase()));
+  return c.json({ free: false, suggestion: tries.find((t) => !taken.has(t.toLowerCase())) ?? null });
+});
+
 // POST /api/auth/register
 // registration_mode: 'open' (anyone), 'invite' (needs a valid inviteCode), 'closed'. The first account is always allowed
 // and becomes the owner; its invite code (if any) is ignored.
 r.post('/register', async (c) => {
   // Its own, roomier bucket: a whole school or household can share one IP.
   rateLimit(c, 'register', 40, 'Too many sign-ups from this network, please try again in 15 minutes');
-  const { username, password, displayName, inviteCode, ref } = await body(c, registerSchema);
+  const { username, password, displayName, inviteCode, ref, avatarColor: picked } = await body(c, registerSchema);
   const db = c.env.DB;
-  if (await first(db, 'SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', username)) {
+  // Independent checks go out together; the answers are still looked at in the same order.
+  const deviceId = ensureDevice(c);
+  const [taken, anyone, openMode, ban, blockedBy] = await Promise.all([
+    first(db, 'SELECT 1 AS x FROM users WHERE username = ? COLLATE NOCASE', username),
+    first(db, 'SELECT 1 AS x FROM users LIMIT 1'), getSetting(c.env, 'registration_mode'),
+    bannedDeviceFresh(db, [deviceId, ...requestDeviceIds(c)]), blockingAccountFor(db, deviceId),
+  ]);
+  if (taken) {
     throw new HttpError(409, 'Username is already taken');
   }
-  const isFirst = !(await first(db, 'SELECT 1 AS x FROM users LIMIT 1'));
-  const mode = isFirst ? 'open' : await getSetting(c.env, 'registration_mode');
+  const isFirst = !anyone;
+  const mode = isFirst ? 'open' : openMode;
   if (!isFirst && mode === 'closed') {
     throw new HttpError(403, 'Registration is currently closed');
   }
   // Device bans: no new accounts from a device while an account used on it is banned or suspended.
-  const deviceId = ensureDevice(c);
   // ---- device ban ---- (owner blocked this device outright)
-  const devBan = isFirst ? null : await bannedDeviceFresh(db, [deviceId, ...requestDeviceIds(c)]);
+  const devBan = isFirst ? null : ban;
   if (devBan) {
     await noteBlockedAttempt(db, devBan, 'register', null, { username });
     throw new HttpError(403, DEVICE_BANNED_MESSAGE, { deviceBlocked: true });
   }
-  const blocker = isFirst ? null : await blockingAccountFor(db, deviceId);
+  const blocker = isFirst ? null : blockedBy;
   if (blocker != null) {
     await audit(c.env, null, 'device.signup_blocked', 'user', blocker, { username });
     throw new HttpError(403, DEVICE_BLOCKED_MESSAGE);
   }
   await assertNameAllowed(c.env, username, displayName ?? username); // ---- name holds ---- 400 "Pick a different name"
   const passwordHash = await hashPassword(password);
-  const avatarColor = AVATAR_PICK();
+  const avatarColor = picked?.toLowerCase() ?? AVATAR_PICK();
   let consumedInvite: string | null = null;
   if (!isFirst && mode === 'invite') {
     consumedInvite = inviteCode ? await consumeInvite(db, inviteCode) : null;
@@ -217,7 +239,12 @@ r.get('/me', requireAuth, async (c) => {
   // Session refresh: throttled to one write per device+user per day (and per isolate memo), after the response.
   later(c, linkDevice(c.env.DB, ensureDevice(c), me.id));
   // ---- announcements ---- latest id for the unread dot (cached per isolate, see routes/announcements.ts)
-  return c.json({ user: toMe(me, await online(c), await permissionsFor(c.env, me)), latestAnnouncementId: await latestAnnouncementId(c.env) });
+  // ---- owner powers ---- how many staff requests wait for the owner's yes (one indexed count, for the owner only)
+  const [on, perms, latest, waiting] = await Promise.all([
+    online(c), permissionsFor(c.env, me), latestAnnouncementId(c.env),
+    me.role === 'owner' ? first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM staff_requests WHERE status = 'waiting' AND created_at > ?", Date.now() - REQUEST_TTL_MS) : null,
+  ]);
+  return c.json({ user: toMe(me, on, perms), latestAnnouncementId: latest, ...(waiting?.n ? { staffWaiting: waiting.n } : {}) });
 });
 
 // POST /api/auth/change-password

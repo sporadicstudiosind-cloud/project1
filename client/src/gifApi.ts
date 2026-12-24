@@ -1,3 +1,4 @@
+import { metaOnce } from './metaOnce'
 import { useEffect, useState } from 'react'
 import { req } from './api'
 
@@ -45,9 +46,8 @@ export function gifAttachment(gif: Gif) {
 let gifsPromise: Promise<boolean> | null = null
 export function gifsEnabled(): Promise<boolean> {
   if (!gifsPromise) {
-    gifsPromise = fetch('/api/meta', { headers: { Accept: 'application/json' } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m) => m?.gifsEnabled === true)
+    gifsPromise = metaOnce()
+      .then((m) => m.gifsEnabled === true)
       .catch(() => false)
   }
   return gifsPromise

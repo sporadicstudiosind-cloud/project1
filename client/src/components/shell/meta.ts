@@ -1,3 +1,4 @@
+import { metaOnce } from '../../metaOnce'
 import { useSyncExternalStore } from 'react'
 import type { Conversation } from '../../types'
 
@@ -133,12 +134,17 @@ function commit(next: ServerMeta): void {
   listeners.forEach((l) => l())
 }
 
+let asked = false // the first answer is the one the page already asked for
 /** Fetches /api/meta and applies it. Resolves to the new settings, or null when the server is unreachable. */
 export async function refreshServerMeta(): Promise<ServerMeta | null> {
   try {
-    const res = await fetch('/api/meta', { headers: { Accept: 'application/json' }, cache: 'no-store' })
-    if (!res.ok) return null
-    const next = normalize(await res.json())
+    let raw: unknown
+    if (asked) {
+      const res = await fetch('/api/meta', { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      if (!res.ok) return null
+      raw = await res.json()
+    } else { asked = true; raw = await metaOnce() }
+    const next = normalize(raw)
     commit(next)
     return next
   } catch {

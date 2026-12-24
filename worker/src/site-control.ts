@@ -71,8 +71,8 @@ const OPEN_PATHS = (p: string) => p.startsWith('/api/auth/') || p === '/api/meta
 async function staffRequest(c: Context<AppEnv>): Promise<boolean> {
   const payload = await verifyToken(c.env, tokenFromRequest(c as any));
   if (!payload) return false;
-  const u = await first<{ role: string; token_version: number; banned_at: number | null }>(c.env.DB, 'SELECT role, token_version, banned_at FROM users WHERE id = ?', payload.sub);
-  return !!u && !u.banned_at && payload.tv === (u.token_version ?? 0) && isStaff(u.role);
+  const u = await first<{ role: string; token_version: number; banned_at: number | null; powers_frozen_at: number | null }>(c.env.DB, 'SELECT role, token_version, banned_at, powers_frozen_at FROM users WHERE id = ?', payload.sub);
+  return !!u && !u.banned_at && (u.powers_frozen_at == null || u.role === 'owner') && payload.tv === (u.token_version ?? 0) && isStaff(u.role);
 }
 
 export function restingResponse(c: Context<AppEnv>, message: string) {

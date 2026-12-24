@@ -5,14 +5,15 @@
 import { queuePrefsSync } from '../../prefsQueue' // ---- prefs ----
 
 export type Density = 'comfortable' | 'compact'
-export type FontSize = 'S' | 'M' | 'L'
+export type FontSize = 'S' | 'M' | 'L' | 'XL'
+export interface Look { accent: string | null; bubble: 'round' | 'soft' | 'square'; font: 'default' | 'round' | 'serif' | 'mono' }
 
 const KEY_DENSITY = 'sillychat-density'
 const KEY_FONT_SIZE = 'sillychat-font-size'
 const KEY_REDUCE_MOTION = 'sillychat-reduce-motion'
 
 /** Multipliers for --font-scale. Applied with CSS zoom on the app shell (see settings.css). */
-export const FONT_SCALE: Record<FontSize, number> = { S: 0.92, M: 1, L: 1.15 }
+export const FONT_SCALE: Record<FontSize, number> = { S: 0.92, M: 1, L: 1.15, XL: 1.3 }
 
 function readStored(key: string): string | null {
   try {
@@ -37,7 +38,27 @@ export function getDensity(): Density {
 
 export function getFontSize(): FontSize {
   const v = readStored(KEY_FONT_SIZE)
-  return v === 'S' || v === 'L' ? v : 'M'
+  return v === 'S' || v === 'L' || v === 'XL' ? v : 'M'
+}
+
+const KEY_LOOK = 'sillychat-look'
+export const DEFAULT_LOOK: Look = { accent: null, bubble: 'round', font: 'default' }
+export function getLook(): Look {
+  try {
+    const v = JSON.parse(readStored(KEY_LOOK) ?? '{}') as Partial<Look>
+    return {
+      accent: typeof v.accent === 'string' && /^#[0-9a-f]{6}$/.test(v.accent) ? v.accent : null,
+      bubble: v.bubble === 'soft' || v.bubble === 'square' ? v.bubble : 'round',
+      font: v.font === 'round' || v.font === 'serif' || v.font === 'mono' ? v.font : 'default',
+    }
+  } catch { return DEFAULT_LOOK }
+}
+/** Accent, bubble shape and lettering. The theme code repaints on 'sillychat:look'. */
+export function setLook(patch: Partial<Look>): void {
+  writeStored(KEY_LOOK, JSON.stringify({ ...getLook(), ...patch }))
+  applyAppearance()
+  if ('accent' in patch) window.dispatchEvent(new Event('sillychat:look'))
+  queuePrefsSync(patch) // ---- prefs ----
 }
 
 /** null = follow the operating system's reduced-motion setting. */
@@ -68,6 +89,9 @@ export function applyAppearance(): void {
   const size = getFontSize()
   root.dataset.fontSize = size
   root.style.setProperty('--font-scale', String(FONT_SCALE[size]))
+  const look = getLook()
+  root.dataset.bubble = look.bubble
+  root.dataset.face = look.font
   root.dataset.reduceMotion = effectiveReduceMotion() ? 'true' : 'false'
 }
 

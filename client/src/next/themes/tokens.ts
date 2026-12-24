@@ -58,11 +58,29 @@ function art(id: string, seed: Seed, scheme: Scheme): TokenMap {
   return artTokens(id, { a: mix(bg, accent, s), b: mix(bg, a2, s + 0.04), c: mix(bg, a3, s + 0.1) }, { a: mix(bg, g1, h), b: mix(bg, g2, h + 0.06), c: mix(bg, g1, h + 0.16) })
 }
 
+/** Turns the hue of a colour (degrees), keeping how light and strong it is. Used for the partners of a chosen accent. */
+function turn(h: string, deg: number): string {
+  const [r, g, b] = hex(h).map((v) => v / 255); const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min
+  if (!d) return h
+  const s = d / (1 - Math.abs(2 * l - 1)); let H = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  H = ((H * 60 + deg) % 360 + 360) % 360
+  const f = (n: number) => { const k = (n + H / 30) % 12; return (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255 }
+  return toHex([f(0), f(8), f(4)])
+}
+/** A theme's colours rebuilt around the person's own accent. It is nudged until buttons stand out from the surface. */
+function withAccent(seed: Seed, own: string, scheme: Scheme): Seed {
+  const [bg, surface, text, , , , g1, g2] = seed
+  const dark = scheme === 'dark'
+  const accent = reach(own, dark ? '#ffffff' : '#000000', surface, dark ? 3 : 3.1)
+  return [bg, surface, text, accent, turn(accent, 42), turn(accent, -48), mix(g1, accent, dark ? 0.4 : 0.3), mix(g2, turn(accent, 42), 0.3)]
+}
+
 const cache = new Map<string, TokenMap>()
 /** Token overrides for a theme + scheme. Only artwork for the default OG theme (the design-system colours already are OG). */
-export function tokensFor(id: string, scheme: Scheme): TokenMap {
+export function tokensFor(id: string, scheme: Scheme, accent: string | null = null): TokenMap {
   const def = THEME_BY_ID[id]
   if (!def) return {}
+  if (accent) { const seed = withAccent(scheme === 'dark' ? def.dark : def.light, accent, scheme); return { ...buildTokens(seed, scheme), ...art(id, seed, scheme) } }
   const key = id + scheme
   let t = cache.get(key)
   if (!t) { const seed = scheme === 'dark' ? def.dark : def.light; t = { ...(id === DEFAULT_THEME_ID ? {} : buildTokens(seed, scheme)), ...art(id, seed, scheme) }; cache.set(key, t) }

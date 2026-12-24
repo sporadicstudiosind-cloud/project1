@@ -25,9 +25,9 @@ test('invite link, sign-up, credits and shop', async ({ browser }) => {
   expect(b.url()).not.toContain('i=');
   await b.waitForTimeout(800); await shot(b, 'signup-phone');
   const name = usernameFor('inv', uniq());
-  await b.getByTestId('auth-displayname').fill('Newbie'); await b.getByTestId('auth-next').click();
-  await b.getByTestId('auth-username').fill(name); await b.getByTestId('auth-next').click();
-  await b.getByTestId('auth-password').fill(PASSWORD); await b.getByTestId('auth-next').click();
+  await b.getByTestId('auth-displayname').fill('Newbie');
+  await b.getByTestId('auth-username').fill(name);
+  await b.getByTestId('auth-password').fill(PASSWORD);
   await b.getByTestId('auth-submit').click();
   await expect(b.getByTestId('invited-by')).toBeVisible();
   await b.waitForTimeout(800); await shot(b, 'home-phone');

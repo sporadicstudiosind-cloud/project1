@@ -100,6 +100,8 @@ export interface Conversation {
   lastMessage: Message | null
   unreadCount: number
   muted: boolean
+  /** The owner locked it: everyone reads and reacts, only the owner and admins write. */
+  readOnly?: boolean
   myRole: MemberRole
   /** The global "Suggestion box" everyone is in (no member list, cannot be left). */
   isGlobal?: boolean
@@ -440,6 +442,10 @@ export interface Me {
   permissions?: string[]
   /** The base role's permissions alone (no custom roles). Some powers need them from the role, e.g. deleting files. */
   basePermissions?: string[]
+  /** The owner paused this account's staff powers. */
+  powersFrozen?: boolean
+  /** Powers lent by the owner, until a time (epoch ms). */
+  loans?: { perm: string; until: number }[]
 }
 // ---- end v4:CLIENT-ADMIN ----
 
@@ -448,7 +454,11 @@ export interface AccountPrefs {
   mode?: 'system' | 'light' | 'dark'
   chatBg?: 'none' | 'dots' | 'grid' | 'waves' | 'confetti' | 'glow' | 'stripes'
   density?: 'comfortable' | 'compact'
-  fontSize?: 'S' | 'M' | 'L'
+  fontSize?: 'S' | 'M' | 'L' | 'XL'
+  /** My own accent colour (#rrggbb) over any theme; null = the theme's. */
+  accent?: string | null
+  bubble?: 'round' | 'soft' | 'square'
+  font?: 'default' | 'round' | 'serif' | 'mono'
   /** null = follow the operating system. */
   reduceMotion?: boolean | null
   /** 1.5 graphics level and ULTRA effect. */

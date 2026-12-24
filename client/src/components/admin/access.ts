@@ -94,19 +94,19 @@ export function assignableRoles(actor: UserRole): UserRole[] {
  * Someone acting through custom roles reaches plain users only (the server also checks that the target's highest custom
  * role is below theirs).
  */
-export function canActOn(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[] }, target: { id: number; role: UserRole }, self = me.id === target.id): boolean {
+export function canActOn(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[]; loans?: unknown[] }, target: { id: number; role: UserRole }, self = me.id === target.id): boolean {
   if (self) return false
-  return outranks(me.role, target.role) || (!!me.customRoles?.length && target.role === 'user')
+  return outranks(me.role, target.role) || ((!!me.customRoles?.length || !!me.loans?.length) && target.role === 'user')
 }
 
 /** Staff powers over a message: the permission, plus the author ranking below you (your own and the owner's reach aside). */
-export function canModerate(me: Pick<Me, 'id' | 'role' | 'permissions'> & { customRoles?: unknown[] }, author: { id: number; role?: UserRole } | null | undefined, key: string): boolean {
+export function canModerate(me: Pick<Me, 'id' | 'role' | 'permissions'> & { customRoles?: unknown[]; loans?: unknown[] }, author: { id: number; role?: UserRole } | null | undefined, key: string): boolean {
   if (!can(me, key)) return false
   return me.role === 'owner' || !author || author.id === me.id || canActOn(me, { id: author.id, role: author.role ?? 'user' })
 }
 
 /** Explanation for a target the actor may not act on, or null when allowed. */
-export function hierarchyReason(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[] }, target: { id: number; role: UserRole }): string | null {
+export function hierarchyReason(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[]; loans?: unknown[] }, target: { id: number; role: UserRole }): string | null {
   if (me.id === target.id) return 'You cannot do this to your own account here.'
   if (target.role === 'owner') return 'The owner account cannot be changed from here.'
   if (!canActOn(me, target)) return 'Only accounts below your role can be changed here.'

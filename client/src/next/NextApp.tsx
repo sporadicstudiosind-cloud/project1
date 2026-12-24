@@ -38,6 +38,7 @@ import { HomeFeed } from './shell/HomeFeed'
 import { UserBar } from './shell/UserBar'
 import { AlertsPage, leaveChat, PhoneTabs, YouPage, type PhoneTab } from './shell/PhoneShell'
 import { isPhone, usePhoneKeyboard } from '../backstack'
+import { useStaffWaiting } from '../staffWaiting'
 import { useApplyTheme, storedThemeId, loadThemeState, themeGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
 import { startMotion } from './motion'
 
@@ -175,6 +176,7 @@ export default function NextApp({ me }: { me: Me }) {
   useEffect(startMotion, [])
   useEffect(() => warmLater(WARM), [])
   const blocked = other ? state.blockedIds.includes(other.id) : false
+  const waiting = useStaffWaiting()
   const showAdmin = hasConsoleSections(me)
 
   // Collapse animates the main pane with a transform only (see shell.css); remember that a change happened.
@@ -190,12 +192,13 @@ export default function NextApp({ me }: { me: Me }) {
       <div className="nx-root ds-root" data-collapsed={collapsed ? '' : undefined} data-mobile={mobile ? '' : undefined} style={sideW && !mobile ? { ['--nx-side' as string]: `${sideW}px` } : undefined}>
         <AnnouncementBanner />
         <ViewAsBanner />
+        {me.powersFrozen && me.role !== 'user' && <div className="nx-banner nx-banner--paused" role="status" data-testid="powers-paused">The owner has paused your staff powers for now. Everything else works as usual.</div>}
         <div className="nx-shell" data-view={view} data-from={from} data-go={go}>
           <div className={`nx-nav${mobile ? ' is-page' : ''}`} inert={mobile && view !== 'chats'}>
             <div className="nx-sidebar" data-collapsed={collapsed ? '' : undefined} inert={collapsed}>
               <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => undefined} phone={mobile}
                 onHome={leaveChat} homeActive={!active}
-                showAdmin={showAdmin} adminCount={can(me, 'review_flags') ? flags : 0} onAdmin={() => setDialog({ kind: 'admin' })} />
+                showAdmin={showAdmin} adminCount={(can(me, 'review_flags') ? flags : 0) + (me.role === 'owner' ? waiting : 0)} onAdmin={() => setDialog({ kind: 'admin' })} />
               {!mobile && !collapsed && <ResizeEdge edge="right" className="nx-side-edge" label="Resize chat list" measure={() => sideW ?? 312} onWidth={setSideW} />}
               {!mobile && <UserBar me={me} onSettings={(t) => openSettings(t)} onNotifs={() => setDialog({ kind: 'notifs' })} />}
             </div>
@@ -225,7 +228,7 @@ export default function NextApp({ me }: { me: Me }) {
                 {active ? (
                   <ChatPane key={active.id} conversationId={active.id} />
                 ) : (
-                  <HomeFeed me={me} phone={mobile} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
+                  <HomeFeed me={me} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
                     if (a.kind === 'settings') openSettings(a.tab)
                     else if (a.kind === 'admin') setDialog({ kind: 'admin', tab: a.tab })
                     else if (a.kind === 'notifs' && mobile) setPhoneTab('alerts')

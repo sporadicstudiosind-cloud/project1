@@ -54,7 +54,7 @@ export interface AvatarProps { name: string; src?: string; size?: 'sm' | 'md' | 
 function hueOf(t: string): number { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360 }
 export function Avatar({ name, src, size = 'md', status, className, color, effect }: AvatarProps) {
   const [broken, setBroken] = useState(false)
-  const initials = name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('') || '?'
+  const initials = name.split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+/u, '')).filter(Boolean).slice(0, 2).map(w => [...w][0].toUpperCase()).join('') || [...name.trim()][0] || '?'
   const photo = !!src && !broken
   const h = hueOf(name)
   const a = color || `hsl(${h} 72% 58%)`

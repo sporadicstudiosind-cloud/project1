@@ -194,3 +194,10 @@
 [data-glass="off"] { --ds-blur: 0px; --ds-saturate: 100%; }
 /* lite motion means solid surfaces */
 [data-motion="lite"] { --ds-blur: 0px; --ds-saturate: 100%; }
+
+/* The person's own look (components/settings/appearance.ts): bubble shape and lettering. */
+:root[data-bubble='soft'] { --nx-bubble-r: 12px; }
+:root[data-bubble='square'] { --nx-bubble-r: 5px; }
+:root[data-face='round'] { --ds-font: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, Comfortaa, "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif; --ds-font-display: var(--ds-font); }
+:root[data-face='serif'] { --ds-font: Charter, "Bitstream Charter", "Sitka Text", Georgia, Cambria, "Noto Serif", serif; --ds-font-display: var(--ds-font); }
+:root[data-face='mono'] { --ds-font: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace; --ds-font-display: var(--ds-font); }

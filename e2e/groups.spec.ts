@@ -30,9 +30,9 @@ test('group link, joining, goals and removal', async ({ browser }) => {
     await p.goto(link);
     await expect(p.getByTestId('auth-group')).toContainText(groupName); expect(p.url()).not.toContain('g=');
     if (i === 0) { await p.waitForTimeout(500); await shot(p, 'group-signup'); }
-    await p.getByTestId('auth-displayname').fill(`Pal ${i}`); await p.getByTestId('auth-next').click();
-    await p.getByTestId('auth-username').fill(usernameFor(`pal${i}`, uniq())); await p.getByTestId('auth-next').click();
-    await p.getByTestId('auth-password').fill(PASSWORD); await p.getByTestId('auth-next').click();
+    await p.getByTestId('auth-displayname').fill(`Pal ${i}`);
+    await p.getByTestId('auth-username').fill(usernameFor(`pal${i}`, uniq()));
+    await p.getByTestId('auth-password').fill(PASSWORD);
     await p.getByTestId('auth-submit').click();
     await expect(p.getByText(`Pal ${i} joined with the group link`).last()).toBeVisible(); // lands in the group
   }

@@ -22,29 +22,30 @@ function Ring({ ratio }: { ratio: number }) {
 export function UsagePage({ embedded }: { me: Me; embedded: ReactNode }) {
   const u = useLoad(() => xApi.usage(), [])
   const d = u.data
-  const ratio = d && d.cap > 0 ? d.rowsReadToday / d.cap : 0
+  const read = d?.rowsReadToday ?? null
+  const ratio = d && read != null && d.cap > 0 ? read / d.cap : 0
   return (
     <div className="adm-stack">
       <Card title="Today's database budget" hint="Rows read count against the daily cap. It resets at the time shown, in your local time." actions={<Button size="sm" variant="secondary" onClick={u.reload}>Refresh</Button>}>
-        {u.missing ? <NotAvailable what="The usage meter" /> : u.error ? <Problem message={u.error} onRetry={u.reload} /> : !d ? <p className="adm-sub">Loading...</p> : (
+        {u.missing ? <NotAvailable what="The usage meter" /> : u.error ? <Problem message={u.error} onRetry={u.reload} /> : !d ? <p className="adm-sub">Loading...</p> : read == null ? <p className="adm-sub">Live numbers are off: the server has no Cloudflare analytics key. Usage still shows in the Cloudflare dashboard under D1.</p> : (
           <div className="adm-row" style={{ gap: 'var(--ds-space-6)', alignItems: 'center' }}>
             <Ring ratio={ratio} />
             <div className="adm-grid adm-grow">
-              <div className="adm-tile"><b>{num(d.rowsReadToday)}</b><span>rows read of {num(d.cap)}</span></div>
-              <div className="adm-tile"><b>{num(d.rowsWrittenToday)}</b><span>rows written</span></div>
+              <div className="adm-tile"><b>{num(read)}</b><span>rows read of {num(d.cap)}</span></div>
+              <div className="adm-tile"><b>{num(d.rowsWrittenToday ?? 0)}</b><span>rows written</span></div>
               <div className="adm-tile"><b>{fmtTime(d.resetAt)}</b><span>resets</span></div>
               {ratio >= 0.8 && <Chip tone={ratio >= 0.95 ? 'danger' : 'warn'}>{ratio >= 0.95 ? 'Almost out. The site may rest soon.' : 'Over 80% used. Heavy features may switch off.'}</Chip>}
             </div>
           </div>
         )}
       </Card>
-      {d && (
+      {d?.topQueries && (
         <Card title="Heaviest queries today" hint="The queries that read the most rows. Trim these first.">
           {d.topQueries.length === 0 ? <p className="adm-sub">Nothing recorded yet.</p> : (
             <table className="adm-table" data-testid="admin-top-queries">
               <thead><tr><th>Query</th><th style={{ textAlign: 'right' }}>Rows read</th><th style={{ textAlign: 'right' }}>Share</th></tr></thead>
               <tbody>{d.topQueries.map((q, i) => (
-                <tr key={i}><td className="adm-code">{q.query || '(unnamed query)'}{q.count ? <span className="adm-sub"> · run {num(q.count)}×</span> : null}</td><td style={{ textAlign: 'right' }}>{num(q.rowsRead)}</td><td style={{ textAlign: 'right' }}>{d.rowsReadToday ? Math.round((q.rowsRead / d.rowsReadToday) * 100) : 0}%</td></tr>
+                <tr key={i}><td className="adm-code">{q.query || '(unnamed query)'}{q.count ? <span className="adm-sub"> · run {num(q.count)}×</span> : null}</td><td style={{ textAlign: 'right' }}>{num(q.rowsRead)}</td><td style={{ textAlign: 'right' }}>{read ? Math.round((q.rowsRead / read) * 100) : 0}%</td></tr>
               ))}</tbody>
             </table>
           )}

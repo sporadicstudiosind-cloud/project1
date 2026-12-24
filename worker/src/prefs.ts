@@ -9,7 +9,11 @@ export const prefsSchema = z.object({
   mode: z.enum(['system', 'light', 'dark']),
   chatBg: z.enum(CHAT_BG_IDS),
   density: z.enum(['comfortable', 'compact']),
-  fontSize: z.enum(['S', 'M', 'L']),
+  fontSize: z.enum(['S', 'M', 'L', 'XL']),
+  // My own accent colour over any theme (null = the theme's), bubble shape and lettering.
+  accent: z.string().regex(/^#[0-9a-f]{6}$/).nullable(),
+  bubble: z.enum(['round', 'soft', 'square']),
+  font: z.enum(['default', 'round', 'serif', 'mono']),
   reduceMotion: z.boolean().nullable(),
   // 1.5: graphics level and ULTRA effect follow the account across devices.
   motion: z.enum(['lite', 'full', 'max']),

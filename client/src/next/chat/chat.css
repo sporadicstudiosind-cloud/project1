@@ -355,3 +355,6 @@
 .nx-root .ds-bubble .poll-card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 0 4px !important; min-width: min(270px, 66vw); color: inherit; }
 .nx-root .ds-bubble .poll-total, .nx-root .ds-bubble .poll-closed, .nx-root .ds-bubble .poll-meta { color: inherit; opacity: 0.88; }
 .nx-root .ds-bubble .poll-option { border-radius: calc(var(--nx-bubble-r, 20px) * 0.6); min-height: 40px; }
+
+/* The owner locked this chat. */
+.nx-readonly { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: var(--ds-radius-pill); color: var(--ds-text-muted); background: var(--ds-surface-2); font-size: var(--ds-text-sm); font-weight: var(--ds-weight-medium); }

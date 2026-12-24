@@ -18,6 +18,7 @@ import { bannerStyle } from './banner' // ---- prefs ----
 import './banner.css'
 import {
   changeNotifyLevel,
+  changeReadOnly,
   changeSlowMode,
   leaveGroup,
   notifyLevelOf,
@@ -69,7 +70,7 @@ function ChatSettings({ conv, slim }: { conv: Conversation; slim?: boolean }) {
   const canManage = canManageOf(conv) || role === 'owner' || role === 'admin' // site staff too, #general and the Suggestion box included
   const slowOptions = SLOW_OPTIONS.includes(slow) ? SLOW_OPTIONS : [...SLOW_OPTIONS, slow].sort((a, b) => a - b)
 
-  if (slim && (conv.type !== 'group' || (!canManage && slow === 0))) return null
+  if (slim && role !== 'owner' && (conv.type !== 'group' || (!canManage && slow === 0))) return null
   return (
     <section className="sp-section" aria-label="Chat settings">
       <div className="sp-section-title">Chat settings</div>
@@ -108,6 +109,13 @@ function ChatSettings({ conv, slim }: { conv: Conversation; slim?: boolean }) {
         ) : (
           slow > 0 && <div className="muted-text">Slow mode: one message every {slowLabel(slow)}.</div>
         ))}
+
+      {role === 'owner' && (
+        <label className="sp-field sp-check">
+          <input type="checkbox" checked={!!conv.readOnly} data-testid="read-only-toggle" onChange={(e) => void changeReadOnly(conv, e.target.checked)} />
+          <span><span className="label">Read-only</span> <span className="muted-text">Only you and admins can write here.</span></span>
+        </label>
+      )}
 
       {!slim && <div className="sp-toggles">
         {conv.globalKind !== 'general' && (

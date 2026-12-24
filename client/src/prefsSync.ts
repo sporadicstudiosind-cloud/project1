@@ -2,14 +2,16 @@
 import { getThemeSetting, setThemeSetting } from './theme'
 import { getChatBg, setChatBg } from './chatbg'
 import {
-  getDensity, getFontSize, getReduceMotionPref, setDensity, setFontSize, setReduceMotionPref,
+  DEFAULT_LOOK, getDensity, getFontSize, getLook, getReduceMotionPref, setDensity, setFontSize, setLook, setReduceMotionPref, type Look,
 } from './components/settings/appearance'
 import { queuePrefsSync, setPrefsSyncEnabled, withoutPrefsSync } from './prefsQueue'
 import type { AccountPrefs } from './types'
 
+const LOOK = ['accent', 'bubble', 'font'] as const
+
 function local(): Required<Omit<AccountPrefs, 'motion' | 'ultra' | 'homeWidgets'>> {
   return {
-    mode: getThemeSetting(), chatBg: getChatBg(), density: getDensity(), fontSize: getFontSize(), reduceMotion: getReduceMotionPref(),
+    mode: getThemeSetting(), chatBg: getChatBg(), density: getDensity(), fontSize: getFontSize(), reduceMotion: getReduceMotionPref(), ...getLook(),
   }
 }
 
@@ -26,6 +28,8 @@ export function applyAccountPrefs(prefs: AccountPrefs | undefined): void {
     if (p.density && p.density !== cur.density) setDensity(p.density)
     if (p.fontSize && p.fontSize !== cur.fontSize) setFontSize(p.fontSize)
     if (p.reduceMotion !== undefined && p.reduceMotion !== cur.reduceMotion) setReduceMotionPref(p.reduceMotion)
+    const look = Object.fromEntries(LOOK.filter((k) => p[k] !== undefined && p[k] !== cur[k]).map((k) => [k, p[k]])) as Partial<Look>
+    if (Object.keys(look).length) setLook(look)
   })
   setPrefsSyncEnabled(true)
   const seed: AccountPrefs = {}
@@ -34,6 +38,7 @@ export function applyAccountPrefs(prefs: AccountPrefs | undefined): void {
   if (p.density === undefined && cur.density !== 'comfortable') seed.density = cur.density
   if (p.fontSize === undefined && cur.fontSize !== 'M') seed.fontSize = cur.fontSize
   if (p.reduceMotion === undefined && cur.reduceMotion !== null) seed.reduceMotion = cur.reduceMotion
+  for (const k of LOOK) if (p[k] === undefined && cur[k] !== DEFAULT_LOOK[k]) Object.assign(seed, { [k]: cur[k] })
   if (Object.keys(seed).length) queuePrefsSync(seed)
 }
 

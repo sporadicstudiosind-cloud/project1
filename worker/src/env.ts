@@ -45,6 +45,7 @@ export interface UserRow {
   suspended_until: number | null; strikes: number; read_receipts: number; discoverable?: number; theme?: string | null; granted_themes?: string | null;
   prefs?: string | null; banner_color?: string | null; leaderboard_hidden?: number; // ---- prefs ----
   name_held_at?: number | null; name_held_reason?: string | null; name_locked?: number; verified_at?: number | null; // name holds / locks (0027)
+  powers_frozen_at?: number | null; lent_json?: string | null; // owner powers (0051, see permissions.ts)
   custom_roles_json?: string | null; // custom roles (see custom-roles.ts crCol); present when the query selected it
 }
 

@@ -6,7 +6,7 @@ import { Avatar, Button, Icon, Sheet, Tabs } from '../../ds'
 import { PushCard, usePushNudge } from './Nudge'
 import { openBringGroup } from './BringGroup'
 import { loadLoot, resetLoot } from '../../loot'
-import { inviteLink, loadReferrals, resetReferrals, useReferrals, type CreditsTab } from '../../invite'
+import { ensureReferrals, inviteLink, loadReferrals, resetReferrals, useReferrals, type CreditsTab } from '../../invite'
 import { socket } from '../../socket'
 import type { Me, PublicUser } from '../../types'
 import { toast } from '../../ui'
@@ -59,7 +59,7 @@ export function InviteCard({ onOpen }: { onOpen: () => void }) {
   const r = useReferrals()
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1' } catch { return false } })
   const push = usePushNudge()
-  useEffect(() => { void loadReferrals().catch(() => undefined) }, [])
+  useEffect(() => { void ensureReferrals(60_000).catch(() => undefined) }, [])
   if (!r) return null
   const hide = () => { setHidden(true); try { localStorage.setItem(HIDE_KEY, '1') } catch { /* blocked */ } }
   const by = r.invitedBy

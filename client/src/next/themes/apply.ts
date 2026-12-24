@@ -1,6 +1,8 @@
 import type { MotionTier, Scheme } from '../../ds'
 import { ALL_TOKEN_NAMES, tokensFor } from './tokens'
 import { DEFAULT_THEME_ID, THEME_BY_ID } from './data'
+import { getLook } from '../../components/settings/appearance'
+import { currentTheme } from '../../theme'
 import { initScenes, invalidateSceneColors, syncScene, type SceneKind } from './scenes'
 
 const THEME_KEY = 'sillychat-next-theme'
@@ -23,7 +25,7 @@ export function applyTheme(id: string | null | undefined, scheme: Scheme): void 
   root.dataset.nextTheme = def.id
   // ULTRA is an effect layered over a colour theme. A legacy ULTRA theme id (1.4 'ultra') keeps its scene on OG colours.
   const colorId = def.kind === 'ultra' ? DEFAULT_THEME_ID : def.id
-  const tokens = tokensFor(colorId, scheme)
+  const tokens = tokensFor(colorId, scheme, getLook().accent)
   for (const n of ALL_TOKEN_NAMES) if (!(n in tokens)) root.style.removeProperty(n)
   for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v)
   store.set(THEME_KEY, def.id)
@@ -65,6 +67,9 @@ export function storedMotion(): MotionTier {
   return v === 'lite' || v === 'max' ? v : 'full'
 }
 export const storedThemeId = (): string => store.get(THEME_KEY) || DEFAULT_THEME_ID
+
+// A new accent repaints at once (settings, sign-up, or the account's look arriving).
+window.addEventListener('sillychat:look', () => applyTheme(storedThemeId(), currentTheme()))
 
 /** Call before first render so the last theme and motion tier show with no flash. */
 export function initAppearance(scheme: Scheme): void {

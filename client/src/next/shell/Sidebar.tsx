@@ -144,6 +144,7 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
               ) : (
                 <span className={`nx-preview kind-${parts.kind}`}>{parts.who && <span className="nx-who">{parts.who}: </span>}{parts.text}</span>
               )}
+              {conv.readOnly && <span className="nx-muted" title="Read-only" aria-label="Read-only"><Icon name="lock" size={13} /></span>}
               {level !== 'all' && <span className="nx-muted" title={NOTIFY_LABEL[level]} aria-hidden="true"><BellOffGlyph size={13} /></span>}
               {mentioned && <span data-testid="mention-badge" title="You were mentioned" aria-hidden="true"><Badge kind="mention">@</Badge></span>}
               {conv.unreadCount > 0 && <span key={`n${conv.unreadCount}`} data-testid="unread-badge" aria-hidden="true"><Badge kind="unread" sparkle>{conv.unreadCount}</Badge></span>}
@@ -500,7 +501,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
         {(showAdmin || court || mods) && (
           <div className="nx-places nx-places--staff" role="group" aria-label="Staff">
             {showAdmin && (
-              <button type="button" className={`nx-place${adminCount > 0 ? ' has-work' : ''}`} data-testid="admin-button" aria-label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} onClick={onAdmin}>
+              <button type="button" className={`nx-place${adminCount > 0 ? ' has-work' : ''}`} data-testid="admin-button" aria-label={adminCount > 0 ? `Admin console, ${adminCount} waiting` : 'Admin console'} onClick={onAdmin}>
                 <Icon name="shield" size={17} /><span className="nx-place-name">Admin</span>
                 {adminCount > 0 && <span className="nx-place-n nx-place-n--work" data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</span>}
               </button>

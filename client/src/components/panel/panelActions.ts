@@ -1,5 +1,5 @@
 import { actions } from '../../actions'
-import { api, errorMessage } from '../../api'
+import { api, errorMessage, req } from '../../api'
 import { blockUser, setConversationPrefs, unblockUser } from '../../featureActions'
 import { store } from '../../store'
 import type { Conversation, Message, NotifyLevel } from '../../types'
@@ -45,6 +45,18 @@ export async function changeSlowMode(conv: Conversation, seconds: number): Promi
   try {
     const { conversation } = await api.setSlowMode(conv.id, seconds)
     actions.upsertConversation(conversation)
+  } catch (err) {
+    actions.upsertConversation(prev)
+    toast.error(errorMessage(err))
+  }
+}
+
+/** Site owner: lock or unlock a chat for everyone but the owner and admins. */
+export async function changeReadOnly(conv: Conversation, on: boolean): Promise<void> {
+  const prev = store.getState().conversations[conv.id] ?? conv
+  actions.upsertConversation({ ...prev, readOnly: on })
+  try {
+    await req('POST', `/admin/x/owner/chats/${conv.id}/read-only`, { on })
   } catch (err) {
     actions.upsertConversation(prev)
     toast.error(errorMessage(err))

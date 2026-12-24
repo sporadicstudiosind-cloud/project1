@@ -11,7 +11,7 @@ import { z } from 'zod';
 import type { AppEnv, Env } from '../env';
 import { all, batch, first, now, run, stmt } from '../db';
 import {
-  assertCanPost, body as readBody, HttpError, isBlockedBetween, later, online, query, requireAuth, requireMember, type Ctx,
+  assertCanPost, assertWritable, body as readBody, HttpError, isBlockedBetween, later, online, query, requireAuth, requireMember, type Ctx,
 } from '../http';
 import { serializeMessage, serializeMessageForViewers, serializeMessages } from '../serialize';
 import { emitToUsers, floodGuard } from '../hub';
@@ -258,6 +258,7 @@ r.post('/', async (c) => {
 // `guard` (user-initiated sends only, not scheduled delivery): token-bucket flood limit and near-duplicate filter.
 export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: any; member: any; input: z.infer<typeof postSchema>; origin: string; guard?: boolean }) {
   const { user, convId, conv, member, input } = p;
+  assertWritable(user, conv);
   const db = c.env.DB;
   const me = user.id;
   const clientId0 = input.clientId || null;
@@ -375,6 +376,7 @@ r.patch('/:messageId', async (c) => {
   assertCanPost(user);
   const { convId, conv } = await ctx(c);
   const mid = parseId(c.req.param('messageId'));
+  assertWritable(user, conv);
   const row = await loadMessage(c, convId, mid);
   if (row.user_id !== user.id) throw new HttpError(403, 'Only the author can edit this message');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');

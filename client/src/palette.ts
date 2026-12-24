@@ -82,6 +82,16 @@ export const effectivePalette = (me: Pick<Me, 'theme'> | null, defaultTheme?: st
   me?.theme || defaultTheme || 'bubblegum'
 
 export const fetchThemes = () => req<ThemeState>('GET', '/themes')
+let shared: { at: number; p: Promise<ThemeState> } | null = null
+/** The same answer for everything that asks within a few seconds (startup asks from three places). */
+export function sharedThemes(): Promise<ThemeState> {
+  if (!shared || Date.now() - shared.at > 15_000) {
+    const mine = { at: Date.now(), p: fetchThemes() }
+    shared = mine
+    mine.p.catch(() => { if (shared === mine) shared = null })
+  }
+  return shared.p
+}
 
 export async function chooseTheme(id: string | null, defaultTheme: string) {
   const { user } = await api.updateMe({ theme: id })
@@ -95,7 +105,7 @@ export async function chooseTheme(id: string | null, defaultTheme: string) {
  */
 export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
   let state: ThemeState
-  try { state = await fetchThemes() } catch { return }
+  try { state = await sharedThemes() } catch { return }
   if (state.unlockAll) return
   const earned = state.themes.filter((t) => t.unlocked && t.requirement && !t.owned).map((t) => t.id)
   const raw = store.get(SEEN)

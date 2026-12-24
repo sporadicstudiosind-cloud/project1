@@ -127,15 +127,11 @@
 .adm-bars i:first-child::after { left: 0; transform: none; }
 .adm-bars i:last-child::after { left: auto; right: 0; transform: none; }
 
-/* Long-page sections: sticky part chips at the top of the page, a divider and title per part. */
+/* Phones: the parts of a page, as chips under its title. */
 .adm-secbar { position: sticky; top: calc(-1 * var(--ds-space-4)); z-index: 3; display: flex; gap: var(--ds-space-2); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
   margin: 0 calc(-1 * var(--ds-space-2)) var(--ds-space-4); padding: var(--ds-space-3) var(--ds-space-2) var(--ds-space-2);
   background: linear-gradient(var(--ds-bg) 75%, transparent); }
 .adm-secbar .adm-pill { flex: none; }
-.adm-sec + .adm-sec { margin-top: var(--ds-space-8); padding-top: var(--ds-space-6); border-top: 1px solid var(--ds-border); }
-.adm-sec-head { margin-bottom: var(--ds-space-4); }
-.adm-sec-head h3 { margin: 0; font-family: var(--ds-font-display); font-size: var(--ds-text-xl); }
-.adm-sec-head p { margin: var(--ds-space-1) 0 0; }
 
 /* 1.7: one way to move around at a time. Wide screens use the side list; phones get the page tabs plus the part chips. */
 @media (min-width: 861px) { .adm-secbar { display: none; } }
@@ -147,4 +143,35 @@
 .adm-nav { border: 0; box-shadow: none; }
 .adm-nav-head { gap: 6px; padding: 2px 0 var(--ds-space-2); }
 .adm-embed { border: 0; box-shadow: var(--ds-shadow-1); }
-.adm-sec-head p { max-width: 62ch; }
+.adm-page-head p { max-width: 62ch; }
+
+/* Your powers */
+.pw-who { all: unset; display: flex; align-items: center; gap: var(--ds-space-3); flex: 1 1 200px; min-width: 0; cursor: pointer; border-radius: var(--ds-radius-1); }
+.pw-who:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.pw-who:hover strong { color: var(--ds-accent-text); }
+.pw-staff, .pw-ask { flex-wrap: wrap; }
+.pw-ask .adm-item-main { flex: 1 1 200px; }
+.pw-switch { display: inline-flex; align-items: center; gap: var(--ds-space-2); min-width: 104px; justify-content: flex-end; }
+.pw-day { display: flex; flex-direction: column; gap: var(--ds-space-2); max-height: 46vh; overflow-y: auto; }
+.pw-day label { flex-wrap: nowrap; align-items: flex-start; cursor: pointer; }
+@media (max-width: 860px) { .pw-acts { width: 100%; justify-content: flex-end; } }
+.adm-filter > summary { cursor: pointer; width: fit-content; padding: 6px 2px; font-weight: var(--ds-weight-medium); color: var(--ds-text-muted); }
+.adm-filter[open] > summary { margin-bottom: var(--ds-space-2); }
+
+/* Person panel: the everyday tools stay open, the rest folds away and loads when opened. */
+.adm-fold { border-top: 1px solid var(--ds-border); }
+.adm-fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 46px; cursor: pointer; list-style: none; font-weight: var(--ds-weight-medium); border-radius: var(--ds-radius-1); }
+.adm-fold > summary::-webkit-details-marker { display: none; }
+.adm-fold > summary svg { color: var(--ds-text-muted); transition: transform var(--ds-dur-fast) var(--ds-ease-standard); }
+.adm-fold[open] > summary svg { transform: rotate(180deg); }
+.adm-fold > summary:hover { color: var(--ds-accent-text); }
+.adm-fold > summary:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.adm-fold-body { display: flex; flex-direction: column; gap: var(--ds-space-3); padding: 2px 0 var(--ds-space-4); }
+.adm-fold .adm-embed { padding: 0; box-shadow: none; background: none; }
+@media (max-width: 860px) {
+  .adm-grid:has(> .adm-tile) { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: var(--ds-space-2); }
+  .adm-grid > .adm-tile { padding: var(--ds-space-3); }
+  .pw-staff { position: relative; }
+  .pw-acts { justify-content: flex-start; padding-left: 40px; margin-top: -4px; }
+  .pw-acts .pw-switch { position: absolute; right: var(--ds-space-3); top: var(--ds-space-3); }
+}

@@ -65,6 +65,7 @@ export function ConversationList({ filters, onFilters, onOpen, onSpectate }: {
   const ids = useId()
   const data = list.data
   const dirty = JSON.stringify({ ...filters, page: 1 }) !== JSON.stringify(DEFAULT_FILTERS)
+  // Filters behind "More" are in use: keep them in view.
   const spectate = data?.canSpectate && onSpectate ? onSpectate : undefined
 
   /** Column header that sorts: first click sorts descending, the next flips the direction. */
@@ -113,6 +114,8 @@ export function ConversationList({ filters, onFilters, onOpen, onSpectate }: {
             </span>
           </label>
         </div>
+        <details className="cv-more" open={dirty || undefined}>
+        <summary data-testid="admin-conversation-more">More filters</summary>
         <div className="cv-filter-grid">
           <label className="an-field">Type
             <select className="input" value={filters.type} data-testid="admin-conversation-type" onChange={(e) => set({ type: e.target.value as ConvTypeFilter })}>
@@ -140,6 +143,7 @@ export function ConversationList({ filters, onFilters, onOpen, onSpectate }: {
             Has open flags
           </label>
         </div>
+        </details>
         <div className="cv-filter-foot">
           <span className="muted-text" role="status" aria-live="polite">
             {data ? `${nf(data.total)} conversation${data.total === 1 ? '' : 's'}` : list.loading ? 'Loading…' : ''}
@@ -171,8 +175,6 @@ export function ConversationList({ filters, onFilters, onOpen, onSpectate }: {
               {sortTh('messages', 'Messages', 'num')}
               {sortTh('activity', 'Last activity')}
               {sortTh('flags', 'Open flags', 'num')}
-              {sortTh('created', 'Created', 'hide-sm')}
-              <th scope="col" className="hide-sm">Created by</th>
               {spectate && <th scope="col"><span className="sr-only">Live</span></th>}
             </tr>
           </thead>
@@ -193,7 +195,7 @@ function Row({ c, onOpen, onSpectate }: { c: ConvRow; onOpen: (id: number) => vo
   const title = convTitle(c)
   const participants = c.isGlobal ? (c.kind === 'court' ? 'Owner and admins' : c.kind === 'mods' ? 'Owner, admins and mods' : 'Everyone') : c.members.map((m) => `@${m.username}`).join(', ') + (c.memberCount > c.members.length ? ` +${c.memberCount - c.members.length}` : '')
   return (
-    <tr className="admin-user-row cv-row" onClick={() => onOpen(c.id)}>
+    <tr className="admin-user-row cv-row" title={`Made ${fmtDate(c.createdAt)}${c.createdBy ? ` by ${c.createdBy.displayName ?? c.createdBy.username}` : ''}`} onClick={() => onOpen(c.id)}>
       <td className="cv-name-cell">
         <button
           type="button"
@@ -221,8 +223,6 @@ function Row({ c, onOpen, onSpectate }: { c: ConvRow; onOpen: (id: number) => vo
           <span className="muted-text" title={`${c.flags} total`}>0</span>
         )}
       </td>
-      <td className="nowrap hide-sm" title={fmtDateTime(c.createdAt)}>{fmtDate(c.createdAt)}</td>
-      <td className="hide-sm">{c.createdBy ? (c.createdBy.displayName ?? c.createdBy.username) : <span className="muted-text">{c.isGlobal ? 'System' : 'Deleted account'}</span>}</td>
       {onSpectate && (
         <td className="nowrap">
           {/* Global channels hold everyone, the viewer included: they open those normally. */}

@@ -46,7 +46,7 @@ export async function auditSpectate(env: Env, adminId: number, convId: number, d
 export async function spectateJoinCheck(env: Env, userId: number, convId: number): Promise<string | null> {
   const [s, user, conv] = await Promise.all([
     getAllSettings(env),
-    first<any>(env.DB, `SELECT u.id, u.role, u.banned_at, ${crCol('u')} FROM users u WHERE u.id = ?`, userId),
+    first<any>(env.DB, `SELECT u.id, u.role, u.banned_at, u.powers_frozen_at, u.lent_json, ${crCol('u')} FROM users u WHERE u.id = ?`, userId),
     first<{ member: number; opened: number }>(env.DB, `SELECT
         EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = c.id AND user_id = ?1) AS member,
         EXISTS (SELECT 1 FROM audit_log WHERE target_type = 'conversation' AND target_id = c.id AND admin_id = ?1

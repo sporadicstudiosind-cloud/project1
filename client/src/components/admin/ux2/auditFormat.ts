@@ -41,7 +41,7 @@ export function auditSentence(e: AuditEntry): string {
       return `${who} lifted the suspension on ${target}`
     case 'user.role': {
       const to = str(d.to)
-      return to === 'admin' ? `${who} made ${target} an admin` : `${who} changed ${target} to a regular user`
+      return to === 'user' || !to ? `${who} made ${target} a normal member` : `${who} made ${target} ${to === 'admin' ? 'an admin' : to === 'mod' ? 'a mod' : to === 'trial' ? 'a trial mod' : `the ${to}`}`
     }
     case 'user.reset_strikes':
       return `${who} reset strikes for ${target}`
@@ -81,9 +81,70 @@ export function auditSentence(e: AuditEntry): string {
       return `Automatic action banned ${target} after repeated strikes`
     case 'auto_suspend':
       return `Automatic action suspended ${target} after repeated strikes`
-    default:
-      return `${who} ran ${humanKey(e.action)} on ${target}`
+    case 'sanction.add': {
+      const did = { warn: 'warned', mute: 'muted', ban: 'banned', limit: 'limited' }[str(d.kind)] ?? 'gave a penalty to'
+      const m = num(d.minutes)
+      return `${who} ${did} ${target}${m ? ` for ${m % 1440 === 0 ? `${m / 1440} d` : m % 60 === 0 ? `${m / 60} h` : `${m} min`}` : ''}`
+    }
+    case 'conversation.read_only':
+      return d.on === false || d.to === 0 || d.to === false ? `${who} let everyone write in ${target} again` : `${who} made ${target} read-only`
+    default: {
+      const say = SAY[e.action]
+      if (say) return `${who} ${say.replace('%', target)}`
+      return e.targetType || e.target?.type ? `${who}: ${humanKey(e.action).toLowerCase()}, ${target}` : `${who}: ${humanKey(e.action).toLowerCase()}`
+    }
   }
+}
+
+/** The same sentence without who did it: "Banned Omar for 1 d". */
+export function actionLine(action: string, target: string | null, details?: Record<string, unknown> | null): string {
+  const t = auditSentence({ id: 0, action, admin: { id: 0, displayName: '\u0001' }, target: target ? { type: 'x', id: null, label: target } : null, targetType: null, targetId: null, details: details ?? {}, createdAt: 0 } as unknown as AuditEntry).replace(/^\u0001:?\s*/, '')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
+/** Plain sentences for the rest ("%" is who or what it was done to). */
+const SAY: Record<string, string> = {
+  'sanction.revoke': 'lifted a penalty on %',
+  'user.verified': 'gave % the verified tick',
+  'user.unverified': 'took the verified tick from %',
+  'user.edit': 'edited the account of %',
+  'user.credits': 'gave credits to %',
+  'user.tag_on': 'gave a title to %',
+  'user.tag_off': 'took a title from %',
+  'user.pfp_effect_on': 'gave a picture effect to %',
+  'user.pfp_effect_off': 'took a picture effect from %',
+  'user.custom_role_add': 'gave a custom role to %',
+  'user.custom_role_remove': 'took a custom role from %',
+  'user.name_locked': 'locked the name of %',
+  'user.name_unlocked': 'unlocked the name of %',
+  'user.name_hold': 'hid the name of %',
+  'user.name_hold_approved': 'approved the name of %',
+  'user.name_reset': 'reset the name of %',
+  'user.note': 'wrote a staff note on %',
+  'user.warning': 'warned %',
+  'user.theme_grant': 'gave a theme to %',
+  'user.view_as': 'viewed the site as %',
+  'site.logout_all': 'signed everyone out',
+  'announcement.post': 'posted an announcement',
+  'invite.create': 'made an invite code',
+  'user.alts_view': 'looked for alt accounts of %',
+  'user.impersonate_view': 'opened a snapshot of %',
+  'messages.purge': 'hid messages from %',
+  'message.edit_history': 'looked at the edits of a message',
+  'conversation.spectate': 'watched % live',
+  'site.update': 'changed the emergency switches',
+  'site.approval': 'changed what waits for the owner',
+  'site.party': 'filled every screen with a party',
+  'site.rain': 'made it rain credits',
+  'audit.undo': 'undid a staff action',
+  'staff.freeze': 'paused the powers of %',
+  'staff.unfreeze': 'gave % their powers back',
+  'staff.freeze_all': 'paused every staff member',
+  'staff.unfreeze_all': 'gave all staff their powers back',
+  'staff.lend': 'lent % a power',
+  'staff.lend_end': 'took a lent power back from %',
+  'staff.request_ok': 'said yes to a request from %',
+  'staff.request_no': 'said no to a request from %',
 }
 
 /** Machine action codes shown as a readable label in the filter and under each sentence. */
@@ -108,6 +169,8 @@ export const AUDIT_ACTION_OPTIONS: { value: string; label: string }[] = [
   { value: 'conversation.member_add', label: 'Add group member' },
   { value: 'conversation.member_remove', label: 'Remove group member' },
   { value: 'conversation.delete', label: 'Delete conversation' },
+  { value: 'conversation.read_only', label: 'Read-only chat' },
+  { value: 'staff.', label: 'Your powers' },
   { value: 'broadcast', label: 'Broadcast' },
   { value: 'settings.update', label: 'Settings change' },
 ]

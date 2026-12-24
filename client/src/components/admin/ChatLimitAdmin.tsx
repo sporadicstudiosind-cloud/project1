@@ -21,7 +21,7 @@ export function ChatLimitAdmin({ me }: { me: Me }) {
   return (
     <section className="admin-panel settings-section" data-testid="admin-chat-limit">
       <h3>Speed limit in DMs and groups</h3>
-      <p className="muted-text">When this is on, people can send 8 quick messages, then one every 1.5 seconds. Turn it off to let everyone type as fast as they like. Only a script sending several messages a second is still stopped. #general and the Suggestion box always keep the limit.</p>
+      <p className="muted-text">On: 8 quick messages, then one every 1.5 seconds. Off: as fast as people can type. #general and the Suggestion box always keep the limit.</p>
       {on !== null && (
         <label className="toggle-row">
           <input type="checkbox" checked={on} data-testid="admin-chat-limit-toggle" onChange={(e) => void save(e.target.checked)} />

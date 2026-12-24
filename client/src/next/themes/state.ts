@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchThemes, type ThemeInfo, type ThemeState } from '../../palette'
+import { fetchThemes, sharedThemes, type ThemeInfo, type ThemeState } from '../../palette'
 import { useResolvedTheme } from '../../theme'
 import { applyTheme } from './apply'
 import { THEMES, ULTRA_GATE_ID, themeDef } from './data'
@@ -9,7 +9,7 @@ let pending: Promise<ThemeState> | null = null
 const listeners = new Set<(s: ThemeState) => void>() // open pickers, told when a purchase re-asks
 export function loadThemeState(force = false): Promise<ThemeState> {
   if (!pending || force) {
-    pending = fetchThemes().catch((e) => { pending = null; throw e })
+    pending = (force ? fetchThemes() : sharedThemes()).catch((e) => { pending = null; throw e })
     void pending.then((s) => listeners.forEach((f) => f(s)), () => undefined)
   }
   return pending

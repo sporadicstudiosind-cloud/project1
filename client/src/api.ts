@@ -131,8 +131,9 @@ export interface ProfilePatch {
 
 export const api = {
   // ---- v3:SHELL ---- inviteCode is required by the server when registration is invite-only.
-  register: (body: { username: string; password: string; displayName?: string; inviteCode?: string; ref?: string }) =>
+  register: (body: { username: string; password: string; displayName?: string; inviteCode?: string; ref?: string; avatarColor?: string }) =>
     req<{ user: Me; latestAnnouncementId?: number }>('POST', '/auth/register', body),
+  handleFree: (name: string) => req<{ free: boolean | null; suggestion: string | null }>('GET', `/auth/handle/${encodeURIComponent(name)}`),
   login: (body: { username: string; password: string }) =>
     req<{ user: Me; latestAnnouncementId?: number }>('POST', '/auth/login', body),
   logout: async () => {
@@ -141,7 +142,7 @@ export const api = {
     return req<void>('POST', '/auth/logout')
   },
   // latestAnnouncementId: the newest announcement id, for the unread dot (announce.ts).
-  me: () => req<{ user: Me; latestAnnouncementId?: number }>('GET', '/auth/me'),
+  me: () => req<{ user: Me; latestAnnouncementId?: number; staffWaiting?: number }>('GET', '/auth/me'),
   changePassword: (currentPassword: string, newPassword: string) =>
     req<void>('POST', '/auth/change-password', { currentPassword, newPassword }),
   deleteAccount: (password: string) => req<void>('DELETE', '/auth/account', { password }),
@@ -158,7 +159,8 @@ export const api = {
     req<{ user: Me }>('PATCH', '/users/me', { customStatus }),
   // ---- end v3:PROFILE ----
 
-  listConversations: () => req<{ conversations: Conversation[] }>('GET', '/conversations'),
+  /** `since` (the `at` of an earlier answer): only the chats that changed after it. A server that ignores it sends all. */
+  listConversations: (since?: number) => req<{ conversations: Conversation[]; at?: number }>('GET', `/conversations${since ? `?since=${since}` : ''}`),
   getConversation: (id: number) =>
     req<{ conversation: Conversation }>('GET', `/conversations/${id}`),
   suggestedUsers: () => req<{ users: PublicUser[] }>('GET', '/users/suggested'),

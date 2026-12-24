@@ -22,7 +22,7 @@ export const AREAS: Area[] = [
   { id: 'settings', title: 'Settings', blurb: 'Site configuration that everyone feels.', keys: ['manage_settings', 'manage_ai', 'manage_invites'] },
   { id: 'data', title: 'Data', blurb: 'Statistics, the audit trail and exports.', keys: ['view_dashboard', 'view_audit', 'export_data', 'view_analytics', 'view_user_graph', 'view_system', 'view_usage', 'undo_audit'] },
   { id: 'discipline', title: 'Discipline (1.5)', blurb: 'Warnings, mutes, history and bulk clean-up.', keys: ['issue_warnings', 'mute_users', 'view_timeline', 'view_alts', 'bulk_actions', 'impersonate_users'] },
-  { id: 'site15', title: 'Site (1.5)', blurb: 'Lockdown, kill switches and early access.', keys: ['site_control', 'manage_next_access'] },
+  { id: 'site15', title: 'Site', blurb: 'Lockdown and kill switches.', keys: ['site_control'] },
 ]
 
 export const DESCRIPTIONS: Record<string, string> = {
@@ -65,7 +65,6 @@ export const DESCRIPTIONS: Record<string, string> = {
   site_control: 'Lock the site down, put it to rest and flip feature kill switches.',
   view_usage: 'See the daily database budget and heavy queries.',
   undo_audit: 'Undo staff actions from the audit log.',
-  manage_next_access: 'Turn SillyChat Next early access on for people.',
   manage_safety: 'Reason rules, action limits and the other safety switches. Owner only.',
   transfer_ownership: 'Hand the owner role to another account. Owner only.',
 }
@@ -113,7 +112,7 @@ export function RolesTab({ me, onDirtyChange }: { me: Me; onDirtyChange: (dirty:
   const groups = useMemo(() => {
     const known = new Set(AREAS.flatMap((a) => a.keys))
     const all = data.data?.allKeys ?? []
-    const extra = all.filter((k) => !known.has(k) && !ownerOnly.includes(k))
+    const extra = all.filter((k) => !known.has(k) && !ownerOnly.includes(k) && k !== 'manage_next_access') // that one no longer does anything
     const areas = AREAS.map((a) => ({ ...a, keys: a.keys.filter((k) => all.length === 0 || all.includes(k)) })).filter((a) => a.keys.length > 0)
     if (extra.length) areas.push({ id: 'other', title: 'Other', blurb: 'Permissions this console version does not describe yet.', keys: extra })
     return areas

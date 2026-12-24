@@ -87,7 +87,7 @@ const WIDGETS: WidgetDef[] = [
 const DEFAULT_WIDGETS = ['newDm', 'newGroup', 'discover', 'themes']
 
 /** Home: what's new across every chat, plus customizable quick widgets. Replaces 1.4's static welcome panel in 1.5. */
-export function HomeFeed({ me, onAction, flagCount = 0, phone = false }: { me: Me; onAction: (a: HomeAction) => void; flagCount?: number; phone?: boolean }) {
+export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a: HomeAction) => void; flagCount?: number }) {
   const state = useAppState()
   const [now, setNow] = useState(() => Date.now())
   const [hello] = useState(() => greeting(new Date().getHours()))
@@ -96,7 +96,6 @@ export function HomeFeed({ me, onAction, flagCount = 0, phone = false }: { me: M
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t) }, [])
   const all = sortConversations(Object.values(state.conversations))
   const unread = all.filter((c) => c.unreadCount > 0 && !c.muted)
-  const recent = all.filter((c) => !unread.includes(c) && c.lastMessage).slice(0, 8)
   const total = unread.reduce((n, c) => n + c.unreadCount, 0)
   const first = (me.displayName || me.username).split(' ')[0]
 
@@ -165,15 +164,6 @@ export function HomeFeed({ me, onAction, flagCount = 0, phone = false }: { me: M
         <InviteCard onOpen={() => onAction({ kind: 'invite' })} />
       </div>
       <OnlineNow list={all} meId={me.id} />
-      {/* Phones have the Chats tab for this. */}
-      {!phone && <section className="nx-home-sec">
-        <h2>Recent</h2>
-        {recent.length ? (
-          <div className="nx-feed">{recent.map((c, i) => <FeedCard key={c.id} conv={c} me={me} now={now} i={i + unread.length} />)}</div>
-        ) : (
-          <div className="nx-home-empty">No chats yet. Start one above.</div>
-        )}
-      </section>}
       <HomeShop me={me} />
     </div>
   )

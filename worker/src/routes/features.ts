@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../env';
 import { all, batch, first, inList, now, run, stmt } from '../db';
 import {
-  HttpError, body, query, requireAuth, requireMember, assertCanPost, isBlockedBetween, online, later, type Ctx,
+  HttpError, body, query, requireAuth, requireMember, assertCanPost, assertWritable, isBlockedBetween, online, later, type Ctx,
 } from '../http';
 import {
   serializeConversation, serializeMessage, serializeMessageRow, serializeMessageForViewers, serializeMessages, perMemberConversations, toPublicUser,
@@ -146,6 +146,7 @@ r.post('/api/conversations/:id/polls', requireAuth, async (c) => {
   const convId = parseId(c, 'id');
   const me = user.id;
   const { conv } = await requireMember(c, convId);
+  assertWritable(user, conv);
   await assertNotBlockedInDm(c, conv, me);
   const { question, options, multiple, anonymous, quiz } = input;
   const blockHits = await screenBlocklist(env, [question, ...options].join('\n'));
@@ -261,6 +262,7 @@ r.post('/api/messages/:messageId/forward', requireAuth, async (c) => {
     const conv = convById.get(cid);
     if (!conv) throw new HttpError(404, 'Conversation not found');
     if (!memberOf.has(cid)) throw new HttpError(403, 'Not a member of this conversation');
+    assertWritable(user, conv);
     return conv;
   });
   const dmIds = targets.filter((t) => t.type === 'dm').map((t) => t.id);

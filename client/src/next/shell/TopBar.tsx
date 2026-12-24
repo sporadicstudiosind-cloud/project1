@@ -5,7 +5,7 @@ import { openPanel } from '../../components/panel/panelState'
 import type { Conversation, Me } from '../../types'
 import { Avatar, Button, Icon, IconButton } from '../../ds'
 import { useEffect } from 'react'
-import { hasReferrals, loadReferrals, openCredits, useReferrals } from '../../invite'
+import { ensureReferrals, openCredits, useReferrals } from '../../invite'
 import type { Dialog } from '../../types'
 import { ChatActions } from './ChatDock'
 
@@ -26,7 +26,7 @@ interface Props {
 }
 
 function Wallet({ compact }: { compact?: boolean }) {
-  useEffect(() => { if (!hasReferrals()) void loadReferrals().catch(() => undefined) }, [])
+  useEffect(() => { void ensureReferrals().catch(() => undefined) }, [])
   const r = useReferrals()
   if (!r) return null
   return <button type="button" className={`nx-wallet${compact ? ' is-compact' : ''}`} data-testid="wallet" aria-label={`Shop, ${r.credits} credits`} onClick={() => openCredits('shop')}><Icon name="crown" size={16} />{!compact && <>{r.credits < 10_000 ? r.credits.toLocaleString() : r.credits.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })} <span>Shop</span></>}</button>

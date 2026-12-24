@@ -33,7 +33,7 @@ export function SettingsSheet({ me, tab: initial, onClose }: { me: Me; tab: Sett
           <div role="tabpanel" id="settings-account-panel" aria-labelledby="settings-account-tab" hidden={tab !== 'account'}><AccountSection me={me} onClose={onClose} /></div>
           <div role="tabpanel" id="settings-privacy-panel" aria-labelledby="settings-privacy-tab" hidden={tab !== 'privacy'}><PrivacySection me={me} /></div>
           <div role="tabpanel" id="settings-notifications-panel" aria-labelledby="settings-notifications-tab" hidden={tab !== 'notifications'}><NotificationsSection /></div>
-          <div role="tabpanel" id="settings-appearance-panel" aria-labelledby="settings-appearance-tab" hidden={tab !== 'appearance'}><AppearanceSection me={me} themes={<ThemePicker me={me} defaultTheme={meta.defaultTheme ?? undefined} onSaved={(u) => actions.applyUser(u)} />} /></div>
+          <div role="tabpanel" id="settings-appearance-panel" aria-labelledby="settings-appearance-tab" hidden={tab !== 'appearance'}><AppearanceSection me={me} themes={(basics) => <ThemePicker me={me} defaultTheme={meta.defaultTheme ?? undefined} extras={basics} onSaved={(u) => actions.applyUser(u)} />} /></div>
         </div>
       </div>
     </Sheet>

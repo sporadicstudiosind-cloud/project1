@@ -24,6 +24,7 @@ test('admin filters conversations by member and reads a hidden message in contex
   await login(admin, ADMIN_USERNAME, ADMIN_PASSWORD);
   await admin.getByTestId('admin-button').click();
   await admin.getByTestId('admin-tab-conversations').click();
+  if (!(await admin.getByTestId('admin-conversation-member').isVisible())) await admin.getByTestId('admin-conversation-more').click();
   await admin.getByTestId('admin-conversation-member').fill(ann);
   const row = admin.getByTestId('admin-conversation-row').filter({ hasText: `Ann ${s}` });
   await expect(row).toHaveCount(1);

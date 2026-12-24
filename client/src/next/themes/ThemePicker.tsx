@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, Tabs, type MotionTier, type Scheme } from '../../ds'
 import { api, errorMessage } from '../../api'
-import { buyTheme, loadReferrals, useReferrals } from '../../invite'
+import { buyTheme, ensureReferrals, useReferrals } from '../../invite'
 import { confirmDialog, toast } from '../../ui'
 import { useResolvedTheme, useThemeSetting, type ThemeSetting } from '../../theme'
 import type { ThemeInfo, ThemeState } from '../../palette'
@@ -10,6 +10,7 @@ import { applyMotion, applyUltra, storedMotion, storedUltra, type UltraFx } from
 import { DEFAULT_THEME_ID, REGULAR_THEMES, ULTRA_GATE_ID, ULTRA_THEMES, themeDef, type ThemeDef } from './data'
 import { loadThemeState, maxGate, themeGate, useApplyTheme, useThemeState } from './state'
 import { previewTokens } from './tokens'
+import { LookPicker } from './LookPicker'
 import './themes.css'
 
 export interface ThemePickerProps {
@@ -19,6 +20,8 @@ export interface ThemePickerProps {
   defaultTheme?: string
   /** Called with the updated user after a successful save, so the app can refresh its copy. */
   onSaved?: (user: Me) => void
+  /** More look settings, shown above the theme cards. */
+  extras?: ReactNode
   /** Dev aid: skip the network and use this state; choices are applied but not saved. */
   demo?: { state: ThemeState; selected?: string }
 }
@@ -114,10 +117,10 @@ const MOTION_COPY: Record<MotionTier, string> = {
   max: 'MAX graphics: animations everywhere, the glassiest look, shimmering bubbles and ULTRA scenes at full tilt.',
 }
 
-export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo }: ThemePickerProps) {
+export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, extras, demo }: ThemePickerProps) {
   const { state, error } = useThemeState(demo?.state)
   const wallet = useReferrals()
-  useEffect(() => { if (!demo) loadReferrals().catch(() => undefined) }, [demo])
+  useEffect(() => { if (!demo) ensureReferrals().catch(() => undefined) }, [demo])
   const scheme = useResolvedTheme()
   const [mode, setMode] = useThemeSetting()
   const [chosen, setChosen] = useState<string | null | undefined>(demo?.selected)
@@ -198,6 +201,9 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, demo
           {max.unlocked && max.granted && <p className="tp-unlock">🎁 MAX is a gift from staff.</p>}
         </div>
       </section>
+
+      <LookPicker />
+      {extras}
 
       {(err || error) && <p className="tp-error" role="alert">{err ?? 'Could not load your unlocks. Showing free themes only.'}</p>}
 

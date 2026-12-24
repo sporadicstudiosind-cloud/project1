@@ -14,6 +14,9 @@ import { assignableRoles, canActOn, canViewStaffInfo, effectivePermissions, isSi
 import { crCol } from '../custom-roles';
 import { cached } from '../kv-cache';
 import { targetLabeler } from './admin';
+import { KIND_PERM, REVERSIBLE, refreshTouched, undoEntry, undoneAmong } from '../undo';
+import { approvalGate } from '../approvals';
+import { ownerPowerRoutes } from './owner-powers';
 import { announcementAdminRoutes } from './announcements';
 import { applySanction, revokeSanction, sanctionsOf, DAY, type SanctionKind } from '../sanctions';
 import {
@@ -21,7 +24,7 @@ import {
 } from '../site-control';
 
 const r = new Hono<AppEnv>();
-r.use('*', requireAuth, requireStaff);
+r.use('*', requireAuth, requireStaff, approvalGate);
 
 const userRow = (db: D1Database, id: number) => first<UserRow>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id);
 const iso = (v: string | number | undefined) => (v === undefined || v === '' ? undefined : /^\d+$/.test(String(v)) ? Number(v) : Date.parse(String(v)));
@@ -105,7 +108,6 @@ r.post('/users/:id/tag', async (c) => {
 });
 
 // ---------- sanctions ----------
-const KIND_PERM: Record<SanctionKind, string> = { warn: 'issue_warnings', mute: 'mute_users', ban: 'ban_users', limit: 'suspend_users' };
 const sanctionSchema = z.strictObject({
   kind: z.enum(['mute', 'ban', 'warn', 'limit']),
   minutes: z.number().int().min(1).max(525_600).optional(),
@@ -321,7 +323,6 @@ const auditQuery = z.object({
   from: z.string().optional(), to: z.string().optional(),
   cursor: z.preprocess((x) => (x === '' ? undefined : x), z.coerce.number().int().positive().optional()),
 });
-const REVERSIBLE = new Set(['user.role', 'user.verified', 'user.unverified', 'sanction.add', 'message.hide']);
 r.get('/audit', requirePerm('view_audit'), async (c) => {
   const q = query(c, auditQuery);
   const where: string[] = []; const p: unknown[] = [];
@@ -340,7 +341,7 @@ r.get('/audit', requirePerm('view_audit'), async (c) => {
   const rows = await all<any>(c.env.DB, `SELECT a.*, u.display_name AS admin_name FROM audit_log a LEFT JOIN users u ON u.id = a.admin_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY a.id DESC LIMIT 51`, ...p);
   const page = rows.slice(0, 50);
-  const label = await targetLabeler(c.env.DB, page);
+  const [label, undone] = await Promise.all([targetLabeler(c.env.DB, page), undoneAmong(c.env.DB, page.filter((x) => REVERSIBLE.has(x.action)).map((x) => x.id))]);
   const next = rows.length > 50 ? page[page.length - 1].id : null;
   return c.json({
     entries: page.map((x) => {
@@ -349,67 +350,23 @@ r.get('/audit', requirePerm('view_audit'), async (c) => {
       return { id: x.id, actor: who, admin: who, action: x.action,
         target: x.target_type ? { type: x.target_type, id: x.target_id ?? null, label: label(x) } : null,
         reason: typeof details.reason === 'string' ? details.reason : null,
-        targetType: x.target_type ?? null, targetId: x.target_id ?? null, details, createdAt: x.created_at, reversible: REVERSIBLE.has(x.action) };
+        targetType: x.target_type ?? null, targetId: x.target_id ?? null, details, createdAt: x.created_at, reversible: REVERSIBLE.has(x.action), undone: undone.has(x.id) };
     }),
     next, nextCursor: next,
   });
 });
 
 r.post('/audit/:id/undo', requirePerm('undo_audit'), async (c) => {
-  const env = c.env; const db = env.DB; const me = c.get('user');
   const id = idParam(c, 'id');
-  const row = await first<any>(db, 'SELECT * FROM audit_log WHERE id = ?', id);
+  const row = await first<any>(c.env.DB, 'SELECT * FROM audit_log WHERE id = ?', id);
   if (!row) throw new HttpError(404, 'Audit entry not found');
-  if (!REVERSIBLE.has(row.action)) throw new HttpError(400, 'This action cannot be undone');
-  if (await first(db, "SELECT 1 AS x FROM audit_log WHERE action = 'audit.undo' AND target_type = 'audit' AND target_id = ? LIMIT 1", id)) throw new HttpError(409, 'Already undone');
-  let d: any = {}; try { d = JSON.parse(row.details); } catch { /* keep {} */ }
-  const t = now();
-  const done = () => audit(env, me.id, 'audit.undo', 'audit', id, { action: row.action, targetType: row.target_type, targetId: row.target_id });
-
-  if (row.action === 'message.hide') {
-    need(c, 'hide_messages');
-    const m = await first<any>(db, 'SELECT user_id, conversation_id FROM messages WHERE id = ?', row.target_id);
-    if (!m) throw new HttpError(400, 'The message no longer exists');
-    const author = m.user_id != null ? await userRow(db, m.user_id) : null;
-    if (author && author.id !== me.id && !canActOn(me, author, 'hide_messages', c.get('basePerms'))) throw new HttpError(403, 'You cannot act on this account');
-    await db.prepare('UPDATE messages SET hidden_at = NULL WHERE id = ?').bind(row.target_id).run();
-    later(c, emitConversationRefresh(env, [m.conversation_id]).catch(() => 0));
-    await done();
-    return c.json({ ok: true });
-  }
-
-  const target = row.target_type === 'user' && row.target_id ? await userRow(db, row.target_id) : null;
-  if (!target) throw new HttpError(400, 'The account no longer exists');
-
-  if (row.action === 'user.verified' || row.action === 'user.unverified') {
-    if (me.role !== 'owner') throw new HttpError(403, 'Owner only');
-    await db.prepare('UPDATE users SET verified_at = ? WHERE id = ?').bind(row.action === 'user.verified' ? null : t, target.id).run();
-  } else if (row.action === 'user.role') {
-    need(c, 'manage_roles');
-    if (target.id === me.id) throw new HttpError(400, 'You cannot change your own role');
-    if (!ROLES.includes(d.from)) throw new HttpError(400, 'Nothing to restore');
-    if (target.role !== d.to) throw new HttpError(409, 'The role has changed since');
-    if (!canActOn(me, target, 'manage_roles', c.get('basePerms')) || !assignableRoles(me.role).includes(d.from)) throw new HttpError(403, 'You cannot assign that role');
-    await db.prepare('UPDATE users SET role = ? WHERE id = ?').bind(d.from, target.id).run();
-    later(c, (async () => {
-      const u = await userRow(db, target.id);
-      if (!u) return;
-      const p = await permissionsFor(env, u);
-      await emitToUser(env, u.id, 'account:updated', toMe(u, await online(c), p));
-      await hub(env).setStaff({ [u.id]: p.includes('review_flags') }).catch(() => { /* ignore */ });
-    })());
-  } else if (row.action === 'sanction.add') {
-    const s = await first<{ kind: SanctionKind }>(db, 'SELECT kind FROM sanctions WHERE id = ?', d.sid);
-    if (!s) throw new HttpError(400, 'The sanction no longer exists');
-    const perm = KIND_PERM[s.kind];
-    need(c, perm);
-    if (target.id === me.id || !canActOn(me, target, perm, c.get('basePerms'))) throw new HttpError(403, 'You cannot act on this account');
-    if (!(await revokeSanction(env, me.id, d.sid, target.id))) throw new HttpError(409, 'Already ended');
-    later(c, pushAccount(c, target.id));
-  }
-  await done();
-  return c.json({ ok: true, rank: rankOf(target.role) });
+  if (await first(c.env.DB, "SELECT 1 AS x FROM audit_log WHERE action = 'audit.undo' AND target_type = 'audit' AND target_id = ? LIMIT 1", id)) throw new HttpError(409, 'Already undone');
+  const touched = await undoEntry(c, row);
+  later(c, refreshTouched(c, [touched]));
+  return c.json({ ok: true });
 });
+
+r.route('/owner', ownerPowerRoutes); // ---- owner powers ----
 
 // ---------- announcements (1.4 mechanism: table, banner setting, live push) ----------
 r.get('/announcements', requirePerm('broadcast'), async (c) => {

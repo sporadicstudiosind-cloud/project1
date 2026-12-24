@@ -1,6 +1,7 @@
+import { metaOnce } from '../metaOnce'
 import { useEffect, useRef, useState } from 'react'
 import { actions } from '../actions'
-import { api, errorMessage, req } from '../api'
+import { api, errorMessage } from '../api'
 import { FIcon } from './featureIcons'
 import { Icon, IconButton } from './Icon'
 import './features.css'
@@ -12,7 +13,7 @@ const VOICE_BITRATE = 24000
 let retentionPromise: Promise<number> | null = null
 /** Hours after which voice messages are deleted (0 = never), from /api/meta; cached for the session. */
 function loadRetentionHours(): Promise<number> {
-  retentionPromise ??= req<{ voiceRetentionHours?: number }>('GET', '/meta').then((m) => Number(m.voiceRetentionHours) || 0).catch(() => 0)
+  retentionPromise ??= metaOnce().then((m) => Number(m.voiceRetentionHours) || 0).catch(() => 0)
   return retentionPromise
 }
 export function retentionHint(hours: number): string {

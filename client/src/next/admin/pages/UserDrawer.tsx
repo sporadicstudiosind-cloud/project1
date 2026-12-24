@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Avatar, Button, Input, Sheet, TextArea } from '../../../ds'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Avatar, Button, Icon, Input, Sheet, TextArea } from '../../../ds'
 import { adminApi, adminUx2Api, type AdminUserPatch } from '../../../adminApi'
 import { ApiError, req } from '../../../api'
 import { assignableRoles, can, hierarchyReason, ROLE_LABEL, useSafety } from '../../../components/admin/access'
@@ -14,7 +14,8 @@ import { CustomRoleBadges } from '../../../components/roles/CustomRoleBadges'
 import { VerifiedTick } from '../../../components/VerifiedTick'
 import { requestViewAs } from '../../../viewAs'
 import type { AdminUser, Me, UserRole } from '../../../types'
-import { xApi, type ImpersonateSnapshot, type LimitMode, type SanctionKind } from '../api'
+import { PowerButtons } from './Powers'
+import { ownerApi, xApi, type ImpersonateSnapshot, type Loan, type LimitMode, type SanctionKind } from '../api'
 import { Chip, NotAvailable, Problem, ago, fmtTime, useConfirm, useLoad, useRun } from '../kit'
 import { Embed } from './Embed'
 
@@ -28,10 +29,11 @@ const ROLE_COPY: Record<UserRole, string> = {
   user: 'They lose access to the admin console at once.',
 }
 const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
-type Detail = AdminUser & { nextAccess?: boolean; pfpEffect?: string | null }
+type Detail = AdminUser & { nextAccess?: boolean; pfpEffect?: string | null; frozenAt?: number | null; loans?: Loan[] }
 const PFP_FX = ['glow', 'pulse', 'ocean', 'ice', 'toxic', 'fire', 'neon', 'rainbow', 'gold', 'galaxy'] as const
 
 /** Wealth tags in the shop (worker: src/cosmetics.ts). */
+const LENGTHS: [number, string][] = [[10, '10 minutes'], [60, '1 hour'], [360, '6 hours'], [1440, '1 day'], [10080, '7 days'], [43200, '30 days']]
 const WEALTH_TAGS: Record<string, string> = { w2: 'Centenaire', w3: 'Thousandaire', w4: 'Ten-Thousandaire', w5: 'Hundred-Thousandaire', w6: 'Millionaire', w7: 'Decamillionaire', w8: 'Centimillionaire', w9: 'Billionaire' }
 
 export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; onClose: () => void }) {
@@ -47,8 +49,6 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   const [pw, setPw] = useState('')
   const [deleteName, setDeleteName] = useState('')
   const [peek, setPeek] = useState(false)
-  const [showAlts, setShowAlts] = useState(false)
-  const [showTimeline, setShowTimeline] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
   const [tag, setTagId] = useState('w2')
   const [credits, setCredits] = useState('100')
@@ -105,6 +105,10 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
     const r = await run(() => adminApi.deleteUser(userId, a.reason || undefined), 'Account deleted')
     if (r !== undefined) onClose()
   }
+  const hideDay = async () => {
+    const a = await ask({ title: `Hide everything @${user.username} sent in the last 24 hours?`, body: 'The messages disappear for everyone but staff. You can bring them back from the staff action log.', confirmLabel: 'Hide them', danger: true })
+    if (a) await run(async () => { const r = await ownerApi.hideDay(userId); return r }, 'Hidden')
+  }
   const setEffect = async (e: string | null) => {
     const r = await run(() => xApi.setPfpEffect(userId, e), e ? `Gave ${e} effect` : 'Effect removed')
     if (r !== undefined) setFx(e)
@@ -119,11 +123,35 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   const assignable = assignableRoles(me.role)
   const canBan = can(me, 'ban_users') && reach
   const canSuspend = can(me, 'suspend_users') && reach
+  const canWarn = can(me, 'issue_warnings') && reach
+  const canMute = can(me, 'mute_users') && reach
   const canRole = can(me, 'manage_roles') && reach && !banned
   const canEdit = can(me, 'edit_users') && reach
-  const canDelete = can(me, 'delete_users') && reach && !isSelf
+  const canDelete = can(me, 'delete_users') && reach && !isSelf && (me.role === 'owner' || !policy.ownerOnlyDelete)
   const nameOk = name.trim().length > 0 && name.trim().length <= 40 && HANDLE_RE.test(handle.trim())
   const dirty = name.trim() !== user.displayName || handle.trim() !== user.username
+
+  // Servers without penalties (the older one): a plain ban and suspension.
+  const oldTools = (
+    <>
+      {canBan && !banned && <div className="adm-row"><Button variant="danger" data-testid="admin-ban" disabled={busy} aria-expanded={banOpen} onClick={() => setBanOpen((o) => !o)}>Ban...</Button></div>}
+      {canBan && banOpen && !banned && (
+        <div className="adm-stack">
+          <Input label={policy.requireReason ? 'Why (required, kept in the audit log)' : 'Why (optional, kept in the audit log)'} value={banReason} maxLength={300} onChange={(e) => setBanReason(e.target.value)} />
+          <div className="adm-row">
+            <Button variant="secondary" onClick={() => setBanOpen(false)}>Cancel</Button>
+            <Button variant="danger" data-testid="admin-ban-submit" disabled={busy || (policy.requireReason && banReason.trim().length < 3)} onClick={() => void ban()}>Ban this person</Button>
+          </div>
+        </div>
+      )}
+      {canSuspend && !banned && (
+        <div className="adm-row">
+          <span className="adm-sub">Suspend for</span>
+          {SUSPEND.map((s) => <Button key={s.label} size="sm" variant="secondary" disabled={busy} onClick={() => void suspend(s.ms, s.label)}>{s.label}</Button>)}
+        </div>
+      )}
+    </>
+  )
 
   return (
     <div className="adm-drawer-body" data-testid="admin-user-drawer">
@@ -145,12 +173,44 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
 
       <div className="adm-row">
         {me.role === 'owner' && <Button size="sm" variant="secondary" data-testid="admin-verify-user" disabled={busy} onClick={() => void toggleVerified()}>{user.verified ? 'Remove verified' : 'Verify tick'}</Button>}
-        {can(me, 'spectate_conversations') && !isSelf && <Button size="sm" data-testid="admin-viewas-user" onClick={() => requestViewAs(user.id)}>View as {user.displayName}</Button>}
-        {can(me, 'view_users') && !isSelf && <Button size="sm" variant="secondary" data-testid="admin-impersonate" onClick={() => setPeek(true)}>Read-only snapshot</Button>}
+        {can(me, 'spectate_conversations') && !isSelf && <Button size="sm" variant="secondary" data-testid="admin-viewas-user" onClick={() => requestViewAs(user.id)}>View as {user.displayName}</Button>}
+        {can(me, 'impersonate_users') && !isSelf && (me.role === 'owner' || reach) && <Button size="sm" variant="secondary" data-testid="admin-impersonate" onClick={() => setPeek(true)}>Read-only snapshot</Button>}
       </div>
-      {me.role === 'owner' && (
+      {hier && !isSelf && <p className="adm-sub" data-testid="admin-user-reach">{hier} Only viewing is possible.</p>}
+
+      {(canBan || canSuspend || canWarn || canMute || canRole) && (
         <div className="adm-section">
-          <h4>Credits</h4>
+          <h4>Moderation</h4>
+          {(banned || suspended || user.strikes > 0) && (
+            <div className="adm-row">
+              {canBan && banned && <Button size="sm" variant="secondary" data-testid="admin-unban" disabled={busy} onClick={() => void patch({ banned: false }, 'Unbanned')}>Unban</Button>}
+              {canSuspend && suspended && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void patch({ suspendedUntil: null }, 'They can chat again')}>Let them chat again</Button>}
+              {canSuspend && user.strikes > 0 && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void patch({ resetStrikes: true }, 'Strikes reset')}>Reset strikes ({user.strikes})</Button>}
+            </div>
+          )}
+          {(canBan || canSuspend || canWarn || canMute) && <Sanctions userId={userId} username={user.username} allowed={[...(canWarn ? ['warn' as const] : []), ...(canMute ? ['mute' as const] : []), ...(canSuspend ? ['limit' as const] : []), ...(canBan && !banned ? ['ban' as const] : [])]} onChanged={refresh} fallback={oldTools} />}
+          {canRole && (
+            <label className="adm-row">
+              <span className="adm-sub">Role</span>
+              <select className="adm-select" data-testid="admin-role-select" value={user.role} disabled={busy} onChange={(e) => void changeRole(e.target.value as UserRole)}>
+                {ROLES.map((r) => { const ok = r === user.role || assignable.includes(r); return <option key={r} value={r} disabled={!ok}>{ROLE_LABEL[r]}{!ok ? ' (not yours to assign)' : ''}</option> })}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+
+      {me.role === 'owner' && !isSelf && (
+        <div className="adm-section" data-testid="admin-owner-powers">
+          <h4>Powers</h4>
+          <PowerButtons person={user} onChanged={refresh} />
+          <div className="adm-row">
+            <Button size="sm" variant="secondary" disabled={busy} data-testid="admin-hide-day" onClick={() => void hideDay()}>Hide everything they sent today</Button>
+          </div>
+        </div>
+      )}
+      {me.role === 'owner' && (
+        <Fold title="Credits, tag and picture effect">
           <form className="adm-row" style={{ alignItems: 'flex-end' }} data-testid="admin-credits" onSubmit={(e) => { e.preventDefault(); if (creditsOk) void giveCredits(1) }}>
             <Input label="Amount (up to 10 billion)" type="number" min={1} max={1e10} value={credits} onChange={(e) => setCredits(e.target.value)} data-testid="admin-credits-amount" />
             <Button type="submit" disabled={busy || !creditsOk} data-testid="admin-credits-give">Give</Button>
@@ -179,83 +239,31 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
               })}
             </div>
           </div>
-        </div>
+        </Fold>
       )}
-
-      {hier && !isSelf && <p className="adm-sub" data-testid="admin-user-reach">{hier} Only viewing is possible.</p>}
-
-      {(canBan || canSuspend || canRole || (can(me, 'suspend_users') && user.strikes > 0 && reach)) && (
-        <div className="adm-section">
-          <h4>Moderation</h4>
-          <div className="adm-row">
-            {canBan && (banned
-              ? <Button variant="secondary" data-testid="admin-unban" disabled={busy} onClick={() => void patch({ banned: false }, 'Unbanned')}>Unban</Button>
-              : <Button variant="danger" data-testid="admin-ban" disabled={busy} aria-expanded={banOpen} onClick={() => setBanOpen((o) => !o)}>Ban...</Button>)}
-            {canSuspend && suspended && <Button variant="secondary" disabled={busy} onClick={() => void patch({ suspendedUntil: null }, 'Suspension lifted')}>Lift suspension</Button>}
-            {can(me, 'suspend_users') && reach && user.strikes > 0 && <Button variant="secondary" disabled={busy} onClick={() => void patch({ resetStrikes: true }, 'Strikes reset')}>Reset strikes ({user.strikes})</Button>}
-          </div>
-          {canBan && banOpen && !banned && (
-            <div className="adm-stack">
-              <Input label={policy.requireReason ? 'Why (required, kept in the audit log)' : 'Why (optional, kept in the audit log)'} value={banReason} maxLength={300} onChange={(e) => setBanReason(e.target.value)} />
-              <div className="adm-row">
-                <Button variant="secondary" onClick={() => setBanOpen(false)}>Cancel</Button>
-                <Button variant="danger" data-testid="admin-ban-submit" disabled={busy || (policy.requireReason && banReason.trim().length < 3)} onClick={() => void ban()}>Ban this person</Button>
-              </div>
-            </div>
-          )}
-          {canSuspend && !banned && (
-            <div className="adm-row">
-              <span className="adm-sub">Suspend for</span>
-              {SUSPEND.map((s) => <Button key={s.label} size="sm" variant="secondary" disabled={busy} onClick={() => void suspend(s.ms, s.label)}>{s.label}</Button>)}
-            </div>
-          )}
-          {canRole && (
-            <label className="adm-row">
-              <span className="adm-sub">Role</span>
-              <select className="adm-select" data-testid="admin-role-select" value={user.role} disabled={busy} onChange={(e) => void changeRole(e.target.value as UserRole)}>
-                {ROLES.map((r) => { const ok = r === user.role || assignable.includes(r); return <option key={r} value={r} disabled={!ok}>{ROLE_LABEL[r]}{!ok ? ' (not yours to assign)' : ''}</option> })}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
-
-      {reach && can(me, 'suspend_users') && <Sanctions userId={userId} username={user.username} canBan={can(me, 'ban_users')} requireReason={policy.requireReason} onChanged={refresh} />}
-
       {canEdit && (
-        <div className="adm-section" data-testid="admin-user-edit">
-          <h4>Name and @handle</h4>
+        <Fold title="Name and @handle" testid="admin-user-edit">
           <div className="adm-form">
             <Input label="Display name" data-testid="admin-user-edit-name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
             <Input label="@handle" data-testid="admin-user-edit-username" maxLength={24} autoComplete="off" spellCheck={false} value={handle} onChange={(e) => setHandle(e.target.value)} error={handle && !HANDLE_RE.test(handle.trim()) ? '3 to 24 letters, numbers or underscores.' : undefined} />
             <Button data-testid="admin-user-edit-save" disabled={busy || !dirty || !nameOk} onClick={() => void saveProfile()}>Save</Button>
           </div>
-        </div>
+        </Fold>
       )}
-
-      <Embed><NotesSection userId={userId} onChanged={refresh} canWarn={can(me, 'suspend_users') && reach} /></Embed>
-      <Embed>
+      <Fold title="Staff notes"><Embed><NotesSection userId={userId} onChanged={refresh} canWarn={can(me, 'suspend_users') && reach} /></Embed></Fold>
+      <Fold title="Badges, themes and devices"><Embed>
         <DeviceBan me={me} user={user} />
         <NameHoldSection me={me} user={user} onChanged={refresh} />
         <UserCustomRoles me={me} user={user} onChanged={refresh} />
         <AdminThemeGrants me={me} user={user} />
         <GeneralReset me={me} user={user} />
-      </Embed>
-      {can(me, 'view_analytics') && <Embed><AdminUserStats me={me} userId={userId} /></Embed>}
+      </Embed></Fold>
+      {can(me, 'view_analytics') && <Fold title="Activity"><Embed><AdminUserStats me={me} userId={userId} /></Embed></Fold>}
 
-      <div className="adm-section">
-        <h4>Insights</h4>
-        <div className="adm-row">
-          <Button size="sm" variant="secondary" aria-expanded={showTimeline} onClick={() => setShowTimeline((v) => !v)}>Timeline</Button>
-          {(me.role === 'owner' || me.role === 'admin') && <Button size="sm" variant="secondary" aria-expanded={showAlts} onClick={() => setShowAlts((v) => !v)}>Possible alt accounts</Button>}
-        </div>
-        {showTimeline && <Timeline userId={userId} />}
-        {showAlts && <Alts userId={userId} onOpen={undefined} />}
-      </div>
-
+      {can(me, 'view_timeline') && <Fold title="Timeline"><Timeline userId={userId} /></Fold>}
+      {can(me, 'view_alts') && (me.role === 'owner' || me.role === 'admin') && <Fold title="Possible alt accounts"><Alts userId={userId} onOpen={undefined} /></Fold>}
       {reach && (can(me, 'logout_users') || can(me, 'reset_passwords') || canDelete) && (
-        <div className="adm-section">
-          <h4>Account</h4>
+        <Fold title="Sign-in and deleting">
           {can(me, 'logout_users') && <div className="adm-row"><Button variant="secondary" data-testid="admin-logout-all" disabled={busy} onClick={() => void logoutAll()}>Sign out everywhere</Button></div>}
           {can(me, 'reset_passwords') && (
             <div className="adm-form">
@@ -269,7 +277,7 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
               <Button variant="danger" data-testid="admin-delete-user" disabled={busy || deleteName !== user.username} onClick={() => void deleteUser()}>Delete account</Button>
             </div>
           )}
-        </div>
+        </Fold>
       )}
 
       <Sheet open={peek} onClose={() => setPeek(false)} title={`Snapshot of ${user.displayName}`} side="right">
@@ -279,22 +287,34 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
   )
 }
 
-function Sanctions({ userId, username, canBan, requireReason, onChanged }: { userId: number; username: string; canBan: boolean; requireReason: boolean; onChanged: () => void }) {
+/** One closed part of the panel. What is inside loads the first time it is opened. */
+function Fold({ title, testid, children }: { title: string; testid?: string; children: ReactNode }) {
+  const [seen, setSeen] = useState(false)
+  return (
+    <details className="adm-fold" data-testid={testid} onToggle={(e) => { if (e.currentTarget.open) setSeen(true) }}>
+      <summary>{title}<Icon name="chevron-down" size={16} /></summary>
+      {seen && <div className="adm-fold-body">{children}</div>}
+    </details>
+  )
+}
+
+/** Warn, mute, limit or ban, with what happened before. `fallback` is for a server without penalties. */
+function Sanctions({ userId, username, allowed, onChanged, fallback }: { userId: number; username: string; allowed: SanctionKind[]; onChanged: () => void; fallback: ReactNode }) {
   const list = useLoad(() => xApi.sanctions(userId), [userId])
   const { ask, node } = useConfirm()
   const { run, busy } = useRun()
-  const [kind, setKind] = useState<SanctionKind>('mute')
+  const [kind, setKind] = useState<SanctionKind>(allowed.includes('mute') ? 'mute' : allowed[0] ?? 'warn')
   const [minutes, setMinutes] = useState(60)
   const [limit, setLimit] = useState<LimitMode>('slow')
   const [reason, setReason] = useState('')
-  const need = requireReason ? 3 : 0
-  const kinds: { id: SanctionKind; label: string }[] = [{ id: 'warn', label: 'Warn' }, { id: 'mute', label: 'Mute' }, { id: 'limit', label: 'Limit' }, ...(canBan ? [{ id: 'ban' as const, label: 'Timed ban' }] : [])]
+  const kinds: { id: SanctionKind; label: string }[] = ([{ id: 'warn', label: 'Warn' }, { id: 'mute', label: 'Mute' }, { id: 'limit', label: 'Limit' }, { id: 'ban', label: 'Ban' }] as { id: SanctionKind; label: string }[]).filter((k) => allowed.includes(k.id))
+  const long = LENGTHS.find((x) => x[0] === minutes)?.[1] ?? 'as long as you like'
   const submit = async () => {
-    const verb = kind === 'warn' ? `Warn @${username}?` : kind === 'mute' ? `Mute @${username} for ${minutes} minutes?` : kind === 'ban' ? `Ban @${username} for ${minutes} minutes?` : `Limit @${username}?`
-    const body = kind === 'warn' ? 'They get a warning and a strike. Enough strikes lead to an automatic penalty.' : kind === 'limit' ? 'They keep access but with the chosen restriction.' : 'It ends by itself, or you can lift it early.'
-    const a = await ask({ title: verb, body, confirmLabel: kind === 'warn' ? 'Send warning' : 'Confirm', danger: kind === 'ban' })
+    const verb = kind === 'warn' ? `Warn @${username}?` : kind === 'mute' ? `Mute @${username} for ${long}?` : kind === 'ban' ? `Ban @${username}${minutes ? ` for ${long}` : ''}?` : `Limit @${username}?`
+    const body = kind === 'warn' ? 'They get a warning and a strike. Enough strikes lead to an automatic penalty.' : kind === 'limit' ? 'They keep access but with the chosen restriction.' : kind === 'ban' ? (minutes ? 'They are signed out until it ends. You can lift it early.' : 'They are signed out and cannot come back until someone lifts it.') : 'They can read but not write. It ends by itself, or you can lift it early.'
+    const a = await ask({ title: verb, body, confirmLabel: kind === 'warn' ? 'Send warning' : kind === 'mute' ? 'Mute' : kind === 'ban' ? 'Ban' : 'Limit', danger: kind === 'ban' })
     if (!a) return
-    const r = await run(() => xApi.sanction(userId, { kind, reason: reason.trim(), ...(kind === 'mute' || kind === 'ban' ? { minutes } : {}), ...(kind === 'limit' ? { limit, minutes } : {}) }), 'Done')
+    const r = await run(() => xApi.sanction(userId, { kind, reason: reason.trim(), ...(kind !== 'warn' && minutes ? { minutes } : {}), ...(kind === 'limit' ? { limit } : {}) }), 'Done')
     if (r !== undefined) { setReason(''); list.reload(); onChanged() }
   }
   const lift = async (sid: number) => {
@@ -303,17 +323,12 @@ function Sanctions({ userId, username, canBan, requireReason, onChanged }: { use
   }
   const d = list.data
   return (
-    <div className="adm-section" data-testid="admin-sanctions">
+    <div className="adm-stack" style={{ gap: 'var(--ds-space-2)' }} data-testid="admin-sanctions">
       {node}
-      <h4>Timed penalties and warnings</h4>
-      {list.missing ? <NotAvailable what="Timed penalties" /> : list.error ? <Problem message={list.error} onRetry={list.reload} /> : (
+      {list.missing ? fallback : list.error ? <Problem message={list.error} onRetry={list.reload} /> : (
         <>
-          <div className="adm-row">
-            <Chip tone={d && d.strikes ? 'warn' : 'neutral'}>{d?.strikes ?? 0}{d?.strikeLimit ? ` of ${d.strikeLimit}` : ''} strikes</Chip>
-            {d?.nextStep && <span className="adm-sub">Next: {d.nextStep}</span>}
-          </div>
           <div className="adm-pills" role="group" aria-label="Kind">
-            {kinds.map((k) => <button key={k.id} type="button" className="adm-pill" aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>{k.label}</button>)}
+            {kinds.map((k) => <button key={k.id} type="button" className="adm-pill" aria-pressed={kind === k.id} onClick={() => { setKind(k.id); if (k.id === 'mute' && !minutes) setMinutes(60) }}>{k.label}</button>)}
           </div>
           <div className="adm-form">
             {kind === 'limit' && (
@@ -326,14 +341,14 @@ function Sanctions({ userId, username, canBan, requireReason, onChanged }: { use
             {kind !== 'warn' && (
               <label className="adm-stack" style={{ gap: 4 }}><span className="adm-sub">For how long</span>
                 <select className="adm-select" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
-                  {[[10, '10 minutes'], [60, '1 hour'], [360, '6 hours'], [1440, '1 day'], [10080, '7 days'], [43200, '30 days']].map(([m, l]) => <option key={m} value={m}>{l}</option>)}
-                  {kind === 'limit' && <option value={0}>Until I lift it</option>}
+                  {LENGTHS.map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+                  {kind !== 'mute' && <option value={0}>Until someone lifts it</option>}
                 </select>
               </label>
             )}
           </div>
-          <TextArea label={kind === 'warn' ? 'What they will see' : requireReason ? 'Reason (required)' : 'Reason (optional)'} rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
-          <div className="adm-row"><Button disabled={busy || reason.trim().length < Math.max(need, kind === 'warn' ? 1 : 0)} onClick={() => void submit()}>{kind === 'warn' ? 'Send warning' : 'Apply'}</Button></div>
+          <TextArea label={kind === 'warn' ? 'What they will see' : 'Reason (required)'} rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="adm-row"><Button variant={kind === 'ban' ? 'danger' : 'primary'} disabled={busy || reason.trim().length < 3} onClick={() => void submit()}>{kind === 'warn' ? 'Send warning' : kind === 'mute' ? 'Mute' : kind === 'ban' ? 'Ban' : 'Limit'}</Button></div>
           {(d?.sanctions ?? []).length > 0 && (
             <ul className="adm-timeline">
               {d!.sanctions.map((s) => (
@@ -362,7 +377,7 @@ function Timeline({ userId }: { userId: number }) {
   if (!t.data.events.length) return <p className="adm-sub">Nothing to show yet.</p>
   return (
     <ul className="adm-timeline" data-testid="admin-timeline">
-      {t.data.events.map((e, i) => <li key={i}><div>{e.text}</div><span className="adm-sub">{fmtTime(e.at)} · {e.kind}</span></li>)}
+      {t.data.events.map((e, i) => <li key={i}><div>{e.text}</div><span className="adm-sub">{fmtTime(e.at)}</span></li>)}
     </ul>
   )
 }

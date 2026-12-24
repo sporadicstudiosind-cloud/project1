@@ -1,3 +1,4 @@
+import { metaOnce } from './metaOnce'
 import { WsTransport } from './wsTransport'
 
 // Singleton. Connected after login (see realtime.ts), disconnected on logout.
@@ -76,9 +77,7 @@ class RealtimeSocket {
 
 async function usesWebSocket(): Promise<boolean> {
   try {
-    const res = await fetch('/api/meta', { headers: { Accept: 'application/json' } })
-    const meta: unknown = await res.json()
-    return typeof meta === 'object' && meta !== null && (meta as { realtime?: unknown }).realtime === 'ws'
+    return (await metaOnce()).realtime === 'ws'
   } catch {
     return false // Node server (or unreachable): keep Socket.IO
   }
