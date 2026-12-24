@@ -2,5 +2,5 @@ export { applyTheme, applyMotion, applyUltra, initAppearance, storedMotion, stor
 export type { UltraFx } from './apply'
 export { THEMES, REGULAR_THEMES, ULTRA_THEMES, DEFAULT_THEME_ID, themeDef } from './data'
 export { tokensFor, previewTokens } from './tokens'
-export { useThemeState, useApplyTheme, themeGate, maxGate, loadThemeState } from './state'
+export { useThemeState, useApplyTheme, themeGate, sceneGate, maxGate, loadThemeState } from './state'
 export { pulseSend, pulseTyping } from './scenes'

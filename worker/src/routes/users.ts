@@ -10,7 +10,7 @@ import { getSetting, permissionsFor, basePermissionsFor } from '../settings';
 import { requireAuth, query, body, online, later, HttpError, type Ctx } from '../http';
 import { usernameSchema } from '../validation';
 import { isStaff, staffActionsFor, assignableRoles, canViewStaffInfo } from '../permissions';
-import { canUseTheme, earnedBadges, themeState } from '../themes';
+import { canUseTheme, canUseUltra, earnedBadges, themeState } from '../themes';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs'; // ---- prefs ----
 
 const r = new Hono<AppEnv>();
@@ -180,6 +180,7 @@ r.patch('/me', async (c) => {
   if (nameChange && me.name_locked) throw new HttpError(403, NAME_LOCKED_MESSAGE, { code: 'name_locked' });
   if (nameChange || held) await assertNameAllowed(c.env, input.username ?? me.username, input.displayName ?? me.display_name);
   if (input.theme !== undefined && !(await canUseTheme(c.env, me.id, input.theme))) throw new HttpError(403, 'That theme is still locked');
+  if (input.prefs?.ultra && !(await canUseUltra(c.env, me.id, input.prefs.ultra))) throw new HttpError(403, 'You do not have that ULTRA effect yet');
   const sets: string[] = [];
   const vals: unknown[] = [];
   for (const [key, col] of Object.entries(PATCH_COLUMNS) as [keyof typeof PATCH_COLUMNS, string][]) {

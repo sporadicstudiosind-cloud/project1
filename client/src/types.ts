@@ -281,6 +281,8 @@ export interface ProviderStatus {
   /** 0 = no local limit (the provider's own 429s decide). */
   dailyLimit: number
   available: boolean
+  /** Errors in a row from the provider's own side (0 = none). */
+  failing?: number
   unavailableReason: string | null
   /** Epoch ms when the provider comes back, or null if unknown / no cutoff. */
   availableAt: number | null

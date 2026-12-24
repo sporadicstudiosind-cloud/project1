@@ -14,7 +14,7 @@ import { conversationMemberIds, emitToConversation, emitToUsers } from '../hub';
 import { isSiteAdmin, isStaff } from '../permissions';
 import { getAllSettings } from '../settings';
 import { screenBlocklist } from '../blocklist';
-import { THEMES, THEME_IDS, themesUnlockedForAll } from '../themes';
+import { THEMES, THEME_IDS, isUltraEffect, themesUnlockedForAll } from '../themes';
 
 const r = new Hono<AppEnv>();
 r.use(requireAuth);
@@ -292,7 +292,7 @@ r.get('/:id/themes', async (c) => {
   const convId = parseId(c.req.param('id'));
   const { conv } = await requireMember(c, convId);
   const ok = await chatThemeAvailability(c, conv, convId);
-  return c.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(c.get('user').role) });
+  return c.json({ themes: THEMES.filter((t) => !isUltraEffect(t.id)).map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(c.get('user').role) });
 });
 
 /** Adds people to a group and tells everyone. `by` posts the theme-reset note, if any. False = someone else added them first. */

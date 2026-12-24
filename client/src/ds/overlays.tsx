@@ -126,30 +126,37 @@ export interface SheetProps {
   /** Default width in px of a side sheet. Sheets with the same `sizeKey` share the width people dragged them to. */
   width?: number
   sizeKey?: string
+  /** Changes whenever something asks for this sheet again: a sheet that was tucked away comes back. */
+  nudge?: unknown
   children?: ReactNode
 }
 const sheetMax = () => window.innerWidth - 40
-export function Sheet({ open, onClose, title, side = 'right', width: base = 560, sizeKey = 'panel', children }: SheetProps) {
+export function Sheet({ open, onClose, title, side = 'right', width: base = 560, sizeKey = 'panel', nudge, children }: SheetProps) {
   const [dragged, setWidth] = useWidth(`sc-width-${sizeKey}`, 360, sheetMax)
   const width = dragged ?? base
   const wide = width > base + 60
   const ref = useRef<HTMLDivElement>(null)
   const tid = useId()
-  useScrollLock(open)
-  useFocusTrap(ref, open)
-  useBackLayer(open, onClose)
+  // Tucked away: only a thin handle is left at the edge of the window and the app behind it works as usual.
+  const [tuckedAway, setTucked] = useState(false)
+  useEffect(() => { setTucked(false) }, [open, nudge])
+  const tucked = tuckedAway && side !== 'bottom'
+  const shown = open && !tucked
+  useScrollLock(shown)
+  useFocusTrap(ref, shown)
+  useBackLayer(shown, onClose)
   useEffect(() => {
-    if (!open) return
+    if (!shown) return
     const k = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     document.addEventListener('keydown', k)
     return () => document.removeEventListener('keydown', k)
-  }, [open, onClose])
+  }, [shown, onClose])
   if (!open) return null
   return (
     <Portal>
-      <div className={cx('ds-overlay ds-overlay--sheet ds-root', `ds-overlay--sheet-${side}`)}
+      <div data-tucked={tucked ? '' : undefined} className={cx('ds-overlay ds-overlay--sheet ds-root', `ds-overlay--sheet-${side}`)}
         onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
-        <div ref={ref} className={cx('ds-sheet ds-glass', `ds-sheet--${side}`)} role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1} style={side === 'bottom' ? undefined : { ['--sheet-w' as string]: `${width}px` }}>
+        <div ref={ref} className={cx('ds-sheet ds-glass', `ds-sheet--${side}`)} role="dialog" aria-modal={shown} aria-labelledby={tid} inert={tucked} tabIndex={-1} style={side === 'bottom' ? undefined : { ['--sheet-w' as string]: `${width}px` }}>
           {side === 'bottom' && <div className="ds-sheet-grab" aria-hidden="true" />}
           <div className="ds-sheet-head">
             <h2 className="ds-dialog-title" id={tid} style={{ margin: 0 }}>{title}</h2>
@@ -161,7 +168,7 @@ export function Sheet({ open, onClose, title, side = 'right', width: base = 560,
           </div>
           {children}
         </div>
-        {side !== 'bottom' && <div className="ds-sheet-edge" data-side={side} style={{ ['--sheet-w' as string]: `${width}px` }}><ResizeEdge edge={side === 'right' ? 'left' : 'right'} label={`Resize ${title}`} measure={() => ref.current?.offsetWidth ?? width} onWidth={setWidth} /></div>}
+        {side !== 'bottom' && <div className="ds-sheet-edge" data-side={side} style={{ ['--sheet-w' as string]: `${width}px` }}><ResizeEdge edge={side === 'right' ? 'left' : 'right'} label={title} measure={() => ref.current?.offsetWidth ?? width} onWidth={setWidth} tucked={tucked} onToggle={() => setTucked((v) => !v)} /></div>}
       </div>
     </Portal>
   )

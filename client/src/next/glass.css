@@ -58,6 +58,16 @@ html[data-ultra] .nx-root::before { content: none; }
 .nx-sb-head { padding: 12px 12px 8px; min-height: 0; gap: 4px; }
 .nx-sidebar .nx-brand { flex: 0 1 auto; gap: 10px; padding: 3px 12px 3px 3px; border-radius: 14px; font-size: 1.0625rem; font-weight: 750; letter-spacing: -.015em; }
 .nx-brand img { display: block; flex: none; }
+/* The name gives way before the buttons do: when the list is dragged narrow, only the icon stays. */
+.nx-sidebar .nx-brand { flex-wrap: wrap; height: 40px; min-width: 40px; overflow: hidden; align-content: flex-start; }
+.nx-brand-words { height: 34px; align-items: center; flex: none; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
+.nx-brand-face--home { border-radius: 11px; background: var(--ds-accent); box-shadow: none; }
+.nx-brand-face--logo img { animation: none; }
+.nx-brand-word--home { color: var(--ds-text); }
+.nx-sb-admin { position: relative; flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 12px; cursor: pointer; color: var(--ds-text); background: var(--g-soft); transition: background .15s, color .15s; }
+.nx-sb-admin:hover { background: var(--ds-accent-tint); color: var(--ds-accent-text); }
+.nx-sb-admin:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.nx-sb-admin-n { position: absolute; top: -5px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; display: grid; place-items: center; background: var(--ds-danger); color: #fff; font-size: 11px; font-weight: 700; }
 .nx-brand-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-display); }
 .nx-brand:hover, .nx-brand:focus-visible, .nx-brand.is-home { background: var(--g-soft); }
 .nx-sb-tools { gap: 4px; }

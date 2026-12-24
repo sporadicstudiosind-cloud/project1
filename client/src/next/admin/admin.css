@@ -1,5 +1,5 @@
 /* Admin 2.0: ds tokens only. */
-.adm-root { height: 100vh; height: 100dvh; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; position: fixed; inset: 0; z-index: var(--ds-z-overlay); display: grid; grid-template-columns: 248px 1fr; background: var(--ds-bg); color: var(--ds-text); font-family: var(--ds-font); font-size: var(--ds-text-md); overflow: hidden; }
+.adm-root { height: 100vh; height: 100dvh; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; position: fixed; inset: 0; z-index: var(--ds-z-overlay); display: grid; grid-template-columns: var(--adm-nav, 248px) 1fr; background: var(--ds-bg); color: var(--ds-text); font-family: var(--ds-font); font-size: var(--ds-text-md); overflow: hidden; }
 .adm-root::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(60% 50% at 10% 0%, color-mix(in srgb, var(--ds-bg-glow-1) 35%, transparent), transparent), radial-gradient(50% 50% at 100% 100%, color-mix(in srgb, var(--ds-bg-glow-2) 30%, transparent), transparent); }
 .adm-nav { position: relative; margin: var(--ds-space-3); padding: var(--ds-space-3); border-radius: var(--ds-radius-3); background: var(--ds-glass); border: 1px solid var(--ds-glass-border); -webkit-backdrop-filter: blur(var(--ds-blur)) saturate(var(--ds-saturate)); backdrop-filter: blur(var(--ds-blur)) saturate(var(--ds-saturate)); box-shadow: var(--ds-shadow-2), var(--ds-inner-highlight); display: flex; flex-direction: column; gap: var(--ds-space-1); overflow-y: auto; }
 .adm-nav-head { display: flex; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-2); font-family: var(--ds-font-display); font-weight: var(--ds-weight-bold); font-size: var(--ds-text-lg); }
@@ -143,7 +143,13 @@
 .adm-nav { border: 0; box-shadow: none; }
 .adm-nav-head { gap: 6px; padding: 2px 0 var(--ds-space-2); }
 .adm-embed { border: 0; box-shadow: var(--ds-shadow-1); }
-.adm-page-head p { max-width: 62ch; }
+.adm-page-head p, .adm-sec-head p { max-width: 62ch; }
+/* A page is one scroll: its parts are stacked, each under its own title. */
+.adm-main { position: relative; }
+.adm-sec + .adm-sec { margin-top: var(--ds-space-8); padding-top: var(--ds-space-6); border-top: 1px solid var(--ds-border); }
+.adm-sec-head { margin-bottom: var(--ds-space-4); }
+.adm-sec-head h3 { margin: 0; font-family: var(--ds-font-display); font-size: var(--ds-text-xl); }
+.adm-sec-head p { margin: var(--ds-space-1) 0 0; }
 
 /* Your powers */
 .pw-who { all: unset; display: flex; align-items: center; gap: var(--ds-space-3); flex: 1 1 200px; min-width: 0; cursor: pointer; border-radius: var(--ds-radius-1); }
@@ -175,3 +181,13 @@
   .pw-acts { justify-content: flex-start; padding-left: 40px; margin-top: -4px; }
   .pw-acts .pw-switch { position: absolute; right: var(--ds-space-3); top: var(--ds-space-3); }
 }
+
+/* The menu can be resized or hidden; its handle sits on its edge. */
+.adm-nav-edge { left: calc(var(--adm-nav, 248px) - 13px); }
+.adm-nav-edge[data-tucked] { left: 0; }
+@media (min-width: 861px) {
+  .adm-nav { transition: transform var(--ds-dur-slow) var(--ds-ease-standard); }
+  .adm-root[data-nav="hidden"] { grid-template-columns: 0 1fr; }
+  .adm-root[data-nav="hidden"] > .adm-nav { width: calc(var(--adm-nav, 248px) - 24px); box-sizing: border-box; transform: translateX(calc(-100% - 40px)); visibility: hidden; transition: transform var(--ds-dur-slow) var(--ds-ease-standard), visibility 0s linear var(--ds-dur-slow); }
+}
+[data-motion="lite"] .adm-nav { transition: none !important; }

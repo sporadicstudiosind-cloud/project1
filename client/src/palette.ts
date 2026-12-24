@@ -107,7 +107,7 @@ export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
   let state: ThemeState
   try { state = await sharedThemes() } catch { return }
   if (state.unlockAll) return
-  const earned = state.themes.filter((t) => t.unlocked && t.requirement && !t.owned).map((t) => t.id)
+  const earned = state.themes.filter((t) => t.unlocked && t.requirement && !t.owned && !t.id.startsWith('ultra-')).map((t) => t.id)
   const raw = store.get(SEEN)
   store.set(SEEN, JSON.stringify(earned))
   if (raw === null) return

@@ -29,6 +29,10 @@ export const THEMES: { id: string; name: string; req: Req | null; achievement?: 
   { id: 'vapor', name: 'Vaporwave', req: { stat: 'shop', count: 400, label: '400 credits' } },
   { id: 'noir', name: 'Noir', req: { stat: 'shop', count: 400, label: '400 credits' } },
   { id: 'prism', name: 'Prism', req: { stat: 'shop', count: 600, label: '600 credits' } },
+  // ULTRA effects: live scenes over any theme, bought one at a time. 'ultra' itself (Liquid Chrome) is the last entry.
+  { id: 'ultra-aurora', name: 'Satin', req: { stat: 'shop', count: 1500, label: '1500 credits' } },
+  { id: 'ultra-stardust', name: 'Stardust', req: { stat: 'shop', count: 1500, label: '1500 credits' } },
+  { id: 'ultra-parallax', name: 'Brushed Metal', req: { stat: 'shop', count: 2000, label: '2000 credits' } },
   { id: 'lagoon', name: 'Lagoon', req: { stat: 'messages', count: 100, label: 'Send 100 messages' }, achievement: { title: 'Chatterbox', emoji: '🐠' } },
   { id: 'cherry', name: 'Cherry Soda', req: { stat: 'reactions', count: 100, label: 'React to 100 messages' }, achievement: { title: 'Reaction Machine', emoji: '🍒' } },
   { id: 'candy', name: 'Candy Floss', req: { stat: 'people', count: 25, label: 'Chat with 25 different people' }, achievement: { title: 'Social Butterfly', emoji: '🦋' } },
@@ -49,9 +53,18 @@ type Theme = (typeof THEMES)[number];
 /** The achievements Ultra ('all') needs: every other theme with a stat requirement. Free themes and Ultra itself are excluded. */
 const otherAchievements = (id: string) => THEMES.filter((t) => t.req && t.req.stat !== 'all' && t.req.stat !== 'shop' && t.id !== id);
 
-/** What a theme costs in credits; null = not for sale (free, or ULTRA, which has to be earned). */
+/** Which theme entry unlocks each ULTRA scene (prefs.ultra). */
+export const ULTRA_SCENES: Record<string, string> = { liquid: 'ultra', aurora: 'ultra-aurora', particles: 'ultra-stardust', parallax: 'ultra-parallax' };
+export const ULTRA_PRICE = 2500;
+export const isUltraEffect = (id: string) => id.startsWith('ultra-');
+/** ULTRA costs credits: earning every achievement still pays credits, but only buying it or a staff gift unlocks it. A gift of 'ultra' covers all four. */
+const has = (t: Theme, stats: Record<string, number>, granted: string[], owned: string[]) => owned.includes(t.id)
+  || (t.id === 'ultra' || isUltraEffect(t.id) ? granted.includes(t.id) || granted.includes('ultra') : achieved(t, stats, granted));
+
+/** What a theme costs in credits; null = free. */
 export const themePrice = (t: Theme): number | null => {
-  if (!t.req || t.req.stat === 'all') return null;
+  if (!t.req) return null;
+  if (t.req.stat === 'all') return ULTRA_PRICE;
   if (t.req.stat === 'shop') return t.req.count;
   return (t.req.stat === 'messages' && t.req.count >= 500) || (t.req.stat === 'days' && t.req.count >= 30) ? 300 : 150;
 };
@@ -133,7 +146,7 @@ export async function themeState(env: Env, userId: number) {
     return {
       id: t.id, name: t.name, requirement: t.req, achievement: t.achievement ?? null,
       progress: progressOf(t, stats, granted),
-      unlocked: unlockAll || owned.has(t.id) || achieved(t, stats, granted),
+      unlocked: unlockAll || has(t, stats, granted, [...owned]),
       price: themePrice(t), owned: owned.has(t.id),
       granted: isGranted,
     };
@@ -171,14 +184,14 @@ async function themesUnlockedForAllUncached(env: Env, userIds: number[]): Promis
     const stats: Record<string, number> = { messages: r.messages, reactions: r.reactions, people: r.people, groups: r.groups_n, replies: r.replies, gifs: r.gifs, days: Math.floor((Date.now() - r.created_at) / 86400000) };
     const granted = parseGranted(r.granted_themes);
     const owned = parseGranted(r.bought);
-    for (const t of THEMES) if (!owned.includes(t.id) && !achieved(t, stats, granted)) ok.delete(t.id);
+    for (const t of THEMES) if (!has(t, stats, granted, owned)) ok.delete(t.id);
   }
   return [...ok];
 }
 
 export async function canUseTheme(env: Env, userId: number, id: string | null) {
   if (id === null) return true;
-  if (!THEME_IDS.includes(id)) return false;
+  if (!THEME_IDS.includes(id) || isUltraEffect(id)) return false; // an effect sits on top of a theme, it is not one
   return (await themeState(env, userId)).themes.find((t) => t.id === id)?.unlocked === true;
 }
 
@@ -191,4 +204,10 @@ export async function earnedBadges(env: Env, userId: number): Promise<string[]> 
   const granted = parseGranted(g?.granted_themes);
   return THEMES.filter((t) => t.req && t.achievement && achieved(t, stats, granted))
     .map((t) => t.achievement!.emoji).slice(0, 12);
+}
+
+/** Whether this account may switch an ULTRA scene on. */
+export async function canUseUltra(env: Env, userId: number, scene: string) {
+  if (scene === 'off') return true;
+  return (await themeState(env, userId)).themes.find((t) => t.id === ULTRA_SCENES[scene])?.unlocked === true;
 }

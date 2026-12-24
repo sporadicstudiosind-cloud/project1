@@ -13,6 +13,7 @@ import { confirmDialog, toast } from '../../ui'
 import { Avatar, Button, Icon, Tabs } from '../../ds'
 import { SendFx } from '../chat/SendFx'
 import { loadThemeState, useThemeState } from '../themes/state'
+import { themeDef } from '../themes/data'
 import { previewTokens } from '../themes/tokens'
 
 interface Entry { kind: GiftKind; id: string; name: string; what: string; price: number; owned: boolean; worn: boolean; pic: ReactNode; goal?: number; set?: string; tier?: number }
@@ -71,9 +72,12 @@ export function ShopTab({ me, r, onClose }: { me: Me; r: Referrals; onClose: () 
 
   const items = (kind: ItemKind, what: string, worn: (id: string, hex?: string) => boolean, pic: (x: Referrals['items'][number]) => ReactNode): Entry[] =>
     r.items.filter((i) => i.kind === kind && !(gift && (i.goal || i.tier || i.set))).map((i) => ({ kind: kind as GiftKind, id: i.id, name: i.name, what, price: i.price, owned: i.owned, worn: worn(i.id), pic: pic(i), goal: i.goal, tier: i.tier, set: i.set }))
-  const themes: Entry[] = (state?.themes ?? []).filter((t) => !!t.price && (gift || !t.unlocked))
+  const isUltra = (id: string) => id.startsWith('ultra')
+  const allThemes: Entry[] = (state?.themes ?? []).filter((t) => !!t.price && (gift || !t.unlocked))
     .sort((a, b) => Number(b.requirement?.stat === 'shop') - Number(a.requirement?.stat === 'shop') || a.price! - b.price!)
-    .map((t) => ({ kind: 'theme', id: t.id, name: t.name, what: 'A theme for the whole app', price: t.price!, owned: false, worn: false, pic: <span className="nx-shop-pic nx-shop-pic--theme" style={previewTokens(t.id, scheme) as CSSProperties} aria-hidden="true"><i /><i /></span> }))
+    .map((t) => ({ kind: 'theme', id: t.id, name: isUltra(t.id) ? themeDef(t.id).name : t.name, what: isUltra(t.id) ? 'A live scene over any theme. It also unlocks MAX graphics' : 'A theme for the whole app', price: t.price!, owned: false, worn: false, pic: <span className="nx-shop-pic nx-shop-pic--theme" style={previewTokens(t.id, scheme) as CSSProperties} aria-hidden="true"><i /><i /></span> }))
+  const themes = allThemes.filter((t) => !isUltra(t.id))
+  const ultras = allThemes.filter((t) => isUltra(t.id))
   const sections: { title: string; list: Entry[]; wide?: boolean }[] = [
     { title: 'Picture effects', list: r.effects.map((e) => ({ kind: 'effect', id: e.id, name: EFFECT_NAMES[e.id], what: 'A ring around the profile picture', price: e.price, owned: e.owned, worn: r.effect === e.id,
       pic: <Avatar size="lg" name={who.displayName} src={who.avatarUrl ?? undefined} color={who.avatarColor} effect={e.id} /> })) },
@@ -84,6 +88,7 @@ export function ShopTab({ me, r, onClose }: { me: Me; r: Referrals; onClose: () 
     { title: 'Name colours', wide: true, list: r.colors.map((x) => ({ kind: 'color', id: x.id, name: cap(x.id), what: 'The name shows in this colour in every chat', price: x.price, owned: x.owned, worn: r.color === x.hex,
       pic: <strong {...nameColorProps({ nameColor: x.hex })}>{who.displayName}</strong> })) },
     { title: 'Notification sounds', list: items('sound', 'A sound for new messages', (id) => tone === id, () => <Icon name="bell" size={26} />) },
+    { title: 'ULTRA effects', list: ultras },
     { title: 'Themes', list: themes },
   ]
 
@@ -105,9 +110,9 @@ export function ShopTab({ me, r, onClose }: { me: Me; r: Referrals; onClose: () 
       {(!gift || friend) && sections.filter((s) => s.list.length).map((s) => (
         <section key={s.title}>
           <h3>{s.title}</h3>
-          <div className={s.wide ? 'nx-inv-colors' : s.title === 'Themes' ? 'nx-shop' : 'nx-inv-fx'} data-testid={`shop-${s.list[0].kind}`}>
+          <div className={s.wide ? 'nx-inv-colors' : s.list[0].kind === 'theme' ? 'nx-shop' : 'nx-inv-fx'} data-testid={s.list === ultras ? 'shop-ultra' : `shop-${s.list[0].kind}`}>
             {s.list.map((e) => {
-              const status = gift ? `${e.price} credits` : e.worn ? 'On' : e.owned ? 'Owned' : e.goal ? 'Group goal' : e.set ? `${e.set} set` : e.tier ? `Have ${e.tier.toLocaleString()}, costs ${e.price.toLocaleString()}` : `${e.price} credits`
+              const status = gift ? `${e.price.toLocaleString()} credits` : e.worn ? 'On' : e.owned ? 'Owned' : e.goal ? 'Group goal' : e.set ? `${e.set} set` : e.tier ? `Have ${e.tier.toLocaleString()}, costs ${e.price.toLocaleString()}` : `${e.price.toLocaleString()} credits`
               const need = Math.max(e.price, e.tier ?? 0)
               const theme = e.kind === 'theme'
               return (

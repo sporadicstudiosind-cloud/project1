@@ -226,6 +226,7 @@ export type Caps = { noSchema?: boolean; noSystem?: boolean; noSafety?: boolean 
 export type AiState = {
   cool: Record<string, { until: number; reason: string }>; // provider or provider#keyIndex
   caps: Record<string, Caps>;                 // `${provider}:${model}` -> learned request-shape limitations
+  fails?: Partial<Record<Provider, number>>; // provider-side errors in a row (5xx), 0 / absent once it answers
   attempts: Record<string, { n: number; t: number }>; // messageId -> failed attempts, tagged with the message's touched time
 };
 export type Usage = Record<string, { day: string; count: number }>;
@@ -246,7 +247,7 @@ export async function loadAi(env: Env): Promise<AiCtx> {
   let st: AiState = { cool: {}, caps: {}, attempts: {} };
   try {
     const p = row ? JSON.parse(row.value) : null;
-    if (p && typeof p === 'object') st = { cool: p.cool ?? {}, caps: p.caps ?? {}, attempts: p.attempts ?? {} };
+    if (p && typeof p === 'object') st = { cool: p.cool ?? {}, caps: p.caps ?? {}, fails: p.fails ?? {}, attempts: p.attempts ?? {} };
   } catch { /* corrupt state: start clean */ }
   return { s, st, usage, saved: { st: JSON.stringify(st), usage: JSON.stringify(usage) } };
 }
@@ -386,7 +387,10 @@ function handleFailure(st: AiState, p: Provider, id: string, err: ModerationErro
   } else if (err.status === 404) {
     coolDown(st, id, t + 10 * 60e3, 'model or endpoint not found');
   } else if (err.status >= 500 || err.status === 0) {
-    coolDown(st, id, t + 30e3, 'provider unavailable');
+    // Their side is broken: wait longer each time (30 s, 1 min, 2 min ... 10 min) instead of knocking twice a minute all day.
+    const n = ((st.fails ??= {})[p] ?? 0) + 1;
+    st.fails[p] = n;
+    coolDown(st, id, t + Math.min(30e3 * 2 ** (n - 1), 10 * 60e3), `${label} is returning errors (HTTP ${err.status})`);
   }
 }
 
@@ -490,17 +494,19 @@ const callOpenRouter: Caller = async (env, s, ai, items, key) => {
   throw new ModerationError('OpenRouter rejected every request variant', 400);
 };
 
+const GEMMA_TWIN: Record<string, string> = { 'gemma-4-26b-a4b-it': 'gemma-4-31b-it', 'gemma-4-31b-it': 'gemma-4-26b-a4b-it' };
 const callGemini: Caller = async (env, s, ai, items, key) => {
-  const model = s.gemini_model;
-  const c = capsFor(ai.st, 'gemini', model);
+  let model = String(s.gemini_model);
+  let c = capsFor(ai.st, 'gemini', model);
+  let plain = false; // this call only: no JSON schema, after a server error
   const base = env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta';
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const body: any = {
       contents: [{ role: 'user', parts: [{ text: c.noSystem ? `${POLICY}\n\n${buildUserPrompt(items)}` : buildUserPrompt(items) }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 300 + 120 * items.length },
     };
     if (!c.noSystem) body.systemInstruction = { parts: [{ text: POLICY }] };
-    if (!c.noSchema) Object.assign(body.generationConfig, { responseMimeType: 'application/json', responseJsonSchema: BATCH_SCHEMA });
+    if (!c.noSchema && !plain) Object.assign(body.generationConfig, { responseMimeType: 'application/json', responseJsonSchema: BATCH_SCHEMA });
     // We are classifying possibly-harmful text: built-in blocking would hide the verdict, so turn it off.
     if (!c.noSafety) body.safetySettings = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
       .map((category) => ({ category, threshold: 'BLOCK_NONE' }));
@@ -518,6 +524,12 @@ const callGemini: Caller = async (env, s, ai, items, key) => {
         if (!c.noSystem && /instruction|system/.test(b)) { c.noSystem = true; continue; }
         if (!c.noSchema && /schema|mime|json mode/.test(b)) { c.noSchema = true; continue; }
         if (!c.noSafety && /safety/.test(b)) { c.noSafety = true; continue; }
+      }
+      // Google's own errors: ask again without the schema, then ask its other Gemma model (both are free of charge).
+      if (err.status >= 500) {
+        if (!plain && !c.noSchema) { plain = true; continue; }
+        const other = GEMMA_TWIN[model];
+        if (other && model === s.gemini_model) { model = other; c = capsFor(ai.st, 'gemini', model); continue; }
       }
       throw err;
     }
@@ -595,6 +607,7 @@ export async function classifyBatch(env: Env, ai: AiCtx, items: Item[], only?: P
       try {
         const raw = await CALLERS[p](env, s, ai, items, keys[i]);
         const verdicts = parseBatchOutput(raw, ids);
+        if (ai.st.fails?.[p]) delete ai.st.fails[p];
         if (ai.st.cool[id]) delete ai.st.cool[id]; // it works again: clear any cooldown
         return { verdicts, provider: p, model: String(s[PROVIDERS[p].modelSetting]) };
       } catch (err) {
@@ -627,8 +640,9 @@ export function providerStatus(env: Env, ai: AiCtx) {
       model: String(ai.s[cfg.modelSetting]),
       usedToday: usedToday(ai, p),
       dailyLimit: Number(ai.s[cfg.limitSetting]) || 0,
-      available: !u,
-      unavailableReason: u?.reason ?? null,
+      available: !u && !ai.st.fails?.[p],
+      failing: ai.st.fails?.[p] ?? 0,
+      unavailableReason: u?.reason ?? (ai.st.fails?.[p] ? `${cfg.label} is returning errors, retrying` : null),
       availableAt: u && Number.isFinite(u.until) ? u.until : null,
     };
   }

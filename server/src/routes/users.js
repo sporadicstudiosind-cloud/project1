@@ -7,7 +7,7 @@ import { isStaff, staffActionsFor, assignableRoles, canViewStaffInfo } from '../
 import { getSetting } from '../settings.js';
 import { usernameSchema } from './auth.js';
 import { assertNameAllowed, liftNameHold, NAME_HELD_MESSAGE, NAME_LOCKED_MESSAGE } from '../name-holds.js';
-import { canUseTheme, earnedBadges, themeState } from '../themes.js';
+import { canUseTheme, canUseUltra, earnedBadges, themeState } from '../themes.js';
 import { profileStats } from '../custom-roles.js';
 import { prefsSchema, mergePrefs, bannerColorSchema } from '../prefs.js'; // ---- prefs ----
 
@@ -161,6 +161,7 @@ router.patch('/me', validate(patchMeSchema), async (req, res) => {
   if (nameChange && req.user.name_locked) throw new HttpError(403, NAME_LOCKED_MESSAGE, { code: 'name_locked' });
   if (nameChange || held) await assertNameAllowed(req.body.username ?? req.user.username, req.body.displayName ?? req.user.display_name);
   if (req.body.theme !== undefined && !canUseTheme(req.user.id, req.body.theme)) throw new HttpError(403, 'That theme is still locked');
+  if (req.body.prefs?.ultra && !canUseUltra(req.user.id, req.body.prefs.ultra)) throw new HttpError(403, 'You do not have that ULTRA effect yet');
   const sets = [];
   const vals = [];
   if (req.body.username !== undefined && req.body.username !== req.user.username) {

@@ -40,7 +40,7 @@ export function HomeShop({ me }: { me: Me }) {
   const effects = two(r.effects.filter((e) => !e.owned))
   const themes = two(state.themes.filter((t) => !t.unlocked && t.requirement?.stat === 'shop'))
   if (!effects.length && !themes.length) return null
-  const price = (n: number) => <span data-afford={r.credits >= n ? '' : undefined}>{n} credits</span>
+  const price = (n: number) => <span data-afford={r.credits >= n ? '' : undefined}>{n.toLocaleString()} credits</span>
   return (
     <section className="nx-home-sec">
       <h2>In the shop <button type="button" className="nx-home-more" data-testid="home-shop-all" onClick={() => openCredits('shop')}>See all</button></h2>
@@ -48,7 +48,7 @@ export function HomeShop({ me }: { me: Me }) {
         {themes.map((t) => (
           <button key={t.id} type="button" className="nx-shop-item" onClick={() => openSettings('appearance')}>
             <span className="nx-shop-pic nx-shop-pic--theme" style={previewTokens(t.id, scheme) as CSSProperties} aria-hidden="true"><i /><i /></span>
-            <span className="nx-shop-label"><strong>{t.name} theme</strong>{price(t.price ?? 0)}</span>
+            <span className="nx-shop-label"><strong>{t.name} {t.id.startsWith('ultra') ? 'ULTRA' : 'theme'}</strong>{price(t.price ?? 0)}</span>
           </button>
         ))}
         {effects.map((e) => (

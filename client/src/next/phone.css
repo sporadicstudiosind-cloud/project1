@@ -48,8 +48,10 @@
 
   /* ---- Chats ---- */
   .nx-nav.is-page .nx-sb-head { padding: 14px 16px 10px 20px; }
-  .nx-nav.is-page .nx-sb-tools { gap: 8px; }
-  .nx-nav.is-page :is(.nx-sb-menu, .nx-sb-new) { width: 44px; height: 44px; border-radius: 16px; }
+  .nx-nav.is-page .nx-sb-tools { gap: 8px; margin-left: 0; }
+  .nx-nav.is-page .nx-sb-head { gap: 8px; }
+  .nx-nav.is-page .nx-chats-h { margin-right: auto; }
+  .nx-nav.is-page :is(.nx-sb-menu, .nx-sb-new, .nx-sb-admin) { width: 44px; height: 44px; border-radius: 16px; }
   .nx-nav.is-page .nx-sb-menu { background: var(--g-panel); box-shadow: var(--g-edge); }
   .nx-nav.is-page .nx-filter { margin: 0 16px; height: 44px; border-radius: 16px; padding-inline: 14px; }
   .nx-nav.is-page .nx-folders { margin: 10px 16px 8px; border-radius: 16px; overflow: visible; }

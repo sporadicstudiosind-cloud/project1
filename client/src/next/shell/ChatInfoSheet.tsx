@@ -59,7 +59,7 @@ export function ChatInfoSheet({ conv, meId, staff, onGroupSettings }: { conv: Co
   ]
 
   return (
-    <Sheet open={panel.open} onClose={closePanel} title={title}>
+    <Sheet nudge={panel} open={panel.open} onClose={closePanel} title={title}>
       <div className="nx-info" data-testid="side-panel" data-palette={conv.theme || undefined}>
         <Tabs tabs={tabs} value={tab} onChange={(id) => setPanelTab(id as PanelTab)} aria-label="Chat details" />
       </div>

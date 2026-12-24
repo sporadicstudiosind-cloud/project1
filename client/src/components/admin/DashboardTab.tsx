@@ -301,17 +301,20 @@ function ModerationStatusPanel({ status, onSettings }: { status: Loader<AiModera
           )}
           <div className="provider-status-grid">
             {(Object.entries(data.providers) as [ModerationProvider, ProviderStatus | undefined][])
-              .filter((entry): entry is [ModerationProvider, ProviderStatus] => !!entry[1])
+              .filter((entry): entry is [ModerationProvider, ProviderStatus] => !!entry[1]?.configured)
               .map(([key, provider]) => (
                 <ProviderStatusCard key={key} name={key} provider={provider} primary={data.primary === key} />
               ))}
           </div>
+          {Object.values(data.providers).some((p) => p && !p.configured) && (
+            <p className="help-text">Not set up: {Object.values(data.providers).filter((p) => p && !p.configured).map((p) => p!.label).join(', ')}. Adding a key for one in Settings gives scanning more room each day.</p>
+          )}
           <div className={data.pending > 0 ? 'backlog warn' : 'backlog'} data-testid="admin-ai-backlog" data-pending={data.pending}>
             <strong>
               Backlog: {data.pending.toLocaleString()} {data.pending === 1 ? 'message' : 'messages'} waiting to be scanned
             </strong>
             <span className="help-text">
-              Messages stay visible while waiting; they're scanned when a provider has quota again. Batch size {data.batchSize}.
+              Messages stay visible while waiting; they're scanned as soon as a provider can take them, and dropped from the queue after 7 days. Batch size {data.batchSize}.
               {data.fallback ? ' Fallback to other providers is on.' : ' Fallback is off.'}
             </span>
           </div>
@@ -341,7 +344,7 @@ function ProviderStatusCard({ name, provider, primary }: { name: ModerationProvi
         ) : (
           <span className="status-chip suspended">
             {provider.unavailableReason ?? 'Unavailable'}
-            {provider.availableAt ? ` · until ${fmtDateTime(provider.availableAt)}` : ''}
+            {provider.availableAt ? `. ${provider.failing ? 'Next try' : 'Back'} ${fmtDateTime(provider.availableAt)}` : ''}
           </span>
         )}
       </span>

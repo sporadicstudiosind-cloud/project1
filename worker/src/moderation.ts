@@ -28,6 +28,7 @@ const COST_BUDGET = 45;                       // approx. D1 queries + hub calls 
 const COST_ROUND = 12;                        // a batch round: pending select, status updates, bulk emit, state save
 const COST_FLAG = 12;                         // one flagMessage: insert/update, strikes, user, thresholds, emits
 let sweeping = false;
+let stuck = 0; // failed rounds in a row: the next ones are smaller and alternate ends of the queue, so one batch can't block the rest
 
 const isActive = (env: Env, s: Settings) => !!s.moderation_enabled && anyProviderConfigured(env, s);
 const batchSizeOf = (s: Settings) => Math.min(25, Math.max(1, Number(s.moderation_batch_size) || 10));
@@ -338,13 +339,14 @@ export async function sweep(env: Env): Promise<number | null> {
 
     let budget = COST_BUDGET;
     for (let round = 0; round < BATCHES_PER_INVOCATION; round++) {
+      const take = stuck ? Math.max(4, size >> Math.min(stuck, 3)) : size;
       const rows = await all<PendingRow>(env.DB, `SELECT id, user_id, conversation_id, body, COALESCE(edited_at, created_at) AS touched
-        FROM messages WHERE moderation_status = 'pending' AND deleted_at IS NULL ORDER BY id LIMIT ?`, size);
+        FROM messages WHERE moderation_status = 'pending' AND deleted_at IS NULL ORDER BY id ${stuck % 2 ? 'DESC' : 'ASC'} LIMIT ?`, take);
       if (!rows.length) return null;
       // Wait (briefly) for a fuller batch: fewer requests = more messages per free daily quota.
       const oldest = Math.min(...rows.map((r) => r.touched));
       const waitLeft = oldest + waitMs - Date.now();
-      if (rows.length < size && waitLeft > 0) return waitLeft;
+      if (rows.length < take && waitLeft > 0) return waitLeft;
       ai ??= await loadAi(env);   // only when there is something to check: most ticks find an empty queue
       if (budget < COST_ROUND) return 1000;   // out of budget for this invocation: the next alarm continues
       budget -= COST_ROUND;
@@ -358,8 +360,10 @@ export async function sweep(env: Env): Promise<number | null> {
       let result;
       try {
         result = await classifyBatch(env, ai, batchRows.map((r): Item => ({ id: r.id, text: r.body })));
+        stuck = 0;
       } catch (err) {
         if (err instanceof ModerationError && err.status === 503) {
+          stuck++;
           // Every provider is rate-limited / out of quota / down: keep the rows pending and try when one frees up.
           console.warn(`[moderation] ${err.message}; backlog kept. Next try ${new Date(err.until ?? Date.now()).toISOString()}`);
           return Math.min(Math.max((err.until ?? Date.now() + 60e3) - Date.now(), 5e3), 10 * 60e3); // re-check at least every 10 minutes while a backlog waits

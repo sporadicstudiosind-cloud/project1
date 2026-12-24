@@ -80,7 +80,7 @@ describe('member invites and credits', () => {
     const buy = (theme) => a.agent.post('/api/referrals/theme').send({ theme });
     const wear = (theme) => a.agent.patch('/api/users/me').send({ theme });
     expect((await buy('sakura')).status).toBe(402);
-    expect((await buy('ultra')).status).toBe(400);
+    expect((await buy('ultra')).status).toBe(402); // ULTRA is for sale, but not on 25 credits
     expect((await wear('sakura')).status).toBeGreaterThanOrEqual(400);
     db.prepare("INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) VALUES (?, 'invite', 'x', 500, 1)").run(a.id);
     const before = (await a.agent.get('/api/themes')).body.themes.find((t) => t.id === 'ultra').progress;

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { createApp, makeUser, createDM } from './helpers.js';
 import { db } from '../src/db.js';
 
-// ULTRA unlocks when every other achievement (theme with a stat requirement) is met, by stats or a staff grant.
+// ULTRA effects are bought with credits (or a staff gift). Meeting every achievement fills its progress, not its lock.
 // Stats are seeded straight into the test DB: one user meets all 17, one meets 8 of 17.
 const app = createApp();
 const ULTRA_REQ = { stat: 'all', count: 17, label: 'Unlock every other achievement' };
@@ -70,11 +70,22 @@ describe('ULTRA theme', () => {
     expect((await u.agent.get('/api/auth/me')).body.user.theme).toBeNull();
   });
 
-  it('unlocks when every other achievement is met, and progress reads 17 / 17', async () => {
+  it('is bought with credits: every achievement fills the progress but does not unlock it', async () => {
     const u = await makeFullUser();
     const ultra = await ultraOf(u);
-    expect(ultra).toMatchObject({ unlocked: true, progress: 17, requirement: ULTRA_REQ });
-    expect((await u.agent.patch('/api/users/me').send({ theme: 'ultra' })).status).toBe(200);
+    expect(ultra).toMatchObject({ unlocked: false, progress: 17, price: 2500, requirement: ULTRA_REQ });
+    expect((await u.agent.patch('/api/users/me').send({ theme: 'ultra' })).status).toBe(403);
+    const wear = (scene) => u.agent.patch('/api/users/me').send({ prefs: { ultra: scene } });
+    const buy = (theme) => u.agent.post('/api/referrals/theme').send({ theme });
+    expect((await wear('aurora')).status).toBe(403);
+    db.prepare("INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) VALUES (?, 'grant', 'seed', 4000, 1)").run(u.user.id);
+    expect((await buy('ultra-aurora')).status).toBe(200);
+    expect((await wear('aurora')).status).toBe(200);
+    expect((await wear('liquid')).status).toBe(403); // each effect is its own purchase
+    expect((await wear('off')).status).toBe(200);
+    expect((await buy('ultra')).status).toBe(200);
+    expect((await wear('liquid')).status).toBe(200);
+    expect((await u.agent.patch('/api/users/me').send({ theme: 'ultra-aurora' })).status).toBe(403); // an effect is not a theme
   });
 
   it('progress counts the achievements met (stats and grants), and stays locked short of all of them', async () => {
@@ -106,11 +117,13 @@ describe('ULTRA theme', () => {
     expect((await ultraOf(u)).unlocked).toBe(false);
     await grant(u.user.id, 'ultra');
     expect(await ultraOf(u)).toMatchObject({ unlocked: true, granted: true, progress: 17 });
+    for (const ultra of ['aurora', 'particles', 'parallax', 'liquid']) expect((await u.agent.patch('/api/users/me').send({ prefs: { ultra } })).status).toBe(200);
     expect((await u.agent.patch('/api/users/me').send({ theme: 'ultra' })).status).toBe(200);
   });
 
   it('a chat only offers Ultra when every member has unlocked it', async () => {
-    const full = await makeFullUser();
+    const full = await makeUser(app, { prefix: 'ulf' });
+    await grant(full.user.id, 'ultra');
     const locked = await makeUser(app, { prefix: 'ulk' });
     const dm = await createDM(full, locked);
     const opts = (await full.agent.get(`/api/conversations/${dm.id}/themes`)).body;

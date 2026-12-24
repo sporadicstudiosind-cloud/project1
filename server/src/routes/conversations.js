@@ -7,7 +7,7 @@ import { GROUP_MAX } from '../groups.js';
 import { isSiteAdmin } from '../permissions.js';
 import { screenForBlocklist } from '../blocklist.js';
 import { emitToUser, emitToConversation } from '../socket.js';
-import { THEMES, THEME_IDS, themesUnlockedForAll } from '../themes.js';
+import { THEMES, THEME_IDS, isUltraEffect, themesUnlockedForAll } from '../themes.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -349,7 +349,7 @@ router.get('/:id/themes', (req, res) => {
   const convId = parseId(req.params.id);
   const { conv } = requireMember(convId, req.user.id);
   const ok = chatThemeAvailability(conv, convId);
-  res.json({ themes: THEMES.map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(req.user) });
+  res.json({ themes: THEMES.filter((t) => !isUltraEffect(t.id)).map((t) => ({ id: t.id, name: t.name, availableForAll: ok.has(t.id) })), current: conv.theme ?? null, canOverride: isSiteAdmin(req.user) });
 });
 
 // ---- chatfx ----

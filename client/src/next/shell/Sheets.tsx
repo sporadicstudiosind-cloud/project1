@@ -43,11 +43,11 @@ export function NotifList({ onClose = () => undefined }: { onClose?: () => void 
   )
 }
 
-export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NotificationsSheet({ open, nudge, onClose }: { open: boolean; nudge?: unknown; onClose: () => void }) {
   const items = useNotifs()
   const unread = useUnreadNotifs()
   return (
-    <Sheet open={open} onClose={onClose} title="Notifications">
+    <Sheet nudge={nudge} open={open} onClose={onClose} title="Notifications">
       <div className="nx-sheet-body" data-testid="notification-center">
         <div className="nx-sheet-actions">
           <Button variant="ghost" size="sm" disabled={!unread} onClick={markAllRead}>Mark all read</Button>
@@ -64,11 +64,11 @@ export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: 
 }
 
 /** Pinned messages of the open chat (the pinned count in the top bar opens this). */
-export function PinnedSheet({ conv, onClose }: { conv: Conversation; onClose: () => void }) {
+export function PinnedSheet({ conv, nudge, onClose }: { conv: Conversation; nudge?: unknown; onClose: () => void }) {
   const pins = (conv.pinnedMessages ?? []).filter((m) => !m.deleted)
   const [err, setErr] = useState<string | null>(null)
   return (
-    <Sheet open onClose={onClose} title={`Pinned messages (${pins.length})`}>
+    <Sheet nudge={nudge} open onClose={onClose} title={`Pinned messages (${pins.length})`}>
       <div className="nx-sheet-body" data-testid="pinned-sheet">
         {pins.length === 0 && <p className="nx-muted-text">Nothing pinned here yet. Pin a message from its menu.</p>}
         {err && <p className="nx-error" role="alert">{err}</p>}

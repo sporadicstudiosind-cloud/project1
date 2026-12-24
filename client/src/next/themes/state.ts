@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchThemes, sharedThemes, type ThemeInfo, type ThemeState } from '../../palette'
 import { useResolvedTheme } from '../../theme'
 import { applyTheme } from './apply'
-import { THEMES, ULTRA_GATE_ID, themeDef } from './data'
+import { THEMES, ULTRA_GATE_ID, ULTRA_THEMES, themeDef } from './data'
 
 /** One /themes request per page load (1.4 asks the same endpoint from the gallery). Call refreshThemeState to re-ask. */
 let pending: Promise<ThemeState> | null = null
@@ -23,8 +23,8 @@ export interface Gate {
 }
 
 /**
- * Whether a theme can be used. 1.4 ids come straight from the server. ULTRA themes added in 1.5 share the 1.4 `ultra`
- * gate (every achievement, or a staff grant). Ids the server does not know yet are treated as free.
+ * Whether a theme can be used. 1.4 ids come straight from the server. Each ULTRA effect is bought on
+ * its own; a staff gift of `ultra` covers all four. Ids the server does not know yet are treated as free.
  */
 export function themeGate(state: ThemeState | null, id: string): Gate {
   if (!state) return { unlocked: themeDef(id).kind === 'regular' && !state, granted: false, info: null }
@@ -39,15 +39,18 @@ export function themeGate(state: ThemeState | null, id: string): Gate {
 
 /**
  * MAX motion gate. If the server lists a `max` entry (the grant type the lead must add) that decides.
- * Until then MAX follows ULTRA: every achievement, or the staff's ULTRA grant.
+ * Until then MAX comes with any ULTRA effect.
  */
 export function maxGate(state: ThemeState | null): Gate {
   if (!state) return { unlocked: false, granted: false, info: null }
   const own = state.themes.find((t) => t.id === 'max')
   if (own) return { unlocked: own.unlocked, granted: !!own.granted, info: own }
   const g = state.themes.find((t) => t.id === ULTRA_GATE_ID)
-  return { unlocked: !!g?.unlocked, granted: !!g?.granted, info: g ?? null }
+  return { unlocked: state.themes.some((t) => t.id.startsWith('ultra') && t.unlocked), granted: !!g?.granted, info: g ?? null }
 }
+
+/** The gate of one ULTRA scene (what the account setting and this device store). */
+export const sceneGate = (state: ThemeState | null, scene: string): Gate => themeGate(state, ULTRA_THEMES.find((t) => t.scene === scene)?.id ?? ULTRA_GATE_ID)
 
 export function useThemeState(override?: ThemeState): { state: ThemeState | null; error: boolean } {
   const [state, setState] = useState<ThemeState | null>(override ?? null)

@@ -7,8 +7,8 @@ import { useResolvedTheme, useThemeSetting, type ThemeSetting } from '../../them
 import type { ThemeInfo, ThemeState } from '../../palette'
 import type { Me } from '../../types'
 import { applyMotion, applyUltra, storedMotion, storedUltra, type UltraFx } from './apply'
-import { DEFAULT_THEME_ID, REGULAR_THEMES, ULTRA_GATE_ID, ULTRA_THEMES, themeDef, type ThemeDef } from './data'
-import { loadThemeState, maxGate, themeGate, useApplyTheme, useThemeState } from './state'
+import { DEFAULT_THEME_ID, REGULAR_THEMES, ULTRA_THEMES, themeDef, type ThemeDef } from './data'
+import { loadThemeState, maxGate, sceneGate, themeGate, useApplyTheme, useThemeState } from './state'
 import { previewTokens } from './tokens'
 import { LookPicker } from './LookPicker'
 import './themes.css'
@@ -90,10 +90,12 @@ function Card({ def, scheme, live, gate, active, busy, credits, onPick, onBuy }:
   )
 }
 
-function EffectCard({ def, colorId, scheme, live, locked, active, onPick }: {
-  def: ThemeDef | null; colorId: string; scheme: Scheme; live: boolean; locked: boolean; active: boolean; onPick: () => void
+function EffectCard({ def, colorId, scheme, live, gate, active, busy, credits = null, onPick, onBuy }: {
+  def: ThemeDef | null; colorId: string; scheme: Scheme; live: boolean; gate?: ReturnType<typeof themeGate>; active: boolean; busy?: boolean; credits?: number | null; onPick: () => void; onBuy?: (price: number) => void
 }) {
   const base = themeDef(colorId)
+  const locked = !!gate && !gate.unlocked
+  const price = gate?.info?.price ?? null
   return (
     <li className="tp-item">
       <button type="button" className={`tp-card${active ? ' is-active' : ''}${locked ? ' is-locked' : ''}`} data-testid={`ultra-${def?.scene ?? 'off'}`}
@@ -106,7 +108,13 @@ function EffectCard({ def, colorId, scheme, live, locked, active, onPick }: {
           {active && <span className="tp-check" aria-label="In use"><Icon name="check" size={14} /></span>}
         </span>
         <span className="tp-blurb">{def ? def.blurb : 'Just your theme, no live scene.'}</span>
+        {gate?.unlocked && gate.granted && <span className="tp-req">🎁 Gift from staff</span>}
       </button>
+      {locked && price !== null && credits !== null && (
+        <button type="button" className="tp-buy" data-testid={`ultra-buy-${def!.scene}`} disabled={busy || credits < price} onClick={() => onBuy?.(price)}>
+          {credits < price ? `${price.toLocaleString()} credits` : `Get for ${price.toLocaleString()} credits`}
+        </button>
+      )}
     </li>
   )
 }
@@ -132,13 +140,15 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, extr
   useApplyTheme(activeId)
 
   const max = maxGate(state)
-  const ultraGate = themeGate(state, ULTRA_GATE_ID)
   const [fx, setFx] = useState<UltraFx>(storedUltra)
-  useEffect(() => { if (state && fx !== 'off' && !ultraGate.unlocked) { applyUltra('off'); setFx('off') } }, [state, fx, ultraGate.unlocked])
+  useEffect(() => { if (state && fx !== 'off' && !sceneGate(state, fx).unlocked) { applyUltra('off'); setFx('off') } }, [state, fx])
   // Colours always come from a regular theme; a legacy ULTRA theme id shows as OG.
   const colorId = themeDef(activeId).kind === 'ultra' ? DEFAULT_THEME_ID : activeId
   const pickFx = (v: UltraFx) => {
-    if (v !== 'off' && !ultraGate.unlocked) return
+    if (v !== 'off' && !sceneGate(state, v).unlocked) return
+    putFx(v)
+  }
+  const putFx = (v: UltraFx) => {
     applyUltra(v); setFx(v); savePref({ ultra: v })
     if (themeDef(activeId).kind === 'ultra') void pick(DEFAULT_THEME_ID)
   }
@@ -162,7 +172,7 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, extr
     setErr(null); setBusy(true)
     try { await buyTheme(d.id); await loadThemeState(true) } catch (e) { setErr(errorMessage(e)); setBusy(false); return }
     toast.success(`${d.name} is yours`)
-    await pick(d.id)
+    if (d.kind === 'ultra') { putFx(d.scene!); setBusy(false) } else await pick(d.id)
   }
   const mine = REGULAR_THEMES.filter((d) => themeGate(state, d.id).unlocked)
   const locked = REGULAR_THEMES.filter((d) => !mine.includes(d))
@@ -196,7 +206,7 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, extr
             })}
           </div>
           {!max.unlocked && state && (
-            <p className="tp-unlock">MAX unlocks when you earn every achievement{max.info?.progress != null && max.info.requirement ? ` (${max.info.progress} of ${max.info.requirement.count} so far)` : ''}, or when staff gift it to you.</p>
+            <p className="tp-unlock">MAX comes with any ULTRA effect. Get one below.</p>
           )}
           {max.unlocked && max.granted && <p className="tp-unlock">🎁 MAX is a gift from staff.</p>}
         </div>
@@ -217,11 +227,11 @@ export function ThemePicker({ me, defaultTheme = DEFAULT_THEME_ID, onSaved, extr
       )}
 
       <h3 className="tp-h">ULTRA effects <small>A live scene layered over any theme above, in that theme's colours. It reacts when you type and send. {live ? '' : 'Switch Graphics to Full or MAX to see it move.'}</small></h3>
-      {!ultraGate.unlocked && state && <p className="tp-unlock">ULTRA unlocks when you earn every achievement, or when staff gift it to you.</p>}
+      {state && wallet && ULTRA_THEMES.some((d) => !themeGate(state, d.id).unlocked) && <p className="tp-unlock">Each effect is bought once and yours to keep. You have {wallet.credits.toLocaleString()} credits. Any of them also unlocks MAX graphics.</p>}
       <ul className="tp-grid" data-testid="ultra-effects">
-        <EffectCard def={null} colorId={colorId} scheme={scheme} live={live} locked={false} active={fx === 'off' && themeDef(activeId).kind !== 'ultra'} onPick={() => pickFx('off')} />
+        <EffectCard def={null} colorId={colorId} scheme={scheme} live={live} active={fx === 'off' && themeDef(activeId).kind !== 'ultra'} onPick={() => pickFx('off')} />
         {ULTRA_THEMES.map((d) => (
-          <EffectCard key={d.id} def={d} colorId={colorId} scheme={scheme} live={live} locked={!ultraGate.unlocked}
+          <EffectCard key={d.id} def={d} colorId={colorId} scheme={scheme} live={live} gate={themeGate(state, d.id)} busy={busy} credits={wallet?.credits ?? null} onBuy={(price) => void buy(d, price)}
             active={fx === d.scene || (themeDef(activeId).kind === 'ultra' && themeDef(activeId).scene === d.scene)} onPick={() => pickFx(d.scene!)} />
         ))}
       </ul>

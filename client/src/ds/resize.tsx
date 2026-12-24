@@ -15,11 +15,19 @@ export function useWidth(key: string, min: number, max: () => number) {
   return [width, set] as const
 }
 
+/** Whether a panel is tucked away, remembered on this device. */
+export function useTucked(key: string) {
+  const [on, set] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
+  const toggle = useCallback(() => set((v) => { try { localStorage.setItem(key, v ? '0' : '1') } catch { /* lasts until reload */ } return !v }), [key])
+  return [on, toggle] as const
+}
+
 /**
- * The strip people drag to resize a panel. `edge` is the panel side it sits on. Arrow keys work too, and a double click
- * goes back to the default size. `measure` returns the panel's current width.
+ * The strip on the edge of a panel. Drag it to resize; click it (or press Enter) to hide the panel, and again to bring it
+ * back at the size it had. Dragging a panel almost shut hides it too. `edge` is the panel side it sits on, `measure`
+ * returns the panel's current width, `tucked` is true while the panel is hidden and only the strip is left.
  */
-export function ResizeEdge({ edge, label, measure, onWidth, className }: { edge: 'left' | 'right'; label: string; measure: () => number; onWidth: (w: number | null, save?: boolean) => void; className?: string }) {
+export function ResizeEdge({ edge, label, measure, onWidth, onToggle, tucked = false, className }: { edge: 'left' | 'right'; label: string; measure: () => number; onWidth: (w: number | null, save?: boolean) => void; onToggle: () => void; tucked?: boolean; className?: string }) {
   const dir = edge === 'left' ? -1 : 1
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -28,21 +36,29 @@ export function ResizeEdge({ edge, label, measure, onWidth, className }: { edge:
     const x0 = e.clientX
     const w0 = measure()
     let w = w0
+    let moved = false
     el.setPointerCapture(e.pointerId)
-    document.documentElement.dataset.resizing = ''
-    const move = (m: globalThis.PointerEvent) => { w = w0 + (m.clientX - x0) * dir; onWidth(w, false) }
-    const up = () => {
+    const move = (m: globalThis.PointerEvent) => {
+      if (!moved && Math.abs(m.clientX - x0) < 5) return // a click with a shaky hand is still a click
+      if (!moved) { moved = true; if (!tucked) document.documentElement.dataset.resizing = '' }
+      w = w0 + (m.clientX - x0) * dir
+      if (!tucked) onWidth(w, false)
+    }
+    const up = (u: globalThis.PointerEvent) => {
       el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up)
       delete document.documentElement.dataset.resizing
-      if (w !== w0) onWidth(w)
+      if (tucked) { if (u.type === 'pointerup') onToggle(); return }
+      if (!moved) { if (u.type === 'pointerup') onToggle(); return }
+      if (w < 150) { onWidth(w0); onToggle() } else onWidth(w)
     }
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
   }
   const key = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); return }
     const step = e.key === 'ArrowLeft' ? -40 : e.key === 'ArrowRight' ? 40 : 0
-    if (!step) return
+    if (!step || tucked) return
     e.preventDefault()
     onWidth(measure() + step * dir)
   }
-  return <div className={`ds-resize${className ? ` ${className}` : ''}`} data-edge={edge} role="separator" aria-orientation="vertical" aria-label={label} title="Drag to resize. Double-click to reset." tabIndex={0} data-testid="resize-edge" onPointerDown={down} onKeyDown={key} onDoubleClick={() => onWidth(null)} />
+  return <div className={`ds-resize${className ? ` ${className}` : ''}`} data-edge={edge} data-tucked={tucked ? '' : undefined} role="separator" aria-orientation="vertical" aria-label={tucked ? `Show ${label}` : `Hide or resize ${label}`} title={tucked ? 'Click to open' : 'Click to hide, drag to resize'} tabIndex={0} data-testid="resize-edge" onPointerDown={down} onKeyDown={key}><i aria-hidden="true" /></div>
 }

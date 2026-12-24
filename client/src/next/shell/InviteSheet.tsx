@@ -91,7 +91,7 @@ export function InviteCard({ onOpen }: { onOpen: () => void }) {
 
 const STATUS = { pending: 'Joined, not chatting yet', rewarded: 'Active', same_device: 'Same device, no credits' } as const
 
-export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me; open: boolean; startTab?: CreditsTab; onClose: () => void }) {
+export function InviteSheet({ me, open, nudge, startTab = 'invite', onClose }: { me: Me; open: boolean; nudge?: unknown; startTab?: CreditsTab; onClose: () => void }) {
   const r = useReferrals()
   const [error, setError] = useState<string | null>(null)
   const [qr, setQr] = useState(false)
@@ -114,7 +114,7 @@ export function InviteSheet({ me, open, startTab = 'invite', onClose }: { me: Me
   const link = useMemo(() => (r ? inviteLink(r.code) : ''), [r?.code]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Sheet open={open} onClose={onClose} title="Credits" width={820} sizeKey="credits">
+    <Sheet nudge={nudge} open={open} onClose={onClose} title="Credits" width={820} sizeKey="credits">
       <div className="nx-sheet-body nx-inv" data-testid="invite-sheet">
         {error && <p role="alert">{error} <Button size="sm" variant="ghost" onClick={() => { setError(null); loadReferrals().catch((e) => setError(errorMessage(e))) }}>Try again</Button></p>}
         {!r && !error && <p className="nx-muted-text" role="status">Loading…</p>}

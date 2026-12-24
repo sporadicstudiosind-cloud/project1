@@ -176,7 +176,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 export function giftInfo(kind: GiftKind, id: string): { price: number; label: string } | null {
   if (kind === 'effect') return Object.hasOwn(EFFECT_PRICES, id) ? { price: EFFECT_PRICES[id as Effect], label: `the ${cap(id)} picture effect` } : null;
   if (kind === 'color') return Object.hasOwn(NAME_COLORS, id) ? { price: NAME_COLORS[id].price, label: `the ${cap(id)} name colour` } : null;
-  if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: `the ${t.name} theme` } : null; }
+  if (kind === 'theme') { const t = THEMES.find((x) => x.id === id); const price = t ? themePrice(t) : null; return t && price !== null ? { price, label: t.id.startsWith('ultra') ? `the ${t.id === 'ultra' ? 'Liquid Chrome' : t.name} ULTRA effect` : `the ${t.name} theme` } : null; }
   const x = itemOf(kind, id);
   const label = { title: (n: string) => `the title "${n}"`, bubble: (n: string) => `${n} chat bubbles`, send: (n: string) => `the ${n} send animation`, sound: (n: string) => `the ${n} sound` }[kind];
   return x && !x.goal && !x.set ? { price: x.price, label: label(x.name) } : null;

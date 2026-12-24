@@ -1814,3 +1814,5 @@
 /* Verified tick */
 .verified-tick { display: inline-flex; align-items: center; vertical-align: middle; margin: 0 3px; color: #1d9bf0; flex: none; }
 .verified-tick svg { display: block; }
+/* the reason on a provider card reads in full instead of being cut off */
+.provider-status .status-chip { height: auto; max-width: 100%; padding-block: 4px; border-radius: 12px; white-space: normal; overflow: visible; line-height: 1.35; }

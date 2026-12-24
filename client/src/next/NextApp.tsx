@@ -31,6 +31,7 @@ import { InviteSheet } from './shell/InviteSheet'
 import * as chatLater from './chat/later'
 import * as shellLater from './shell/later'
 import { BringGroup } from './shell/BringGroup'
+import { WATCH_EVENT, WatchPicker } from './shell/WatchPicker'
 import { NextSidebar } from './shell/Sidebar'
 import { CallBar, IncomingCall } from './shell/CallBar'
 import { TopBar } from './shell/TopBar'
@@ -39,7 +40,7 @@ import { UserBar } from './shell/UserBar'
 import { AlertsPage, leaveChat, PhoneTabs, YouPage, type PhoneTab } from './shell/PhoneShell'
 import { isPhone, usePhoneKeyboard } from '../backstack'
 import { useStaffWaiting } from '../staffWaiting'
-import { useApplyTheme, storedThemeId, loadThemeState, themeGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
+import { useApplyTheme, storedThemeId, loadThemeState, sceneGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
 import { startMotion } from './motion'
 
 // The admin app is another agent's file; accept a default or a named export.
@@ -54,7 +55,7 @@ const AdminApp = lazy(() =>
 )
 interface AdminProps { me: Me; onClose: () => void; initialUserId?: number; initialTab?: string }
 
-type NextDialog = Dialog | { kind: 'credits'; tab: CreditsTab } | { kind: 'pinned' } | { kind: 'notifs' }
+type NextDialog = Dialog | { kind: 'credits'; tab: CreditsTab } | { kind: 'watch'; member: { id: number; username: string; name: string } | null } | { kind: 'pinned' } | { kind: 'notifs' }
 
 /** 1.4's motion setting is Auto/Full/Lite per device; 1.5 adds MAX. A stored 'sc-motion' (or a user field) wins. */
 function motionTier(me: Me): 'lite' | 'full' | 'max' {
@@ -110,7 +111,7 @@ export default function NextApp({ me }: { me: Me }) {
   // Drop ULTRA / MAX left on this device after an unlock was taken away.
   useEffect(() => {
     loadThemeState().then((s) => {
-      if (storedUltra() !== 'off' && !themeGate(s, 'ultra').unlocked) applyUltra('off')
+      if (storedUltra() !== 'off' && !sceneGate(s, storedUltra()).unlocked) applyUltra('off')
       if (document.documentElement.dataset.motion === 'max' && !maxGate(s).unlocked) applyMotion('full')
     }, () => undefined)
   }, [])
@@ -154,6 +155,17 @@ export default function NextApp({ me }: { me: Me }) {
     window.addEventListener(CREDITS_EVENT, on)
     return () => window.removeEventListener(CREDITS_EVENT, on)
   }, [])
+
+  // Watch any chat: from the keyboard, a profile, the menu or Home, whatever is open.
+  const canWatch = can(me, 'view_conversations') && can(me, 'spectate_conversations')
+  useEffect(() => {
+    if (!canWatch) return
+    const on = (e: Event) => setDialog({ kind: 'watch', member: (e as CustomEvent).detail ?? null })
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') { e.preventDefault(); setDialog({ kind: 'watch', member: null }) } }
+    window.addEventListener(WATCH_EVENT, on)
+    window.addEventListener('keydown', key)
+    return () => { window.removeEventListener(WATCH_EVENT, on); window.removeEventListener('keydown', key) }
+  }, [canWatch])
 
   const infoOpen = usePanelState().open
   const infoWas = useRef(false)
@@ -199,9 +211,10 @@ export default function NextApp({ me }: { me: Me }) {
               <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => undefined} phone={mobile}
                 onHome={leaveChat} homeActive={!active}
                 showAdmin={showAdmin} adminCount={(can(me, 'review_flags') ? flags : 0) + (me.role === 'owner' ? waiting : 0)} onAdmin={() => setDialog({ kind: 'admin' })} />
-              {!mobile && !collapsed && <ResizeEdge edge="right" className="nx-side-edge" label="Resize chat list" measure={() => sideW ?? 312} onWidth={setSideW} />}
+              {!mobile && !collapsed && <ResizeEdge edge="right" className="nx-side-edge" label="chat list" measure={() => sideW ?? 312} onWidth={setSideW} onToggle={() => setCollapsed(true)} />}
               {!mobile && <UserBar me={me} onSettings={(t) => openSettings(t)} onNotifs={() => setDialog({ kind: 'notifs' })} />}
             </div>
+            {collapsed && <ResizeEdge edge="right" className="nx-side-edge" label="chat list" tucked measure={() => 0} onWidth={() => undefined} onToggle={() => setCollapsed(false)} />}
           </div>
 
           {view === 'alerts' && <AlertsPage />}
@@ -231,6 +244,7 @@ export default function NextApp({ me }: { me: Me }) {
                   <HomeFeed me={me} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
                     if (a.kind === 'settings') openSettings(a.tab)
                     else if (a.kind === 'admin') setDialog({ kind: 'admin', tab: a.tab })
+                    else if (a.kind === 'watch') setDialog({ kind: 'watch', member: null })
                     else if (a.kind === 'notifs' && mobile) setPhoneTab('alerts')
                     else setDialog({ kind: a.kind })
                   }} />
@@ -246,8 +260,8 @@ export default function NextApp({ me }: { me: Me }) {
           <ChatInfoSheet conv={active} meId={me.id} staff={staff} onGroupSettings={() => setDialog({ kind: 'group', conversationId: active.id })} />
         )}
         {settings && <SettingsSheet key={settings.seq} me={me} tab={settings.tab} onClose={() => setSettings(null)} />}
-        <NotificationsSheet open={dialog?.kind === 'notifs'} onClose={close} />
-        {dialog?.kind === 'pinned' && active && <PinnedSheet conv={active} onClose={close} />}
+        <NotificationsSheet nudge={dialog} open={dialog?.kind === 'notifs'} onClose={close} />
+        {dialog?.kind === 'pinned' && active && <PinnedSheet nudge={dialog} conv={active} onClose={close} />}
         {dialog?.kind === 'admin' && (
           <Suspense fallback={<div className="nx-admin-loading nx-muted-text" role="status">Loading admin…</div>}>
             <AdminApp me={me} onClose={close} initialUserId={dialog.userId} initialTab={dialog.tab} />
@@ -256,7 +270,8 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
         {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}
         {dialog?.kind === 'discover' && <DiscoverDialog onClose={close} />}
-        <InviteSheet me={me} open={dialog?.kind === 'invite' || dialog?.kind === 'credits'} startTab={dialog?.kind === 'credits' ? dialog.tab : 'invite'} onClose={close} />
+        {dialog?.kind === 'watch' && <WatchPicker member={dialog.member} onClose={close} />}
+        <InviteSheet me={me} nudge={dialog} open={dialog?.kind === 'invite' || dialog?.kind === 'credits'} startTab={dialog?.kind === 'credits' ? dialog.tab : 'invite'} onClose={close} />
         {dialog?.kind === 'search' && <SearchModal me={me} onClose={close} />}
         {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={close} />}
         {dialog?.kind === 'announcements' && <AnnouncementsDialog me={me} onClose={close} />}
