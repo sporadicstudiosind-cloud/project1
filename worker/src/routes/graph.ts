@@ -43,7 +43,7 @@ const HOUR_OF = "CAST(strftime('%H', created_at / 1000, 'unixepoch') AS INTEGER)
 
 // ---------- SQL (identical in graph.js) ----------
 
-const USERS_SQL = `SELECT id, username, display_name, avatar_url, avatar_color, role, banned_at, suspended_until FROM users ORDER BY id`;
+const USERS_SQL = `SELECT id, username, display_name, avatar_url, avatar_color, role, banned_at, suspended_until FROM users WHERE deleted_at IS NULL ORDER BY id`;
 const ROLES_SQL = `SELECT ucr.user_id, cr.id, cr.name, cr.symbol, cr.color FROM user_custom_roles ucr
   JOIN custom_roles cr ON cr.id = ucr.role_id ORDER BY cr.position DESC, cr.id`;
 const HEAT_SQL = `SELECT user_id, ${WDAY_OF} AS wd, ${HOUR_OF} AS hr, COUNT(*) AS n FROM messages

@@ -30,7 +30,7 @@ const fresh = async (c: Ctx, id: number) =>
   heldUserView(await first<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id), await online(c));
 
 r.get('/name-holds', requirePerm('review_flags'), async (c) => {
-  const rows = await all<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.name_held_at IS NOT NULL ORDER BY u.name_held_at DESC LIMIT 200`);
+  const rows = await all<any>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.name_held_at IS NOT NULL AND u.deleted_at IS NULL ORDER BY u.name_held_at DESC LIMIT 200`);
   const on = await online(c);
   return c.json({ users: rows.map((u) => heldUserView(u, on)) });
 });

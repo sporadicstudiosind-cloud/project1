@@ -29,8 +29,7 @@ import { usernameSchema } from '../validation';
 import { THEMES, THEME_IDS, parseGranted } from '../themes';
 import analyticsRoutes from './analytics';
 import systemRoutes from './system';
-import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
-import { wakeAccountPurge } from '../hub'; // ---- account purge ----
+import { holdAccountStatements } from '../account-holds';
 import { retainStatement } from '../deleted-messages'; // ---- deleted retention ----
 import { deviceSummary, applyDeviceAction } from '../devices';
 import { deviceBanInfo, banUserDevices, unbanUserDevices, sharesDevice } from '../devices'; // ---- device ban ----
@@ -446,8 +445,8 @@ r.get('/stats', requirePerm('view_dashboard'), async (c) => {
   const startOfToday = utcDayStart(Date.now());
   const [s, on] = await Promise.all([
     cached(db, 'admin:stats', 15 * 60_000, () => first<Record<string, number>>(db, `SELECT
-        (SELECT COUNT(*) FROM users) AS users,
-        (SELECT COUNT(*) FROM users WHERE banned_at IS NOT NULL) AS bannedUsers,
+        (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS users,
+        (SELECT COUNT(*) FROM users WHERE banned_at IS NOT NULL AND deleted_at IS NULL) AS bannedUsers,
         (SELECT COUNT(*) FROM users WHERE suspended_until > ?) AS suspendedUsers,
         (SELECT COUNT(*) FROM conversations) AS conversations,
         (SELECT COUNT(*) FROM messages) AS messages,
@@ -510,7 +509,7 @@ r.get('/stats/activity', requirePerm('view_dashboard'), async (c) => {
 r.get('/roles', requirePerm('view_users'), async (c) => {
   if (!isSiteAdmin(c.get('user').role)) throw new HttpError(403, 'Owner or admin only'); // mods don't see the permission matrix
   const [counts, s] = await Promise.all([
-    all<{ role: string; n: number }>(c.env.DB, 'SELECT role, COUNT(*) AS n FROM users GROUP BY role'),
+    all<{ role: string; n: number }>(c.env.DB, 'SELECT role, COUNT(*) AS n FROM users WHERE deleted_at IS NULL GROUP BY role'),
     getAllSettings(c.env),
   ]);
   const byRole = new Map(counts.map((x) => [x.role, Number(x.n)]));
@@ -562,6 +561,7 @@ r.get('/users', requirePerm('view_users'), async (c) => {
     where.push(`(u.username LIKE ? ${LIKE_ESCAPE} OR u.display_name LIKE ? ${LIKE_ESCAPE})`);
     params.push(likeTerm(q), likeTerm(q));
   }
+  where.push('u.deleted_at IS NULL'); // those are under Recently deleted
   if (filter === 'banned') where.push('u.banned_at IS NOT NULL');
   if (filter === 'suspended') { where.push('u.suspended_until > ?'); params.push(now()); }
   if (filter === 'flagged') where.push("EXISTS (SELECT 1 FROM moderation_flags f WHERE f.user_id = u.id AND f.status != 'dismissed')");
@@ -1042,10 +1042,10 @@ r.delete('/users/:id', requirePerm('delete_users'), async (c) => {
   requireReason(s, reason);
   await assertWithinLimit(env, s, actor, 1);
 
-  // ---- account purge ---- everything the account owns + the audit row, in one batch (see account-purge.ts).
-  const { statements, survivors: survivorIds } = await eraseAccountStatements(env, uid, { source: 'admin' });
+  // Hidden and locked now; staff can restore it for a week, then it is erased (account-holds.ts).
+  if (target.deleted_at != null) throw new HttpError(400, 'That account is already deleted');
+  const { statements, chats: survivorIds } = await holdAccountStatements(env, uid, { source: 'admin', by: actor.id, reason });
   await batch(db, [...statements, auditStmt(env, actor.id, 'user.delete', 'user', uid, { username: target.username, reason })]);
-  later(c, wakeAccountPurge(env));
   const survivors = survivorIds.map((id) => ({ id }));
   await disconnectUser(env, uid);
   // Refresh each surviving conversation for its remaining members (one serialization per conversation, after the response).

@@ -18,7 +18,7 @@ const impls = {
 };
 
 let app;
-beforeAll(async () => { app = createApp(); await makeUser(app, { prefix: 'lootroot' }); });
+beforeAll(async () => { app = createApp(); db.exec('ALTER TABLE users ADD COLUMN deleted_at INTEGER'); /* a live-server column */ await makeUser(app, { prefix: 'lootroot' }); });
 const join = async (ref) => {
   const agent = request.agent(app);
   const r = await agent.post('/api/auth/register').send({ username: uniq('loot'), password: PASSWORD, ref });

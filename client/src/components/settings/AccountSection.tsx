@@ -121,7 +121,7 @@ function DeleteAccount({ me, onClose }: { me: Me; onClose: () => void }) {
     if (!canDelete) return
     const ok = await confirmDialog({
       title: 'Delete your account?',
-      body: 'Your account and everything tied to it will be deleted. This cannot be undone.',
+      body: 'You are signed out and hidden right away, with everything you sent. After 7 days it is all erased for good. Until then only staff can bring it back, so ask them if you change your mind.',
       confirmLabel: 'Delete account',
       danger: true,
     })
@@ -141,7 +141,7 @@ function DeleteAccount({ me, onClose }: { me: Me; onClose: () => void }) {
   return (
     <div className="stack-tight" data-testid="settings-delete-account">
       <p className="field-hint">
-        Deleting your account removes it permanently. To continue, type your username and enter your password.
+        Your account is hidden right away and erased for good after 7 days. During those 7 days staff can bring it back if you ask; you cannot undo it yourself. To continue, type your username and enter your password.
       </p>
       <label className="field">
         <span className="label">Type @{me.username} to confirm</span>

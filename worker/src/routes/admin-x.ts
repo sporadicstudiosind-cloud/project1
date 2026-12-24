@@ -17,6 +17,7 @@ import { targetLabeler } from './admin';
 import { KIND_PERM, REVERSIBLE, refreshTouched, undoEntry, undoneAmong } from '../undo';
 import { approvalGate } from '../approvals';
 import { ownerPowerRoutes } from './owner-powers';
+import { deletedAccountRoutes } from './deleted-accounts';
 import { announcementAdminRoutes } from './announcements';
 import { applySanction, revokeSanction, sanctionsOf, DAY, type SanctionKind } from '../sanctions';
 import {
@@ -367,6 +368,7 @@ r.post('/audit/:id/undo', requirePerm('undo_audit'), async (c) => {
 });
 
 r.route('/owner', ownerPowerRoutes); // ---- owner powers ----
+r.route('/deleted', deletedAccountRoutes); // ---- account holds ----
 
 // ---------- announcements (1.4 mechanism: table, banner setting, live push) ----------
 r.get('/announcements', requirePerm('broadcast'), async (c) => {

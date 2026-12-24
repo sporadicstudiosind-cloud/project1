@@ -519,7 +519,7 @@ r.get('/api/conversations/:id/seen', requireAuth, async (c) => {
   if (!Number.isInteger(mid) || mid <= 0) throw new HttpError(400, 'messageId: required');
   if (user.read_receipts === 0) return c.json({ count: 0, users: [], hidden: true });
   const where = `FROM conversation_members cm JOIN users u ON u.id = cm.user_id
-    WHERE cm.conversation_id = ? AND cm.last_read_message_id >= ? AND cm.user_id != ? AND u.read_receipts != 0 AND u.banned_at IS NULL`;
+    WHERE cm.conversation_id = ? AND cm.last_read_message_id >= ? AND cm.user_id != ? AND u.read_receipts != 0 AND u.banned_at IS NULL AND u.deleted_at IS NULL`;
   const [cnt, rows] = await Promise.all([
     first<{ n: number }>(c.env.DB, `SELECT COUNT(*) AS n ${where}`, convId, mid, user.id),
     all<any>(c.env.DB, `SELECT u.*, ${crCol('u')} ${where} ORDER BY cm.last_read_message_id ASC LIMIT 12`, convId, mid, user.id),

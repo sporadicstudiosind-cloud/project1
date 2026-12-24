@@ -15,8 +15,7 @@ import { recordReferral } from '../referrals';
 import { requireAuth, body, online, later, HttpError, type Ctx } from '../http';
 import { REQUEST_TTL_MS } from '../approvals';
 import { usernameSchema } from '../validation';
-import { eraseAccountStatements } from '../account-purge'; // ---- account purge ----
-import { wakeAccountPurge } from '../hub'; // ---- account purge ----
+import { holdAccountStatements, holdOf, HOLD_DAYS } from '../account-holds';
 import { latestAnnouncementId } from './announcements'; // ---- announcements ----
 
 const r = new Hono<AppEnv>();
@@ -222,6 +221,11 @@ r.post('/login', async (c) => {
   if (!user || !ok) throw new HttpError(401, 'Invalid username or password');
   // Linked even for a banned account (right password), so its device cannot then be used to sign up again.
   await linkDevice(c.env.DB, loginDevice, user.id);
+  if (user.deleted_at != null) {
+    const hold = await holdOf(c.env.DB, user.id);
+    const day = new Date(hold?.purge_at ?? Date.now()).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    throw new HttpError(403, `This account was deleted. Staff can bring it back until ${day}; after that it is erased.`);
+  }
   if (user.banned_at) throw new HttpError(403, 'This account has been banned', { reason: user.ban_reason ?? '' });
   await setSession(c, user.id);
   return c.json({ user: toMe(user, await online(c), await permissionsFor(c.env, user)), latestAnnouncementId: await latestAnnouncementId(c.env) });
@@ -275,11 +279,9 @@ r.delete('/account', requireAuth, async (c) => {
   if (user.role === 'owner') throw new HttpError(400, 'Transfer ownership before deleting your account');
   const uid = user.id;
   const db = c.env.DB;
-  // ---- account purge ---- everything the account owns, in one batch (see account-purge.ts); files and kept deletes
-  // follow in chunks from the ChatHub alarm.
-  const { statements, survivors: memberOf } = await eraseAccountStatements(c.env, uid, { source: 'self' });
+  // Hidden and locked now, erased after HOLD_DAYS (account-holds.ts).
+  const { statements, chats: memberOf } = await holdAccountStatements(c.env, uid, { source: 'self' });
   await batch(db, statements);
-  later(c, wakeAccountPurge(c.env));
   await disconnectUser(c.env, uid);
 
   // Tell the remaining members of each surviving conversation to refetch it (bounded cost, after the response).

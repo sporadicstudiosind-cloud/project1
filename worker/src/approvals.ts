@@ -32,6 +32,7 @@ function classify(method: string, path: string, b: any): Hit | null {
     if (method === 'PATCH' && b.role !== undefined) return { kind: 'role', perm: 'manage_roles', users, say: (w) => `make ${w} a ${ROLE_NAME[b.role] ?? 'member'}`, reason: b.reason };
     if (method === 'PATCH' && b.banned === true) return { kind: 'ban', perm: 'ban_users', users, say: (w) => `ban ${w}`, reason: b.reason ?? b.banReason };
   }
+  if (method === 'POST' && (m = p.match(/^\/x\/deleted\/(\d+)\/erase$/))) return { kind: 'delete', perm: 'delete_users', users: [Number(m[1])], say: (w) => `erase ${w}'s account for good` };
   if (method === 'POST' && p === '/users/bulk' && b.action === 'ban') return { kind: 'ban', perm: 'ban_users', users: ids(b.ids), say: (w) => `ban ${w}`, reason: b.reason };
   if (method === 'POST' && (m = p.match(/^\/x\/users\/(\d+)\/sanction$/)) && b.kind === 'ban') return { kind: 'ban', perm: 'ban_users', users: [Number(m[1])], say: (w) => `ban ${w}${b.minutes ? ` for ${span(b.minutes)}` : ''}`, reason: b.reason };
   if (method === 'POST' && p === '/x/bulk' && b.action === 'role') return { kind: 'role', perm: 'manage_roles', users: ids(b.userIds), say: (w) => `make ${w} a ${ROLE_NAME[b.role] ?? 'member'}` };

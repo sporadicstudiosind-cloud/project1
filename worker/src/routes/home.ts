@@ -35,7 +35,7 @@ const topOfGeneral = (db: D1Database) => cached<Top>(db, 'home:general', 30 * 60
 type Event = { kind: 'joined' | 'badge' | 'news'; user?: number; ref?: string; more?: number; id?: number; at: number };
 const events = (db: D1Database) => cached<Event[]>(db, 'home:events', 10 * 60_000, async () => {
   const since = Date.now() - 14 * DAY;
-  const open = 'u.banned_at IS NULL AND u.discoverable != 0';
+  const open = 'u.banned_at IS NULL AND u.deleted_at IS NULL AND u.discoverable != 0';
   const [joined, badges, goals, news] = await Promise.all([
     all<Event>(db, `SELECT 'joined' AS kind, u.id AS user, u.created_at AS at FROM users u WHERE u.created_at > ? AND ${open} ORDER BY u.created_at DESC LIMIT 8`, since),
     all<Event>(db, `SELECT 'badge' AS kind, l.user_id AS user, l.ref, l.created_at AS at FROM credit_ledger l JOIN users u ON u.id = l.user_id
@@ -76,7 +76,7 @@ r.get('/api/home/feed', requireAuth, async (c) => {
   const hide = new Set(blocked.map((b) => b.id));
   const ids = [...new Set([...msgs, ...(ev ?? []), ...(media ?? [])].map((x) => x.user).filter((x): x is number => !!x && !hide.has(x)))];
   const on = await online(c);
-  const people = ids.length ? await all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?)) AND u.banned_at IS NULL`, JSON.stringify(ids)) : [];
+  const people = ids.length ? await all<any>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?)) AND u.banned_at IS NULL AND u.deleted_at IS NULL`, JSON.stringify(ids)) : [];
   const users = new Map(people.map((u) => [u.id as number, toPublicUser(u, on)] as const));
   const byId = new Map(msgs.map((m) => [m.id as number, m] as const));
   return c.json({

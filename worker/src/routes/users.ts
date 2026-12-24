@@ -66,7 +66,7 @@ r.get('/search', async (c: Ctx) => {
   const prefix = `${esc}%`;
   const rows = await all<UserRow>(c.env.DB, `
     SELECT users.*, ${crCol('users')} FROM users
-    WHERE id != ? AND banned_at IS NULL AND name_held_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
+    WHERE id != ? AND banned_at IS NULL AND deleted_at IS NULL AND name_held_at IS NULL AND (discoverable != 0 OR ? OR EXISTS (SELECT 1 FROM conversation_members a JOIN conversation_members b ON b.conversation_id = a.conversation_id WHERE a.user_id = users.id AND b.user_id = ? AND a.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1))) AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY
       CASE WHEN username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
       username COLLATE NOCASE
@@ -88,7 +88,7 @@ r.get('/suggested', async (c) => {
       JOIN conversation_members b ON b.conversation_id = a.conversation_id AND b.user_id != a.user_id
       WHERE a.user_id = ? GROUP BY b.user_id
     ) s ON s.uid = u.id
-    WHERE u.id != ? AND u.banned_at IS NULL AND u.name_held_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
+    WHERE u.id != ? AND u.banned_at IS NULL AND u.deleted_at IS NULL AND u.name_held_at IS NULL AND (u.discoverable != 0 OR s.shared IS NOT NULL)
     ORDER BY COALESCE(s.msgs, 0) DESC, COALESCE(s.shared, 0) DESC, u.last_seen DESC, u.id DESC
     LIMIT 20`, me, me);
   const on = await online(c);
@@ -101,7 +101,7 @@ r.get('/discover', async (c) => {
   const { q, offset } = query(c, discoverQuery);
   const me = c.get('user');
   const like = `%${escapeLike(q)}%`;
-  const rows = await all<UserRow>(c.env.DB, `SELECT users.*, ${crCol('users')} FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL AND name_held_at IS NULL
+  const rows = await all<UserRow>(c.env.DB, `SELECT users.*, ${crCol('users')} FROM users WHERE id != ? AND discoverable != 0 AND banned_at IS NULL AND deleted_at IS NULL AND name_held_at IS NULL
     AND (? = '' OR username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
     ORDER BY CASE WHEN status = 'invisible' THEN NULL ELSE last_seen END DESC, id DESC LIMIT 31 OFFSET ?`, me.id, q, like, like, offset);
   const on = await online(c);
@@ -117,7 +117,7 @@ r.get('/:id', async (c) => {
   const row = Number.isSafeInteger(id)
     ? await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id)
     : null;
-  if (!row) throw new HttpError(404, 'User not found');
+  if (!row || row.deleted_at != null) throw new HttpError(404, 'User not found');
   const me = c.get('user');
   const [on, mutual] = await Promise.all([
     online(c),
@@ -148,7 +148,7 @@ r.get('/:id/staff-actions', async (c) => {
   const row = Number.isSafeInteger(id)
     ? await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, id)
     : null;
-  if (!row) throw new HttpError(404, 'User not found');
+  if (!row || row.deleted_at != null) throw new HttpError(404, 'User not found');
   const me = c.get('user');
   // Staff data on admins/mods/the owner stays hidden from those below them (permissions.canViewStaffInfo): the card
   // then hides its Staff section entirely (visible: false).

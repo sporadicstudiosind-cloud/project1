@@ -598,6 +598,7 @@ r.post('/:id/members', ...staff, async (c) => {
   if (conv.type !== 'group') throw new HttpError(400, 'Only groups can have members added');
   const u = await first<any>(db, 'SELECT * FROM users WHERE username = ? COLLATE NOCASE', username.replace(/^@/, ''));
   if (!u) throw new HttpError(404, 'No one has that username');
+  if (u.deleted_at != null) throw new HttpError(400, 'That account is deleted');
   if (u.banned_at) throw new HttpError(400, 'That account is banned');
   const before = await memberIdsOf(c, convId);
   if (before.includes(u.id)) throw new HttpError(409, 'They are already in this group');

@@ -49,6 +49,10 @@ export function auditSentence(e: AuditEntry): string {
       return `${who} renamed ${target}${str(d.displayName) ? ` to "${str(d.displayName)}"` : ''}`
     case 'user.delete':
       return `${who} deleted the account ${str(d.username) ? `@${str(d.username)}` : target}`
+    case 'user.restore':
+      return `${who} brought back the account ${str(d.username) ? `@${str(d.username)}` : target}`
+    case 'user.erase':
+      return `${who} erased the account ${str(d.username) ? `@${str(d.username)}` : target} for good`
     case 'user.reset_password':
       return `${who} reset the password for ${target}`
     case 'user.logout_all':
@@ -159,6 +163,8 @@ export const AUDIT_ACTION_OPTIONS: { value: string; label: string }[] = [
   { value: 'user.reset_password', label: 'Reset password' },
   { value: 'user.logout_all', label: 'Sign out everywhere' },
   { value: 'user.delete', label: 'Delete account' },
+  { value: 'user.restore', label: 'Bring back account' },
+  { value: 'user.erase', label: 'Erase account early' },
   { value: 'message.hide', label: 'Hide message' },
   { value: 'message.unhide', label: 'Unhide message' },
   { value: 'message.delete', label: 'Delete message' },

@@ -23,7 +23,7 @@ r.use('*', async (c, next) => {
 const DAY = 86_400_000;
 const J = (ids: number[]) => JSON.stringify(ids);
 const IN = '(SELECT value FROM json_each(?))';
-const people = (db: D1Database, where: string, ...p: unknown[]) => all<UserRow>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE ${where}`, ...p);
+const people = (db: D1Database, where: string, ...p: unknown[]) => all<UserRow>(db, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.deleted_at IS NULL AND (${where})`, ...p);
 async function one(c: Ctx) {
   const id = idParam(c, 'id');
   const [u] = await people(c.env.DB, 'u.id = ?', id);
@@ -206,7 +206,7 @@ r.post('/rain', async (c) => {
   if (!ids.length) throw new HttpError(400, 'Nobody else is online right now');
   const t = now();
   await batch(db, [
-    stmt(db, `INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) SELECT id, 'grant', ?, ?, ? FROM users WHERE banned_at IS NULL AND id IN ${IN}`, `rain-${crypto.randomUUID()}`, amount, t, J(ids)),
+    stmt(db, `INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) SELECT id, 'grant', ?, ?, ? FROM users WHERE banned_at IS NULL AND deleted_at IS NULL AND id IN ${IN}`, `rain-${crypto.randomUUID()}`, amount, t, J(ids)),
     stmt(db, 'INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)', me, 'site.rain', 'site', null, JSON.stringify({ amount, people: ids.length }), t),
   ]);
   later(c, hub(c.env).broadcast('site:party', { kind: 'rain', amount }));

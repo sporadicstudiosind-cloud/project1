@@ -16,6 +16,7 @@ import { People } from './pages/People'
 import { Reports } from './pages/Reports'
 import { UserDrawer } from './pages/UserDrawer'
 import { AuditPage } from './pages/Audit'
+import { DeletedPage } from './pages/Deleted'
 import { PowersPage } from './pages/Powers'
 import { UsagePage } from './pages/Usage'
 import { SitePage } from './pages/Site'
@@ -40,7 +41,7 @@ const KlipyKeyField = lazy(() => import('../../components/admin/KlipyKeyField').
 const AnnouncementsAdmin = lazy(() => import('../../components/announce/AnnouncementsAdmin').then((m) => ({ default: m.AnnouncementsAdmin })))
 
 export type AdminKey =
-  | 'powers' | 'dashboard' | 'insights' | 'analytics' | 'graph' | 'users' | 'moderation' | 'conversations' | 'roles' | 'customRoles'
+  | 'powers' | 'dashboard' | 'insights' | 'analytics' | 'graph' | 'users' | 'deleted' | 'moderation' | 'conversations' | 'roles' | 'customRoles'
   | 'site' | 'announce' | 'signups' | 'look' | 'rules' | 'ai' | 'safety' | 'system' | 'audit'
 
 interface Ctx {
@@ -87,6 +88,7 @@ const TABS: TabDef[] = [
   { key: 'graph', label: 'Who talks to whom', page: 'home', hint: 'Counts only; every view is logged', visible: (m) => can(m, 'view_user_graph'), render: (c) => E(<SocialGraphTab me={c.me} onOpenUser={c.hasKey('users') ? c.openUser : undefined} />) },
   { key: 'powers', label: 'Your powers', page: 'powers', hint: 'Only you have these', visible: (m) => m.role === 'owner', render: (c) => <PowersPage openUser={c.openUser} /> },
   { key: 'users', label: 'Find people', page: 'people', hint: 'Search someone, then warn, mute, ban, verify or change their role', visible: (m) => can(m, 'view_users'), render: (c) => <People me={c.me} onOpenUser={c.openUser} /> },
+  { key: 'deleted', label: 'Recently deleted', page: 'people', hint: 'Deleted accounts wait 7 days before they are erased. Bring one back here.', visible: (m) => can(m, 'delete_users'), render: (c) => <DeletedPage me={c.me} /> },
   { key: 'roles', label: 'What roles can do', page: 'people', hint: 'Turn powers on or off for each role', visible: (m) => (m.role === 'owner' || m.role === 'admin') && can(m, 'view_users'), render: (c) => E(<RolesTab me={c.me} onDirtyChange={c.setDirty} />) },
   { key: 'customRoles', label: 'Custom roles', page: 'people', hint: 'Badges, colours, extra powers, perks and profile stats', visible: (m) => can(m, 'manage_custom_roles'), render: (c) => E(<CustomRolesTab me={c.me} onDirtyChange={c.setDirty} />) },
   { key: 'safety', label: 'Staff limits', page: 'people', hint: 'Owner only: limits on what staff can do, and edit-history visibility', visible: (m) => m.role === 'owner', render: SETTINGS('safety') },

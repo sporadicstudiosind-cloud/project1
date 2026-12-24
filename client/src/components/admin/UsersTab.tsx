@@ -1121,7 +1121,7 @@ function UserDrawer({ userId, me, policy, onClose, onChanged, onOpenAnalytics }:
       <details className="drawer-section drawer-fold danger-zone">
         <summary><h4>Delete account</h4></summary>
         
-        <p className="muted-text">Permanently removes the account and its data.</p>
+        <p className="muted-text">Signs them out and hides everything right away. Staff can bring the account back for 7 days, then it is erased.</p>
         {/* ---- v4:CLIENT-ADMIN ---- */}
         {deleteReasonBlock && <p className="muted-text">{deleteReasonBlock}</p>}
         <div className="delete-grid">

@@ -86,7 +86,7 @@ export function People({ me, onOpenUser }: { me: Me; onOpenUser: (id: number) =>
       {node}
       <div className="adm-row">
         <div className="adm-grow" style={{ maxWidth: 420 }}>
-          <Input aria-label="Search people" placeholder="Search by name or @handle" data-testid="admin-user-search" value={input} onChange={(e) => setInput(e.target.value)} />
+          <Input aria-label="Search people" placeholder="Search people" data-testid="admin-user-search" value={input} onChange={(e) => setInput(e.target.value)} />
         </div>
         <div className="adm-pills" role="group" aria-label="Filter">
           {FILTERS.map((f) => (

@@ -126,11 +126,14 @@ export function PrivacyPolicy({ onClose }: { onClose: () => void }) {
         <h2>Deleting your account</h2>
         <ul>
           <li>You can delete your account in Settings → Account (you'll need your password).</li>
-          <li>This removes your profile, settings and avatar, every message you sent (in DMs and groups), reactions, poll votes, stars, saved messages, group memberships, scheduled messages, push sign-ups, custom roles, moderation flags and staff notes about you, and your device links.</li>
-          <li>Photos, voice messages and other files you uploaded are deleted from storage too, within minutes. A copy someone else forwarded stays with their message.</li>
+          <li>Your account is hidden and locked right away: you are signed out, your name shows as "Deleted account", and your messages, photos and files no longer show in chats.</li>
+          <li>It is then kept for <strong>7 days</strong> in case it was a mistake, or someone else did it. In that time staff who may delete accounts can see that it was deleted and bring it back, and nobody else can take your username. You can't undo it yourself; ask staff. Bringing an account back is logged. The same 7 days apply when staff delete an account.</li>
+          <li>After 7 days everything is erased for good. If you want it gone sooner, ask staff to erase it early.</li>
+          <li>Erasing removes your profile, settings and avatar, every message you sent (in DMs and groups), reactions, poll votes, stars, saved messages, group memberships, scheduled messages, push sign-ups, custom roles, moderation flags and staff notes about you, and your device links.</li>
+          <li>Photos, voice messages and other files you uploaded are deleted from storage at the same time. A copy someone else forwarded stays with their message.</li>
           <li>If someone replied to one of your messages, their reply stays and its quote shows the message as deleted.</li>
-          <li>Messages you deleted earlier that staff could still view are erased immediately too.</li>
-          <li>Groups you made are handed to another member (the longest-standing one) and keep everyone else's messages. Chats with nobody left are deleted, and so are DMs where the other person never wrote anything.</li>
+          <li>Messages you deleted earlier that staff could still view are erased then too.</li>
+          <li>Groups you made are handed right away to another member (the longest-standing one) and keep everyone else's messages. Chats with nobody left are deleted, and so are DMs where the other person never wrote anything.</li>
           <li>Device bans stay in place, and if your account was banned or suspended, sign-ups from its devices stay paused as they would have.</li>
           <li>The audit log of staff actions is kept.</li>
           <li>The site owner has to hand over ownership before deleting their own account.</li>

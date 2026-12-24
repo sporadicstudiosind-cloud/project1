@@ -23,10 +23,13 @@ export function customStatusOf(u: any) {
 
 /** Shown to everyone else for a name-held account (see name-holds.ts): no name, handle, bio, avatar or presence. */
 export const HIDDEN_USER_NAME = 'Hidden user';
-export const isNameHeld = (u: any) => u?.name_held_at != null;
+export const DELETED_USER_NAME = 'Deleted account';
+/** Hidden from everyone but staff: the name is held, or the account is deleted and waiting to be erased. */
+export const isNameHeld = (u: any) => u?.name_held_at != null || u?.deleted_at != null;
+export const hiddenName = (u: any) => (u?.deleted_at != null ? DELETED_USER_NAME : HIDDEN_USER_NAME);
 function hiddenUser(u: any) {
   return {
-    id: u.id, username: '', displayName: HIDDEN_USER_NAME, bio: '', avatarColor: '#64748b', avatarUrl: null as string | null,
+    id: u.id, username: '', displayName: hiddenName(u), bio: '', avatarColor: '#64748b', avatarUrl: null as string | null,
     status: 'offline', lastSeen: null as number | null, online: false, role: u.role ?? 'user', customStatus: null as ReturnType<typeof customStatusOf>,
     bannerColor: null as string | null, customRoles: [] as ReturnType<typeof publicCustomRoles>['customRoles'], nameColor: null as string | null, nameHidden: true,
   };
@@ -192,7 +195,7 @@ export async function serializeMessages(env: Env, rows: any[], viewer: Viewer | 
     return {
       id: m.id, conversationId: m.conversation_id, userId: m.user_id, author: toPublicUser(userMap.get(m.user_id), online) ?? (m.user_id == null && m.kind !== 'system' ? deletedAuthor() : null), // ---- account purge ----
       body: blank ? '' : m.body,
-      replyTo: r ? withReplyHidden({ id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra ? (isNameHeld(ra) ? HIDDEN_USER_NAME : ra.display_name) : 'Deleted user' } }, r.hidden_at != null) : null,
+      replyTo: r ? withReplyHidden({ id: r.id, body: r.deleted_at || (r.hidden_at != null && !admin && viewer?.id !== r.user_id) ? '' : r.body, deleted: r.deleted_at != null, hasAttachment: !!r.attachment_url && r.deleted_at == null, author: { id: ra?.id ?? 0, displayName: ra ? (isNameHeld(ra) ? hiddenName(ra) : ra.display_name) : 'Deleted user' } }, r.hidden_at != null) : null,
       attachment: !blank && m.attachment_url ? { url: m.attachment_url, name: m.attachment_name, type: m.attachment_type } : null,
       createdAt: m.created_at, editedAt: m.edited_at ?? null, deleted,
       reactions: [...rx].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
@@ -262,7 +265,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
       id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
       isGlobal: !!c.is_global, globalKind: c.global_kind ?? null, theme: c.theme ?? null,
       // Channels with every user in them carry no member list; #court and #mods do.
-      members: (c.is_global && !isStaffChannel(c) ? [] : ms).map((m) => ({
+      members: (c.is_global && !isStaffChannel(c) ? [] : c.type === 'dm' ? ms : ms.filter((m) => m.deleted_at == null)).map((m) => ({
         ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role, nickname: isNameHeld(m) ? null : (m.nickname ?? null),
         lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
         lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),

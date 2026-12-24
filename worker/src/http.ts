@@ -36,7 +36,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, payload.sub);
   if (user?.banned_at && !(await liftExpiredBan(c.env, user))) throw new HttpError(403, 'This account has been banned'); // ---- 1.5 ---- timed bans lift themselves
   if (user?.banned_at) user.banned_at = null;
-  if (!user || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
+  if (!user || user.deleted_at != null || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
   // Paused staff count as plain members everywhere a route looks at the role (the stored role is untouched).
   if (isFrozen(user)) { user.role = 'user'; user.custom_roles_json = '[]'; }
   c.set('user', user);

@@ -94,6 +94,16 @@ export const ownerApi = {
   party: (kind: string) => req<unknown>('POST', `${O}/party`, { kind }),
 }
 
+export interface DeletedAccount {
+  user: { id: number; username: string; displayName: string; avatarUrl: string | null; avatarColor: string }
+  self: boolean; by: string | null; reason: string; deletedAt: number; purgeAt: number; banned: boolean; canAct: boolean; canErase: boolean
+}
+export const deletedApi = {
+  list: () => req<{ accounts: DeletedAccount[] }>('GET', '/admin/x/deleted'),
+  restore: (id: number) => req<{ ok: boolean }>('POST', `/admin/x/deleted/${id}/restore`),
+  erase: (id: number, username: string) => req<{ ok: boolean }>('POST', `/admin/x/deleted/${id}/erase`, { username }),
+}
+
 interface RawEvent { type: string; at: number; body?: string | null; hidden?: boolean; private?: boolean; previousBody?: string | null; action?: string; details?: Record<string, unknown>; admin?: { name: string } | null }
 /** One plain sentence per event. The text of private messages is never sent here, so those say only that one was sent. */
 function eventLine(e: RawEvent): TimelineEvent {

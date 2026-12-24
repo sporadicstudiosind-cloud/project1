@@ -138,7 +138,7 @@ export async function sweepScheduled(env: Env, opts: { waitUntil: (p: Promise<un
     const user = users.get(row.user_id);
     const conv = convs.get(row.conversation_id);
     const member = members.get(`${row.conversation_id}:${row.user_id}`);
-    if (!user || !conv || !member || user.banned_at || (user.suspended_until && user.suspended_until > at)) { done.push(row.id); continue; }
+    if (!user || !conv || !member || user.banned_at || user.deleted_at != null || (user.suspended_until && user.suspended_until > at)) { done.push(row.id); continue; }
     // Minimal request context for the shared pipeline (env, current user, presence, after-response work).
     const vars = new Map<string, unknown>([['user', user], ['online', opts.online]]);
     const fake = {

@@ -90,7 +90,7 @@ export function TermsOfService({ onClose }: { onClose: () => void }) {
 
         <h2>Ending things</h2>
         <ul>
-          <li>You can delete your account any time in Settings → Account (you'll need your password).</li>
+          <li>You can delete your account any time in Settings → Account (you'll need your password). It is hidden right away and erased after 7 days.</li>
           <li>We can suspend or ban accounts that break these rules.</li>
         </ul>
 

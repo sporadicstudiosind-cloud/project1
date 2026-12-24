@@ -11,7 +11,7 @@ import { Card, Chip, Problem, ago, useConfirm, useLoad, useRun } from '../kit'
 const APPROVAL: { id: ApprovalKind; label: string; hint: string }[] = [
   { id: 'ban', label: 'Bans', hint: 'Mutes still work right away, so staff can stop trouble while you are gone.' },
   { id: 'role', label: 'Role changes', hint: 'Making or removing mods and trial mods.' },
-  { id: 'delete', label: 'Deleting chats and accounts', hint: 'These can never be undone.' },
+  { id: 'delete', label: 'Deleting chats and accounts', hint: 'A deleted chat is gone for good. Accounts can be brought back for 7 days.' },
   { id: 'purge', label: 'Hiding lots of messages', hint: 'The bulk clean-up in Find people.' },
   { id: 'site', label: 'Site switches', hint: 'Resting, staff only, sign-ups and pausing chats.' },
 ]

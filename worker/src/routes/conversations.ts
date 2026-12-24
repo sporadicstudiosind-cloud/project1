@@ -37,7 +37,7 @@ const findDmSql = `SELECT c.id FROM conversations c
 
 /** Ids of the users in `ids` that exist (one query, JSON list instead of an IN list of bound params). */
 async function existingUserIds(c: Ctx, ids: number[]) {
-  const rows = await all<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
+  const rows = await all<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
   return new Set(rows.map((x) => x.id));
 }
 
@@ -97,7 +97,7 @@ export async function searchMessagesHandler(c: Ctx) {
     if (!m) { words.push(raw); continue; }
     const [, key, val] = [m[0], m[1].toLowerCase(), m[2]];
     if (key === 'from') {
-      const u = await first<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE username = ? COLLATE NOCASE', val.replace(/^@/, ''));
+      const u = await first<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE username = ? COLLATE NOCASE AND deleted_at IS NULL', val.replace(/^@/, ''));
       if (!u) return c.json({ results: [] });
       where.push('m.user_id = ?'); params.push(u.id); filtered = true;
     } else if (key === 'has') {
@@ -169,7 +169,7 @@ r.post('/', async (c) => {
   }
   if (input.type === 'dm') {
     if (input.userId === me) throw new HttpError(400, 'Cannot direct message yourself');
-    if (!(await first(db, 'SELECT id FROM users WHERE id = ?', input.userId))) throw new HttpError(404, 'User not found');
+    if (!(await first(db, 'SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', input.userId))) throw new HttpError(404, 'User not found');
     if (await isBlockedBetween(c, me, input.userId)) throw new HttpError(403, 'You cannot message this user');
     const existing = await first<{ id: number }>(db, findDmSql, me, input.userId);
     if (existing) return c.json({ conversation: await serializeConversation(c.env, existing.id, me, await online(c)) }, 200);

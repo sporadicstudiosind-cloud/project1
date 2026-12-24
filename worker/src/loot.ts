@@ -53,7 +53,7 @@ export async function lootState(env: Env, me: number) {
     pending(env, me),
     all<{ id: number; item: string; price: number | null }>(env.DB, 'SELECT id, item, price FROM loot WHERE owner_id = ? ORDER BY id', me),
     all<{ id: number; item: string; price: number; seller_id: number; seller: string }>(env.DB, `SELECT l.id, l.item, l.price, u.id AS seller_id, u.display_name AS seller
-      FROM loot l JOIN users u ON u.id = l.owner_id WHERE l.price IS NOT NULL AND u.banned_at IS NULL AND u.name_held_at IS NULL
+      FROM loot l JOIN users u ON u.id = l.owner_id WHERE l.price IS NOT NULL AND u.banned_at IS NULL AND u.deleted_at IS NULL AND u.name_held_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ?1 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?1))
       ORDER BY l.listed_at DESC LIMIT 60`, me),
   ]);
@@ -88,7 +88,7 @@ export async function sellLoot(env: Env, me: number, id: number, price: number |
 /** One transaction: the item moves only if it is still for sale at the price shown and the buyer can pay; the credits follow the item. */
 export async function buyLoot(env: Env, me: number, id: number, price: number): Promise<{ seller: number; item: string } | 'gone' | 'poor'> {
   const it = await first<{ item: string; owner_id: number }>(env.DB, `SELECT l.item, l.owner_id FROM loot l JOIN users u ON u.id = l.owner_id WHERE l.id = ?2 AND l.price = ?3 AND l.owner_id != ?1
-    AND u.banned_at IS NULL AND u.name_held_at IS NULL AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ?1 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?1))`, me, id, price);
+    AND u.banned_at IS NULL AND u.deleted_at IS NULL AND u.name_held_at IS NULL AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ?1 AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?1))`, me, id, price);
   if (!it) return 'gone';
   const mark = crypto.randomUUID(), t = now();
   const pay = 'INSERT INTO credit_ledger (user_id, kind, ref, amount, created_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM loot WHERE id = ?6 AND mark = ?3)';

@@ -36,7 +36,7 @@ export async function refCodeFor(env: Env, userId: number): Promise<string> {
 
 /** The (not banned) owner of a code, or null. */
 export const inviterByCode = (db: D1Database, code: string) => (REF_CODE_RE.test(code)
-  ? first<any>(db, 'SELECT * FROM users WHERE ref_code = ? AND banned_at IS NULL', code) : Promise.resolve(null));
+  ? first<any>(db, 'SELECT * FROM users WHERE ref_code = ? AND banned_at IS NULL AND deleted_at IS NULL', code) : Promise.resolve(null));
 
 /** At sign-up, BEFORE the device is linked: a device that already has an account earns nothing. Returns the inviter. */
 export async function recordReferral(env: Env, code: string, invitee: { id: number; display_name: string }, deviceId: string) {
@@ -52,7 +52,7 @@ export async function settleReferrals(env: Env, userId: number) {
   const due = await all<{ invitee_id: number; inviter_id: number; name: string }>(env.DB, `SELECT r.invitee_id, r.inviter_id, u.display_name AS name
     FROM referrals r JOIN users u ON u.id = r.invitee_id JOIN users i ON i.id = r.inviter_id
     WHERE (r.inviter_id = ?1 OR r.invitee_id = ?1) AND r.rewarded_at IS NULL AND r.eligible = 1
-      AND u.banned_at IS NULL AND i.banned_at IS NULL
+      AND u.banned_at IS NULL AND u.deleted_at IS NULL AND i.banned_at IS NULL AND i.deleted_at IS NULL
       AND (SELECT COUNT(*) FROM referrals p WHERE p.inviter_id = r.inviter_id AND p.rewarded_at > ?2) < ?3
       AND (SELECT COUNT(*) FROM (SELECT 1 FROM messages m WHERE m.user_id = r.invitee_id AND m.kind = 'user' AND m.deleted_at IS NULL LIMIT ?4)) >= ?4
     ORDER BY r.created_at LIMIT ?3`, userId, now() - 86_400_000, DAILY_MAX, NEEDED);

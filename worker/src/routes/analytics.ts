@@ -238,7 +238,7 @@ async function userAnalytics({ all, first }: Q, uid: number, earned: (id: number
 // ---------- site-wide ----------
 
 const TOTALS_SQL = `SELECT
-  (SELECT COUNT(*) FROM users) AS users,
+  (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS users,
   (SELECT COUNT(*) FROM users WHERE banned_at IS NOT NULL) AS banned,
   (SELECT COUNT(*) FROM users WHERE created_at >= ?4) AS new_users,
   act.active_today, act.active_7, act.active_30,

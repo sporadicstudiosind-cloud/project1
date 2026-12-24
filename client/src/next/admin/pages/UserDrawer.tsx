@@ -100,7 +100,7 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
     if (a) await run(() => adminUx2Api.logoutAll(userId), 'Signed out of every session')
   }
   const deleteUser = async () => {
-    const a = await ask({ title: `Delete @${user.username} forever?`, body: 'Their account and profile are removed and this cannot be undone.', confirmLabel: 'Delete account', danger: true, reason: needReason })
+    const a = await ask({ title: `Delete @${user.username}?`, body: 'They are signed out and hidden right away, with everything they sent. You have 7 days to bring them back under Recently deleted. After that it is all erased.', confirmLabel: 'Delete account', danger: true, reason: needReason })
     if (!a) return
     const r = await run(() => adminApi.deleteUser(userId, a.reason || undefined), 'Account deleted')
     if (r !== undefined) onClose()

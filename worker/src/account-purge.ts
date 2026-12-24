@@ -259,6 +259,9 @@ export async function purgeStatus(env: Env) {
 export async function accountPurgeTick(env: Env): Promise<number | null> {
   // D1 free tier: 5M rows read/day. The retroactive sweep's orphan scan reads whole tables, so it no longer runs
   // from the alarm (it burned the daily read quota looping every 2 s). Purge chunks run every 30 s while there is work.
+  // Accounts whose week on hold is over (account-holds.ts) are erased here, one per tick.
+  const { eraseDueAccount } = await import('./account-holds');
+  if (await eraseDueAccount(env)) return 5_000;
   const p = await purgeStep(env);
   return p.more ? 30_000 : null;
 }
