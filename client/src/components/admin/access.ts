@@ -40,7 +40,7 @@ export const PERMISSION_LABEL: Record<string, string> = {
   site_control: 'Site controls & lockdown',
   view_usage: 'See database usage',
   undo_audit: 'Undo from the audit log',
-  impersonate_users: 'Read-only snapshot of an account',
+  impersonate_users: 'View as an account (read-only)',
   manage_next_access: 'Give SillyChat Next access',
   view_user_graph: 'See the social graph',
   manage_custom_roles: 'Manage custom roles',

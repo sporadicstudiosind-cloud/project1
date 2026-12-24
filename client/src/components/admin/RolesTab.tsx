@@ -61,7 +61,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   view_timeline: 'See a person’s history: sign-ups, renames, warnings, mutes, bans and reports, in order.',
   view_alts: 'See accounts that share a device or network with someone. Every look is logged.',
   bulk_actions: 'Purge someone’s last messages or change many roles at once.',
-  impersonate_users: 'Open a read-only snapshot of what an account sees. Every view is logged.',
+  impersonate_users: 'See the app as an account sees it: Home, settings, notifications and shop. Read-only, and every view is logged.',
   site_control: 'Lock the site down, put it to rest and flip feature kill switches.',
   view_usage: 'See the daily database budget and heavy queries.',
   undo_audit: 'Undo staff actions from the audit log.',

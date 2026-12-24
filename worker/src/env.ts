@@ -2,6 +2,8 @@ import type { ChatHub } from './hub';
 
 export interface Env {
   DB: D1Database;
+  /** Set for a request that views as someone (view-as.ts): the DB handle drops writes. */
+  VIEW_ONLY?: boolean;
   HUB: DurableObjectNamespace<ChatHub>;
   ASSETS?: Fetcher;              // Workers Static Assets (absent in embedded deploys)
   AI?: Ai;                       // Workers AI binding (free daily allocation)

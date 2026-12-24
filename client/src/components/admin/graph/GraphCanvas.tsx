@@ -60,13 +60,15 @@ const TYPE_OFFSET: Record<EdgeType, number> = { group: 0, dm: 9, reply: 18, ment
 /** Only this many of the most-connected people are labelled (plus the hovered and selected person). */
 const LABEL_TOP = 15
 
-export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, label }: {
+export function GraphCanvas({ nodes, edges, links, selected, onSelect, spot, ref, label }: {
   nodes: VNode[]
   edges: VEdge[]
   /** Combined undirected links that drive the layout springs. */
   links: SimLink[]
   selected: number | null
   onSelect: (id: number | null) => void
+  /** A friend group or route picked in GraphInsights: lit while nobody is hovered. */
+  spot?: { ids: Set<number>; pairs: Set<string> | null } | null
   ref?: Ref<CanvasHandle>
   label: string
 }) {
@@ -324,8 +326,10 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
   }
 
   // Highlight: the selected (or hovered) person and their direct links.
-  const focus = hover ?? selected
+  const lit = hover == null ? spot ?? null : null
+  const focus = lit ? null : hover ?? selected
   const near = useMemo(() => {
+    if (lit) return lit.ids
     if (focus == null) return null
     const s = new Set<number>([focus])
     for (const e of edges) {
@@ -333,7 +337,7 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
       if (e.target === focus) s.add(e.source)
     }
     return s
-  }, [focus, edges])
+  }, [focus, edges, lit])
   const topIds = useMemo(() => new Set(
     [...nodes].sort((a, b) => b.r - a.r || a.id - b.id).slice(0, LABEL_TOP).map((n) => n.id),
   ), [nodes])
@@ -363,8 +367,10 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
         <g ref={viewRef}>
           <g className="sg-edges">
             {edges.filter((e) => !e.hidden).map((e) => {
-              const hot = focus != null && (e.source === focus || e.target === focus)
-              const dim = focus != null && !hot
+              const hot = lit
+                ? lit.ids.has(e.source) && lit.ids.has(e.target) && (!lit.pairs || lit.pairs.has(`${Math.min(e.source, e.target)}-${Math.max(e.source, e.target)}`))
+                : focus != null && (e.source === focus || e.target === focus)
+              const dim = (lit != null || focus != null) && !hot
               return (
                 <path
                   key={e.key}
@@ -385,7 +391,7 @@ export function GraphCanvas({ nodes, edges, links, selected, onSelect, ref, labe
             {nodes.map((n) => {
               const isSel = n.id === selected
               const dim = near != null && !near.has(n.id)
-              const showLabel = isSel || hover === n.id || topIds.has(n.id)
+              const showLabel = isSel || hover === n.id || topIds.has(n.id) || (lit != null && lit.ids.size <= 30 && lit.ids.has(n.id))
               return (
                 <g
                   key={n.id}

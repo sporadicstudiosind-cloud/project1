@@ -7,6 +7,7 @@ import { HttpError, idParam, later, need, online, parse, requireAuth, requirePer
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
 import { audit, getAllSettings, permissionsFor } from '../settings';
+import { viewAsBlock } from '../view-as';
 import { isNameHeld, serializeMessages, perMemberConversations, serializeConversation, serializeConversations, toMe } from '../serialize';
 import { spectateBlock, auditSpectate } from '../spectate'; // ---- spectate ----
 import { emitToUsers } from '../hub';
@@ -333,7 +334,7 @@ r.get('/view-as/:userId', ...staff, async (c) => {
   if (blocked) throw new HttpError(403, blocked, { permission: 'spectate_conversations' });
   const uid = idParam(c, 'userId');
   const target = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, uid);
-  if (!target) throw new HttpError(404, 'User not found');
+  if (!target || target.deleted_at != null) throw new HttpError(404, 'User not found');
   if (uid !== user.id && user.role !== 'owner') {
     const actor = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, user.id);
     if (!actor || !canActOn(actor, target, 'spectate_conversations', c.get('basePerms'))) throw new HttpError(403, 'You cannot view as this account');
@@ -341,8 +342,11 @@ r.get('/view-as/:userId', ...staff, async (c) => {
   const on = await online(c);
   const mine = await all<{ conversation_id: number }>(c.env.DB, 'SELECT conversation_id FROM conversation_members WHERE user_id = ?', uid);
   const conversations = (await serializeConversations(c.env, mine.map((x) => x.conversation_id), uid, on)).sort((a, b) => b.updatedAt - a.updatedAt);
+  // `full`: this viewer may also see the person's own pages (Home, settings, shop), through the x-view-as header.
+  const actorRow = await first<UserRow>(c.env.DB, `SELECT u.*, ${crCol('u')} FROM users u WHERE u.id = ?`, user.id);
+  const full = !!actorRow && (await viewAsBlock(c.env, actorRow, target)) === null;
   await audit(c.env, user.id, 'user.view_as', 'user', uid, {});
-  return c.json({ user: toMe(target, on, await permissionsFor(c.env, target)), conversations });
+  return c.json({ user: toMe(target, on, await permissionsFor(c.env, target)), conversations, full });
 });
 
 r.get('/:id/spectate', ...staff, async (c) => {

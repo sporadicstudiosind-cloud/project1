@@ -5,7 +5,7 @@ import { clearGraphCache } from '../src/routes/graph.js';
 import { setSetting } from '../src/settings.js';
 import { defaultRolePermissions } from '../src/permissions.js';
 // The algorithms run in the browser; this is the exact module the admin page imports.
-import { combine, louvain, betweenness, degrees, reciprocity, modularity, topThreshold } from '../../client/src/lib/graphAlgo.ts';
+import { combine, louvain, betweenness, degrees, reciprocity, modularity, topThreshold, route, changes } from '../../client/src/lib/graphAlgo.ts';
 
 const app = createApp();
 let owner, admin, granted, alice, bob, carol, dave, dm, grp, grp2, general;
@@ -262,5 +262,24 @@ describe('graph algorithms', () => {
   it('top-10% threshold', () => {
     expect(topThreshold([0, 0, 5, 1, 9, 3, 2, 0, 0, 0])).toBe(9);
     expect(topThreshold([0, 0])).toBe(Infinity);
+  });
+});
+
+describe('routes and changes', () => {
+  const p = (a, b, weight) => ({ a, b, weight });
+  it('finds the shortest route, through the strongest links', () => {
+    const pairs = [p(1, 2, 1), p(2, 4, 1), p(1, 3, 9), p(3, 4, 9), p(4, 5, 1), p(6, 7, 1)];
+    expect(route(pairs, 1, 5)).toEqual([1, 3, 4, 5]);
+    expect(route(pairs, 5, 1)).toEqual([5, 4, 3, 1]);
+    expect(route([...pairs, p(1, 4, 0.1)], 1, 4)).toEqual([1, 4]); // fewer people beats stronger links
+    expect(route(pairs, 1, 7)).toBeNull(); expect(route(pairs, 1, 99)).toBeNull();
+  });
+  it('compares this week with the usual week and ignores small numbers and shared groups', () => {
+    const e = (type, source, target, weight) => ({ type, source, target, weight, directed: type !== 'dm' && type !== 'group' });
+    const week = [e('dm', 1, 2, 30), e('reply', 5, 6, 2), e('group', 1, 9, 50), e('dm', 7, 8, 10)];
+    const month = [e('dm', 1, 2, 53), e('dm', 3, 4, 46), e('reply', 5, 6, 4), e('group', 1, 9, 50), e('dm', 7, 8, 43)];
+    const r = changes(week, month);
+    expect(r.closer.map((c) => [c.a, c.b, c.week, Math.round(c.usual)])).toEqual([[1, 2, 30, 7]]);
+    expect(r.apart.map((c) => [c.a, c.b, c.week, Math.round(c.usual)])).toEqual([[3, 4, 0, 14]]);
   });
 });

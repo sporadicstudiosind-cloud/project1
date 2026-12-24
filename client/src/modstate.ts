@@ -1,3 +1,4 @@
+import { viewed } from './viewAsState'
 import { useSyncExternalStore } from 'react'
 import { actions } from './actions'
 import { socket } from './socket'
@@ -118,6 +119,7 @@ export function bindModerationRealtime(): () => void {
   const onAnnouncement = (payload: { text?: string } | null) => setAnnouncement(payload?.text ?? '')
 
   const onAccount = (payload: Partial<Me> & { banned?: boolean; bannedAt?: number | null }) => {
+    if (viewed() && !payload.banned && !payload.bannedAt) return // about me, not the person I am viewing as
     if (payload.banned || payload.bannedAt) {
       handleBanned(BANNED_MESSAGE)
       return

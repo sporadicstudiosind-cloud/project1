@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { fetchThemes, sharedThemes, type ThemeInfo, type ThemeState } from '../../palette'
+import { onViewAsStart } from '../../viewAs'
+import { fetchThemes, forgetThemes, sharedThemes, type ThemeInfo, type ThemeState } from '../../palette'
 import { useResolvedTheme } from '../../theme'
 import { applyTheme } from './apply'
 import { THEMES, ULTRA_GATE_ID, ULTRA_THEMES, themeDef } from './data'
 
 /** One /themes request per page load (1.4 asks the same endpoint from the gallery). Call refreshThemeState to re-ask. */
 let pending: Promise<ThemeState> | null = null
+onViewAsStart(() => { pending = null; forgetThemes() })
 const listeners = new Set<(s: ThemeState) => void>() // open pickers, told when a purchase re-asks
 export function loadThemeState(force = false): Promise<ThemeState> {
   if (!pending || force) {

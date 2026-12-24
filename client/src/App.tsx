@@ -211,7 +211,7 @@ export default function App() {
     // 1.5 shares the global shortcuts with 1.4: Ctrl/Cmd+K quick switcher and ? shortcut help render here.
     screen = (
       <>
-        <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><NextApp me={me} /></Suspense>
+        <Suspense fallback={<div className="splash"><div className="spinner" /></div>}><NextApp key={me.id} me={me} /></Suspense>
         {switcherOpen && <QuickSwitcher me={me} onClose={() => setSwitcherOpen(false)} />}
         {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
       </>

@@ -1,3 +1,4 @@
+import { viewed } from './viewAsState'
 import { api, req } from './api'
 import { toast } from './ui'
 import type { Me } from './types'
@@ -83,6 +84,7 @@ export const effectivePalette = (me: Pick<Me, 'theme'> | null, defaultTheme?: st
 
 export const fetchThemes = () => req<ThemeState>('GET', '/themes')
 let shared: { at: number; p: Promise<ThemeState> } | null = null
+export const forgetThemes = () => { shared = null }
 /** The same answer for everything that asks within a few seconds (startup asks from three places). */
 export function sharedThemes(): Promise<ThemeState> {
   if (!shared || Date.now() - shared.at > 15_000) {
@@ -104,6 +106,7 @@ export async function chooseTheme(id: string | null, defaultTheme: string) {
  * what is already unlocked, so nobody gets a pile of toasts on their first visit.
  */
 export async function checkUnlocks(onUse: (id: string) => void): Promise<void> {
+  if (viewed()) return // unlocks of the person I am viewing as are not mine
   let state: ThemeState
   try { state = await sharedThemes() } catch { return }
   if (state.unlockAll) return

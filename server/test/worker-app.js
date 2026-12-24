@@ -68,11 +68,11 @@ export async function workerApp() {
   const pending = [];
   const ctx = { waitUntil: (p) => pending.push(p), passThroughOnException() {} };
   /** Signs `as` in (a user id) and sends one request; resolves after its background work is done. */
-  const call = async (as, method, path, body) => {
+  const call = async (as, method, path, body, headers = {}) => {
     const u = as ? db.prepare('SELECT token_version FROM users WHERE id = ?').get(as) : null;
     env.DB.takeCount();
     const res = await app.fetch(new Request(`https://chat.test${path}`, {
-      method, headers: { 'content-type': 'application/json', ...(as ? { authorization: `Bearer ${await signToken(env, as, u?.token_version ?? 0)}` } : {}) },
+      method, headers: { 'content-type': 'application/json', ...(as ? { authorization: `Bearer ${await signToken(env, as, u?.token_version ?? 0)}` } : {}), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), env, ctx);
     const text = await res.text();

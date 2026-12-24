@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Me } from '../../../types'
+import { can } from '../access'
 import { ApiError } from '../../../api'
 import { Avatar } from '../../Avatar'
 import { RoleBadge } from '../../RoleBadge'
@@ -7,6 +8,8 @@ import { openProfile } from '../../UserLink'
 import { betweenness, combine, degrees, louvain, reciprocity, topThreshold, type Reciprocity } from '../../../lib/graphAlgo'
 import { HeatmapChart, Tile, nf } from '../analytics/charts'
 import { GraphCanvas, type CanvasHandle, type VEdge, type VNode } from './GraphCanvas'
+import { GraphInsights, type InsightTab, type Spot } from './GraphInsights'
+import { requestViewAs } from '../../../viewAs'
 import { SocialMap, communityColor, communityTone } from './SocialMap'
 import { EDGE_STYLE, EDGE_TYPES, fetchGraph, type EdgeType, type GraphData, type GraphEdge, type GraphNode, type GraphWindow } from './types'
 import '../analytics/analytics.css'
@@ -57,6 +60,15 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
   const [query, setQuery] = useState('')
   const [view, setView] = useState<GraphView>(readView)
   const chooseView = (v: GraphView) => { setView(v); saveView(v) }
+  const [insight, setInsight] = useState<InsightTab>('groups')
+  const [spot, setSpot] = useState<Spot | null>(null)
+  const [from, setFrom] = useState<number | null>(null)
+  const [to, setTo] = useState<number | null>(null)
+  const light = useCallback((s: Spot | null) => { setSpot(s); if (!s) return
+    setSelected(null); setView('graph')
+    const stage = document.querySelector('.sg-stage')
+    if (stage && stage.getBoundingClientRect().bottom < 240) stage.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [])
   const canvas = useRef<CanvasHandle>(null)
   const filtersRef = useRef({ types, minWeight, selected })
   useEffect(() => { filtersRef.current = { types, minWeight, selected } }, [types, minWeight, selected])
@@ -188,11 +200,11 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
         directed: e.directed,
         width: 0.6 + 2.4 * Math.sqrt(Math.log1p(e.weight) / Math.log1p(maxW)),
         color: communityColor(c, scores.communitySize.get(c) ?? 1),
-        hidden: drawnPairs != null && !drawnPairs.has(`${lo}-${hi}`),
+        hidden: drawnPairs != null && !drawnPairs.has(`${lo}-${hi}`) && !spot?.pairs?.has(`${lo}-${hi}`),
         title: edgeTitle(e, nodeById),
       }
     })
-  }, [filtered, visible, nodeById, scores, drawnPairs])
+  }, [filtered, visible, nodeById, scores, drawnPairs, spot])
   const simLinks = useMemo(() => pairs.filter((p) => visible.has(p.a) && visible.has(p.b)).map((p) => ({ a: p.a, b: p.b, weight: p.weight })), [pairs, visible])
   const visibleIds = useMemo(() => allIds.filter((id) => visible.has(id)), [allIds, visible])
 
@@ -201,6 +213,7 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
 
   const select = useCallback((id: number | null, centre = false) => {
     setSelected(id)
+    if (id != null) setSpot(null)
     if (id != null && centre) requestAnimationFrame(() => canvas.current?.centreOn(id))
   }, [])
 
@@ -361,6 +374,7 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
               links={simLinks}
               selected={selected}
               onSelect={(id) => select(id)}
+              spot={spot}
               label={`Social graph: ${vnodes.length} people, ${vedges.length} links. Use the arrow keys to step through people.`}
             />
           )}
@@ -379,9 +393,17 @@ export function SocialGraphTab({ me, onOpenUser }: { me: Me; onOpenUser?: (id: n
             onSelect={(id) => select(id, true)}
             onClose={() => setSelected(null)}
             onOpenUser={onOpenUser}
+            onRoute={() => { setInsight('route'); setFrom(sel.id); setTo(null); requestAnimationFrame(() => document.querySelector('.sg-insights')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) }}
           />
         )}
       </div>
+
+      <GraphInsights
+        tab={insight} onTab={setInsight} nodes={data.nodes} nodeById={nodeById} pairs={pairs}
+        community={scores.community} communitySize={scores.communitySize} bridge={scores.bridge}
+        from={from} to={to} onFrom={setFrom} onTo={setTo} spot={spot} onSpot={light}
+        onSelect={(id) => { if (!visible.has(id)) setShowUnlinked(true); select(id, true) }}
+      />
 
       <GraphTables nodes={data.nodes.filter((n) => visible.has(n.id))} edges={vedges} filtered={filtered} nodeById={nodeById} scores={scores} />
     </div>
@@ -426,7 +448,7 @@ function Legend({ types }: { types: EdgeType[] }) {
 
 interface LinkRow { id: number; out: number; in: number; total: number }
 
-function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSelect, onClose, onOpenUser }: {
+function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSelect, onClose, onOpenUser, onRoute }: {
   me: Me
   node: GraphNode
   nodeById: Map<number, GraphNode>
@@ -437,6 +459,7 @@ function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSe
   onSelect: (id: number) => void
   onClose: () => void
   onOpenUser?: (id: number) => void
+  onRoute: () => void
 }) {
   const id = node.id
   const heading = useRef<HTMLHeadingElement>(null)
@@ -453,6 +476,9 @@ function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSe
     }
     return { type: t, rows: [...rows.values()].sort((a, b) => b.total - a.total || a.id - b.id).slice(0, 5) }
   }), [types, edges, id])
+  const closest = useMemo(() => combine(edges.filter((e) => e.source === id || e.target === id)).sort((a, b) => b.weight - a.weight).slice(0, 5)
+    .map((p) => ({ id: p.a === id ? p.b : p.a, w: p.weight })), [edges, id])
+  const watch = me.role === 'owner' || (can(me, 'view_conversations') && can(me, 'spectate_conversations'))
   const c = scores.community.get(id) ?? 0
   const size = scores.communitySize.get(c) ?? 1
   const members = [...scores.community].filter(([uid, cc]) => cc === c && uid !== id).map(([uid]) => nodeById.get(uid)!).filter(Boolean)
@@ -483,6 +509,9 @@ function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSe
       <div className="sg-panel-actions">
         <button ref={openBtn} type="button" className="btn small" data-testid="graph-open-profile" onClick={() => openProfile(id, openBtn.current!)}>Open profile</button>
         {onOpenUser && <button type="button" className="btn small ghost" data-testid="graph-open-admin" onClick={() => onOpenUser(id)}>Open in admin console</button>}
+        {watch && document.querySelector('.nx-root') && <button type="button" className="btn small ghost" data-testid="graph-watch" onClick={() => window.dispatchEvent(new CustomEvent('sillychat:watch-picker', { detail: { id, username: node.username, name: nameOf(node) } }))}>Watch their chats</button>}
+        {watch && id !== me.id && <button type="button" className="btn small ghost" onClick={() => requestViewAs(id)}>View as them</button>}
+        <button type="button" className="btn small ghost" data-testid="graph-find-route" onClick={onRoute}>Route to someone</button>
       </div>
 
       <div className="sg-scores">
@@ -503,8 +532,23 @@ function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSe
         </div>
       </div>
 
+      {closest.length > 0 && (
+        <section className="an-section">
+          <h4 className="an-h">Closest people</h4>
+          <ul className="sg-close">
+            {closest.map((p) => (
+              <li key={p.id}>
+                <button type="button" className="an-link" onClick={() => onSelect(p.id)}>{nameOf(nodeById.get(p.id))}</button>
+                <span aria-hidden="true"><i style={{ width: `${(p.w / closest[0].w) * 100}%` }} /></span>
+                <span className="an-dim">{nf(p.w)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="an-section">
-        <h4 className="an-h">Strongest links</h4>
+        <h4 className="an-h">By type</h4>
         {perType.every((p) => !p.rows.length) && <p className="an-empty">No links with the current filters.</p>}
         {perType.filter((p) => p.rows.length).map((p) => (
           <div key={p.type} className="sg-links">

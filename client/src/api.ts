@@ -15,6 +15,7 @@ import type {
   UserStatus,
 } from './types'
 import { handleBanned } from './modstate'
+import { viewAsRule } from './viewAsState'
 // ---- v3:SHELL ----
 import { reportMaintenance } from './components/shell/maintenance'
 import { reportDeviceBlocked } from './components/shell/deviceBlock' // ---- device ban ----
@@ -63,7 +64,10 @@ function rememberDevice(res: Response) {
 
 /** Shared fetch wrapper (also used by adminApi.ts). Throws ApiError with the server's `error` text. */
 export async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const rule = viewAsRule(method, path)
+  if (rule.no) throw new ApiError(rule.no, 403)
   const headers: Record<string, string> = { Accept: 'application/json' }
+  if (rule.as) headers['x-view-as'] = rule.as
   const dev = path.startsWith('/auth/') ? storedDevice() : null
   if (dev) headers['x-sc-dev'] = dev
   let payload: BodyInit | undefined

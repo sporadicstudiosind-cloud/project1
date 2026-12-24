@@ -39,6 +39,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!user || user.deleted_at != null || payload.tv !== (user.token_version ?? 0)) throw new HttpError(401, 'Not authenticated');
   // Paused staff count as plain members everywhere a route looks at the role (the stored role is untouched).
   if (isFrozen(user)) { user.role = 'user'; user.custom_roles_json = '[]'; }
+  const viewAs = c.req.header('x-view-as');
+  if (viewAs !== undefined) { const { swapForViewAs } = await import('./view-as'); await swapForViewAs(c, user, Number(viewAs)); return next(); }
   c.set('user', user);
   if (user.name_held_at != null && nameHoldBlocks(c.req.method, c.req.path)) throw new HttpError(403, NAME_HELD_MESSAGE, { code: 'name_held' });
   await next();

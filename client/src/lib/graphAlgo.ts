@@ -281,3 +281,49 @@ export function topThreshold(values: readonly number[], fraction = 0.1): number 
   const count = Math.max(1, Math.ceil(values.length * fraction))
   return positive[Math.min(count, positive.length) - 1]
 }
+
+/** How two people are connected: the fewest steps, and among those the strongest links. Null when nothing links them. */
+export function route(pairs: readonly PairEdge[], from: number, to: number): number[] | null {
+  if (from === to) return [from]
+  const adj = new Map<number, [number, number][]>()
+  const add = (a: number, b: number, w: number) => { const l = adj.get(a); if (l) l.push([b, w]); else adj.set(a, [[b, w]]) }
+  for (const p of pairs) { add(p.a, p.b, p.weight); add(p.b, p.a, p.weight) }
+  // Level by level; `cost` adds 1/weight, so strong links win between routes of the same length.
+  const cost = new Map([[from, 0]])
+  const back = new Map<number, number>()
+  let level = [from]
+  while (level.length && !back.has(to)) {
+    const next = new Map<number, { cost: number; via: number }>()
+    for (const a of level) for (const [b, w] of adj.get(a) ?? []) {
+      if (cost.has(b)) continue
+      const c = cost.get(a)! + 1 / w
+      const cur = next.get(b)
+      if (!cur || c < cur.cost || (c === cur.cost && a < cur.via)) next.set(b, { cost: c, via: a })
+    }
+    for (const [b, n] of next) { cost.set(b, n.cost); back.set(b, n.via) }
+    level = [...next.keys()]
+  }
+  if (!back.has(to)) return null
+  const out = [to]
+  while (out[0] !== from) out.unshift(back.get(out[0])!)
+  return out
+}
+
+export interface Change { a: number; b: number; week: number; usual: number }
+/**
+ * Who talks more or less than usual: the last 7 days against the weekly average of the 23 days before them. Only counted
+ * actions (DMs, replies, mentions, reactions); sharing a group has no date. Small numbers are left out as noise.
+ */
+export function changes(week: readonly TypedEdge[], month: readonly TypedEdge[]): { closer: Change[]; apart: Change[] } {
+  const dated = (l: readonly TypedEdge[]) => combine(l.filter((e) => e.type !== 'group'))
+  const recent = new Map(dated(week).map((p) => [pairKey(p.a, p.b), p.weight]))
+  const all = dated(month).map((p) => {
+    const w = recent.get(pairKey(p.a, p.b)) ?? 0
+    return { a: p.a, b: p.b, week: w, usual: (Math.max(0, p.weight - w) / 23) * 7 }
+  })
+  const by = (x: Change, y: Change) => Math.abs(y.week - y.usual) - Math.abs(x.week - x.usual) || x.a - y.a || x.b - y.b
+  return {
+    closer: all.filter((c) => c.week >= 5 && c.week >= c.usual * 1.5).sort(by),
+    apart: all.filter((c) => c.usual >= 5 && c.week <= c.usual * 0.5).sort(by),
+  }
+}

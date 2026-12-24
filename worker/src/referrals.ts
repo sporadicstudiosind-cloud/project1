@@ -29,6 +29,7 @@ export async function refCodeFor(env: Env, userId: number): Promise<string> {
   for (let i = 0; i < 5; i++) {
     const row = await first<{ ref_code: string | null }>(env.DB, 'SELECT ref_code FROM users WHERE id = ?', userId);
     if (row?.ref_code) return row.ref_code;
+    if (env.VIEW_ONLY) return ''; // staff looking at someone who has none yet: nothing may be saved
     try { await run(env.DB, 'UPDATE users SET ref_code = ? WHERE id = ? AND ref_code IS NULL', newCode(), userId); } catch { /* code taken: retry */ }
   }
   throw new Error('Could not make an invite code');

@@ -80,7 +80,7 @@ export function ChatPane({ conversationId }: { conversationId: string | number }
       <section className="nx-chat" data-testid="chat-root"><HistorySkeleton /></section>
     )
   }
-  return <ChatPaneInner key={id} conv={conv} readOnly={spectating} />
+  return <ChatPaneInner key={id} conv={conv} readOnly={spectating || viewAsActive()} />
 }
 
 function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boolean }) {
@@ -335,7 +335,7 @@ function ChatPaneInner({ conv, readOnly }: { conv: Conversation; readOnly: boole
   return (
     <section className="nx-chat" data-thread={thread ? '' : undefined} data-palette={conv.theme || undefined} data-testid="chat-root" style={chatTokens}>
       <ConnectionBanner />
-      {readOnly && (
+      {readOnly && !viewAsActive() && (
         <div className="nx-banner nx-spectate" role="status" data-testid="spectate-banner">
           <span className="nx-grow">Spectating: read-only. Members can't see you.</span>
           <Button size="sm" variant="secondary" data-testid="spectate-exit" onClick={() => store.dispatch({ type: 'spectateEnd' })}>Exit</Button>

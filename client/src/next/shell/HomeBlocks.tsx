@@ -1,3 +1,4 @@
+import { onViewAsStart } from '../../viewAs'
 import { useEffect, useState } from 'react'
 import { req } from '../../api'
 import { actions } from '../../actions'
@@ -18,6 +19,7 @@ export interface HomeData {
 }
 let kept: { key: string; at: number; data: HomeData } | null = null
 export const forgetHome = () => { kept = null }
+onViewAsStart(forgetHome)
 
 /** Asks for the shown blocks only, and at most every five minutes however often Home is opened. */
 export function useHomeData(meId: number, want: string[]): HomeData | null {

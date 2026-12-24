@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { req } from '../../api'
+import { onViewAsStart } from '../../viewAs'
 import type { PublicUser } from '../../types'
 
 /* Sidebar categories: my own headers that chats are sorted into. Synced to the account (server), cached here. */
@@ -13,6 +14,7 @@ const set = (next: ChatFolder[]) => { folders = [...next].sort((a, b) => a.posit
 export async function loadFolders(): Promise<void> {
   try { set((await req<{ folders: ChatFolder[] }>('GET', '/folders')).folders); loaded = true } catch { /* keep what we have */ }
 }
+onViewAsStart(() => { set([]); loaded = false })
 export function useFolders(): ChatFolder[] {
   if (!loaded) { loaded = true; void loadFolders() }
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => folders)

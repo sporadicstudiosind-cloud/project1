@@ -1,27 +1,53 @@
 import { useSyncExternalStore } from 'react'
 import { req } from './api'
 import { store } from './store'
+import { resetReferrals, ensureReferrals } from './invite'
+import { resetLoot } from './loot'
+import { setPrefsSyncEnabled } from './prefsQueue'
+import { applyAccountPrefs } from './prefsSync'
+import { DEFAULT_LOOK } from './components/settings/appearance'
+import { onViewed, setViewed, viewed } from './viewAsState'
 import type { Conversation, Me } from './types'
 
-// ---- view as ---- Read-only impersonation for owner/admin: the whole UI swaps to the target's Me and sidebar.
-// Chats open through the audited spectate endpoint. Exiting reloads the page, which restores the real session.
-let viewing: Me | null = null
-const subs = new Set<() => void>()
-
-export const viewAsActive = () => viewing !== null
-export const viewAsUser = () => viewing
+// ---- view as ---- Look at the app as someone else: their chats, Home, settings, notifications and shop. Read-only: api.ts
+// refuses every change, and the server does too (worker/src/view-as.ts). Chats open through the logged spectate endpoint.
+// Exiting reloads the page, which restores the real session and this device's own look.
+export const viewAsActive = () => viewed() !== null
+export const viewAsUser = viewed
 export function useViewAs(): Me | null {
-  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => viewing)
+  return useSyncExternalStore(onViewed, viewed)
+}
+
+/** Things kept in memory about me that must be asked again as them (next-ui modules add theirs). */
+const forget = new Set<() => void>([resetReferrals, resetLoot])
+export const onViewAsStart = (f: () => void) => { forget.add(f) }
+
+/** Their colours and backgrounds land in this device's storage while viewing; put mine back on the way out. */
+function keepMyLook() {
+  let mine: [string, string][] = []
+  try { mine = Object.entries({ ...localStorage }) } catch { return }
+  window.addEventListener('pagehide', () => {
+    try {
+      const had = new Set(mine.map(([k]) => k))
+      for (const k of Object.keys({ ...localStorage })) if (!had.has(k)) localStorage.removeItem(k)
+      for (const [k, v] of mine) if (localStorage.getItem(k) !== v) localStorage.setItem(k, v)
+    } catch { /* storage blocked */ }
+  }, { once: true })
 }
 
 export async function startViewAs(userId: number): Promise<void> {
-  const r = await req<{ user: Me; conversations: Conversation[] }>('GET', `/admin/conversations/view-as/${userId}`)
+  const r = await req<{ user: Me; conversations: Conversation[]; full?: boolean }>('GET', `/admin/conversations/view-as/${userId}`)
+  if (!viewAsActive()) keepMyLook()
+  applyAccountPrefs({ mode: 'system', chatBg: 'none', density: 'comfortable', fontSize: 'M', ...DEFAULT_LOOK, ...r.user.prefs })
+  setPrefsSyncEnabled(false) // nothing of theirs is saved to my account
   store.dispatch({ type: 'spectateEnd' })
   store.dispatch({ type: 'setActive', id: null })
-  viewing = r.user
+  setViewed(r.user, !!r.full)
+  forget.forEach((f) => f())
+  store.dispatch({ type: 'blockedIds', ids: [] })
   store.dispatch({ type: 'me', me: r.user })
   store.dispatch({ type: 'conversations', list: r.conversations })
-  subs.forEach((f) => f())
+  void ensureReferrals().catch(() => {})
 }
 
 export function exitViewAs(): void {
