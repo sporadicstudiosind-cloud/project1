@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { db, isStaffChannel } from './db.js';
 import { isOnline, emitToUser, emitToSpectators } from './socket.js';
 import { effectivePermissions, basePermissions, isSiteAdmin } from './permissions.js';
 import { parsePrefs } from './prefs.js'; // ---- prefs ----
@@ -189,7 +189,7 @@ export function serializeConversation(convId, viewerId) {
   const c = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!c) return null;
   const members = db.prepare(`SELECT u.*, u.role AS user_role, cm.role, cm.nickname, cm.last_read_message_id, cm.last_delivered_message_id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
-    WHERE cm.conversation_id = ? AND (? = 0 OR cm.user_id = ?) ORDER BY cm.joined_at`).all(convId, c.is_global ? 1 : 0, viewerId);
+    WHERE cm.conversation_id = ? AND (? = 0 OR cm.user_id = ?) ORDER BY cm.joined_at`).all(convId, c.is_global && !isStaffChannel(c) ? 1 : 0, viewerId);
   const me = members.find((m) => m.id === viewerId);
   const last = db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1').get(convId);
   const unread = me ? db.prepare(`SELECT COUNT(*) n FROM messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL AND kind = 'user'`)
@@ -202,7 +202,7 @@ export function serializeConversation(convId, viewerId) {
   return {
     id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
     slowModeSeconds: c.slow_mode_seconds ?? 0, isGlobal: !!c.is_global, globalKind: c.global_kind ?? null, theme: c.theme ?? null,
-    members: (c.is_global ? [] : members).map((m) => ({
+    members: (c.is_global && !isStaffChannel(c) ? [] : members).map((m) => ({
       ...toPublicUser(m), role: m.role, userRole: m.user_role, nickname: isNameHeld(m) ? null : (m.nickname ?? null),
       lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
       lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),

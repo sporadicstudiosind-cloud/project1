@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { db, tx, now, globalLabel } from '../db.js';
+import { db, tx, now, courtHidden, globalLabel, globalMembersNote } from '../db.js';
 import { requireAuth, requireStaff, requirePerm, assertPerm, HttpError } from '../middleware.js';
 import { can, canActOn, basePermissions } from '../permissions.js';
 import { getSetting, audit } from '../settings.js';
@@ -104,7 +104,7 @@ function requireReason(reason) {
 function viewGate(req, tab) {
   const convId = parseId(req.params.id);
   const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
-  if (!conv) throw new HttpError(404, 'Conversation not found');
+  if (!conv || courtHidden(conv, req.user.role)) throw new HttpError(404, 'Conversation not found');
   const reason = String(req.query.reason ?? '').trim().slice(0, 500);
   if ((getSetting('safety_transcript_reason') || reason) && reason.length < 3) throw new HttpError(400, 'Please give a reason');
   const details = reason ? { tab, reason } : { tab };
@@ -129,7 +129,7 @@ function actionsFor(user, conv) {
     delete: global ? `${cap(label)} cannot be deleted`
       : settings ?? (baseDelete ? null : 'Needs the Delete messages permission from your role'),
     removeMembers: !can(user, 'edit_users') ? 'Needs the Edit users permission'
-      : global ? `Everyone is in ${label}` : !isGroup ? 'Members cannot be removed from a direct message' : null,
+      : global ? globalMembersNote(conv) : !isGroup ? 'Members cannot be removed from a direct message' : null,
     hideMessages: can(user, 'hide_messages') ? null : 'Needs the Hide messages permission',
     deleteMessages: can(user, 'delete_messages') ? null : 'Needs the Delete messages permission',
     deleteFiles: !can(user, 'view_system') ? 'Needs the System view permission'
@@ -200,6 +200,7 @@ router.get('/browse', ...view, (req, res) => {
   if (f.type === 'dm') where.push(`c.type = 'dm'`);
   else if (f.type === 'group') where.push(`c.type = 'group' AND c.is_global = 0`);
   else if (f.type === 'global') where.push('c.is_global = 1');
+  if (courtHidden({ global_kind: 'court' }, req.user.role)) where.push("c.global_kind IS NOT 'court'");
   if (f.flags === 'open') where.push(`c.id IN (SELECT conversation_id FROM moderation_flags WHERE status = 'open' AND conversation_id IS NOT NULL)`);
   const hiddenSql = 'EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.hidden_at IS NOT NULL)';
   const deletedSql = 'EXISTS (SELECT 1 FROM messages d WHERE d.conversation_id = c.id AND d.deleted_at IS NOT NULL)';
@@ -573,7 +574,7 @@ router.post('/:id/members', ...staff, (req, res) => {
   const { username } = parseBody(z.object({ username: z.string().trim().min(1).max(64) }), req.body);
   const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
   if (conv.type !== 'group') throw new HttpError(400, 'Only groups can have members added');
   const u = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username.replace(/^@/, ''));
   if (!u) throw new HttpError(404, 'No one has that username');
@@ -598,7 +599,7 @@ router.delete('/:id/members/:userId', ...staff, (req, res) => {
   const { reason } = parseBody(removeSchema, req.body);
   const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
   if (conv.type !== 'group') throw new HttpError(400, 'Members cannot be removed from a direct message');
   const member = db.prepare('SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?').get(convId, targetId);
   if (!member) throw new HttpError(404, 'Member not found');

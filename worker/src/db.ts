@@ -64,4 +64,12 @@ export const inList = (n: number) => (n ? `(${Array(n).fill('?').join(',')})` : 
 export const now = () => Date.now();
 /** Human label of a site-wide conversation for error messages. */
 export const globalLabel = (conv: { global_kind?: string | null } | null | undefined) =>
-  (conv?.global_kind === 'general' ? '#general' : 'the suggestion box');
+  (conv?.global_kind === 'suggestions' || !conv?.global_kind ? 'the suggestion box' : `#${conv.global_kind}`);
+/** The private site channels: 'court' (owner + admins) and 'mods' (owner, admins, mods). Triggers in 0050 keep members = rank. */
+export const isStaffChannel = (conv: { global_kind?: string | null } | null | undefined) => conv?.global_kind === 'court' || conv?.global_kind === 'mods';
+/** Why nobody can be added to or removed from a site channel by hand. */
+export const globalMembersNote = (conv: { global_kind?: string | null }) =>
+  (isStaffChannel(conv) ? `${globalLabel(conv)} follows people's site role` : `Everyone is in ${globalLabel(conv)}`);
+/** #court is for the owner and admins: staff tools never open it for anyone else. */
+export const courtHidden = (conv: { global_kind?: string | null } | null | undefined, role: string | null | undefined) =>
+  conv?.global_kind === 'court' && role !== 'owner' && role !== 'admin';

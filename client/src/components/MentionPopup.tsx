@@ -29,7 +29,7 @@ export function mentionCandidates(conv: Conversation | undefined, me: Me, query:
   if (!conv) return []
   const q = query.toLowerCase()
   const out: MentionCandidate[] = []
-  if (conv.type === 'group' && !conv.isGlobal) out.push(...broadcastCandidates(q, 'group'))
+  if (conv.type === 'group' && (!conv.isGlobal || conv.members.length > 0)) out.push(...broadcastCandidates(q, 'group'))
   for (const m of conv.members) {
     if (m.id === me.id) continue
     if (!m.username.toLowerCase().startsWith(q) && !m.displayName.toLowerCase().startsWith(q) && !(m.nickname ?? '').toLowerCase().startsWith(q)) continue
@@ -141,7 +141,7 @@ export function useMentionAutocomplete(
 
   // Site-wide channels (#general) ship no member list (it would be everyone), so suggest the people who spoke recently
   // in the loaded messages, then ask the server's user search as you type (debounced, cached per query).
-  const global = !!conv?.isGlobal
+  const global = !!conv?.isGlobal && conv.members.length === 0 // staff channels do carry one
   const [found, setFound] = useState<{ q: string; users: PublicUser[] }>({ q: '', users: [] })
   const q = token?.query ?? null
   useEffect(() => {

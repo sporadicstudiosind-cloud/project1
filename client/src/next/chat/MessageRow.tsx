@@ -388,7 +388,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} />, more: true },
           { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: mine || !can(me, 'hide_messages'), more: true },
           { id: 'delete', label: mine ? 'Delete' : 'Delete (staff)', icon: <Icon name="trash" size={16} />, danger: true, hide: !mine && !can(me, 'delete_messages') },
-          { id: 'report', label: 'Report', icon: <Icon name="flag" size={16} />, danger: true, hide: mine },
+          { id: 'report', label: 'Report', icon: <Icon name="flag" size={16} />, danger: true, hide: mine || conv.globalKind === 'court' },
         ]
   // The menu opens on what people use daily; the rest sits behind "More".
   const shown = items.filter((i) => !i.hide)
@@ -399,7 +399,9 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const placement = `${place}-${mine ? 'end' : 'start'}` as const
 
   const showReplies = !gone && !pending && !failed && (msg.replyCount ?? 0) > 0 && !readOnly
-  const showTick = mine && !first && !pending
+  const lastOfRun = position === 'single' || position === 'last'
+  const showTick = mine && !first && !pending && lastOfRun
+  const quiet = mine && conv.type === 'dm' // you know who you are
 
   return (
     <div
@@ -433,15 +435,15 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
       <div className="nx-col">
         {first && (
           <div className="nx-head">
-            <UserLink userId={msg.userId} name={author.displayName} className={cx('nx-author', nc.className)} style={nc.style} testid="message-author">{authorName}</UserLink>
+            {!quiet && <><UserLink userId={msg.userId} name={author.displayName} className={cx('nx-author', nc.className)} style={nc.style} testid="message-author">{authorName}</UserLink>
             <VerifiedTick verified={author.verified} />
             <RoleBadge role={author.role} />
             <CustomRoleBadges roles={author.customRoles} max={2} />
             <WealthTag wealth={author.wealth} />
-            {author.title && <span className="nx-title" data-testid="message-title">{author.title}</span>}
+            {author.title && <span className="nx-title" data-testid="message-title">{author.title}</span>}</>}
             <Tooltip text={fullTime(msg.createdAt)}><time className="nx-time" dateTime={new Date(msg.createdAt).toISOString()}>{formatTime(msg.createdAt)}</time></Tooltip>
             {pending && <span data-testid={t('message-pending')} aria-label="Sending" title="Sending"><Icon name="clock" size={12} /></span>}
-            {mine && !pending && !ghost && <ReceiptTicks msg={msg} conv={conv} me={me} />}
+            {mine && !pending && !ghost && lastOfRun && <ReceiptTicks msg={msg} conv={conv} me={me} />}
           </div>
         )}
         {(msg.pinned || msg.forwarded || msg.starred) && (

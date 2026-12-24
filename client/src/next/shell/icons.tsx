@@ -22,3 +22,5 @@ export const CopyGlyph = ({ size }: { size?: number }) => <Svg size={size}><rect
 export const ForwardGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="m14 6 6 5.5-6 5.5v-3.5c-5 0-8 1.5-10 4.5.5-5 3.5-8.5 10-8.5V6Z" /></Svg>
 export const CalendarGlyph = ({ size }: { size?: number }) => <Svg size={size}><rect x="4" y="5.5" width="16" height="14.5" rx="3" /><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" /></Svg>
 export const UnreadGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M13 5.5H7.5A3 3 0 0 0 4.500 8.500V14a3 3 0 0 0 3 3H9l3 3 3-3h1.500a3 3 0 0 0 3-3v-2.500" /><circle cx="18" cy="6.500" r="2.500" fill="currentColor" /></Svg>
+export const BulbGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M9 17.5h6M10 20.500h4M8.500 14.500a6 6 0 1 1 7 0c-.5.4-.8 1-.8 1.600v1.400H9.300v-1.400c0-.6-.3-1.200-.8-1.600Z" /></Svg>
+export const GavelGlyph = ({ size }: { size?: number }) => <Svg size={size}><path d="M12 4v15.500M7.500 19.500h9M5 7.500l7-2 7 2M5 7.500l-2.500 6a2.700 2.700 0 0 0 5 0L5 7.500ZM19 7.500l-2.500 6a2.700 2.700 0 0 0 5 0l-2.500-6Z" /></Svg>

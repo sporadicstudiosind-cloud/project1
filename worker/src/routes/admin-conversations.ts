@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
-import { all, batch, first, now, stmt, globalLabel } from '../db';
+import { all, batch, courtHidden, first, now, stmt, globalLabel, globalMembersNote } from '../db';
 import { HttpError, idParam, later, need, online, parse, requireAuth, requirePerm, requireStaff, type Ctx } from '../http';
 import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
@@ -86,7 +86,7 @@ const hasBase = (c: Ctx, perm: string) => (c.get('basePerms') ?? []).includes(pe
 async function viewGate(c: Ctx, tab: string) {
   const convId = idParam(c, 'id');
   const conv = await convRow(c, convId);
-  if (!conv) throw new HttpError(404, 'Conversation not found');
+  if (!conv || courtHidden(conv, c.get('user').role)) throw new HttpError(404, 'Conversation not found');
   const reason = String(c.req.query('reason') ?? '').trim().slice(0, 500);
   const s = await getAllSettings(c.env);
   if ((s.safety_transcript_reason || reason) && reason.length < 3) throw new HttpError(400, 'Please give a reason');
@@ -112,7 +112,7 @@ function actionsFor(c: Ctx, conv: any) {
     delete: global ? `${cap(label)} cannot be deleted`
       : settings ?? (baseDelete ? null : 'Needs the Delete messages permission from your role'),
     removeMembers: !has(c, 'edit_users') ? 'Needs the Edit users permission'
-      : global ? `Everyone is in ${label}` : !isGroup ? 'Members cannot be removed from a direct message' : null,
+      : global ? globalMembersNote(conv) : !isGroup ? 'Members cannot be removed from a direct message' : null,
     hideMessages: has(c, 'hide_messages') ? null : 'Needs the Hide messages permission',
     deleteMessages: has(c, 'delete_messages') ? null : 'Needs the Delete messages permission',
     deleteFiles: !has(c, 'view_system') ? 'Needs the System view permission'
@@ -182,6 +182,7 @@ r.get('/browse', ...view, async (c) => {
   if (f.type === 'dm') where.push(`c.type = 'dm'`);
   else if (f.type === 'group') where.push(`c.type = 'group' AND c.is_global = 0`);
   else if (f.type === 'global') where.push('c.is_global = 1');
+  if (courtHidden({ global_kind: 'court' }, c.get('user').role)) where.push("c.global_kind IS NOT 'court'");
   if (f.flags === 'open') where.push(`c.id IN (SELECT conversation_id FROM moderation_flags WHERE status = 'open' AND conversation_id IS NOT NULL)`);
   const hiddenSql = 'EXISTS (SELECT 1 FROM messages h WHERE h.conversation_id = c.id AND h.hidden_at IS NOT NULL)';
   const deletedSql = 'EXISTS (SELECT 1 FROM messages d WHERE d.conversation_id = c.id AND d.deleted_at IS NOT NULL)';
@@ -592,7 +593,7 @@ r.post('/:id/members', ...staff, async (c) => {
   const { username } = await parseBody(c, z.object({ username: z.string().trim().min(1).max(64) }));
   const conv = await convRow(c, convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
   if (conv.type !== 'group') throw new HttpError(400, 'Only groups can have members added');
   const u = await first<any>(db, 'SELECT * FROM users WHERE username = ? COLLATE NOCASE', username.replace(/^@/, ''));
   if (!u) throw new HttpError(404, 'No one has that username');
@@ -620,7 +621,7 @@ r.delete('/:id/members/:userId', ...staff, async (c) => {
   const { reason } = await parseBody(c, removeSchema);
   const conv = await convRow(c, convId);
   if (!conv) throw new HttpError(404, 'Conversation not found');
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
   if (conv.type !== 'group') throw new HttpError(400, 'Members cannot be removed from a direct message');
   const [member, target] = await Promise.all([
     first<any>(db, 'SELECT * FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, targetId),

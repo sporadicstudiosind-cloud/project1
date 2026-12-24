@@ -109,6 +109,8 @@ export function flagMessage({
   hide: hideOverride, // ---- image scan ---- explicit hide decision (default: hide unless low severity or hide_flagged is off)
 }) {
   const isReport = source === 'report';
+  // The review queue is open to mods, so nothing said in #court may be copied into it.
+  if (conversationId != null && db.prepare('SELECT global_kind FROM conversations WHERE id = ?').get(conversationId)?.global_kind === 'court') return null;
   const hide = !isReport && (hideOverride ?? (severity !== 'low' && !!getSetting('hide_flagged')));
   const flagId = tx(() => {
     const info = db.prepare(`INSERT INTO moderation_flags

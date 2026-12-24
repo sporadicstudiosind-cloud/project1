@@ -160,10 +160,10 @@ r.get('/users/:id/timeline', requirePerm('view_timeline'), async (c) => {
   const before = iso(cursor) ?? Number.MAX_SAFE_INTEGER;
   const db = c.env.DB;
   const [msgs, edits, auditRows] = await Promise.all([
-    all<any>(db, `SELECT m.id, m.conversation_id, m.created_at, m.deleted_at, m.hidden_at, CASE WHEN cv.type = 'dm' THEN NULL ELSE substr(m.body, 1, 200) END AS body, cv.type AS ctype
+    all<any>(db, `SELECT m.id, m.conversation_id, m.created_at, m.deleted_at, m.hidden_at, CASE WHEN cv.type = 'dm' OR cv.global_kind IS 'court' THEN NULL ELSE substr(m.body, 1, 200) END AS body, CASE WHEN cv.global_kind IS 'court' THEN 'dm' ELSE cv.type END AS ctype
       FROM messages m JOIN conversations cv ON cv.id = m.conversation_id
       WHERE m.user_id = ? AND m.kind = 'user' AND m.created_at < ? ORDER BY m.created_at DESC LIMIT 50`, target.id, before),
-    all<any>(db, `SELECT e.id, e.message_id, e.edited_at, CASE WHEN cv.type = 'dm' THEN NULL ELSE substr(e.body, 1, 200) END AS body, m.conversation_id
+    all<any>(db, `SELECT e.id, e.message_id, e.edited_at, CASE WHEN cv.type = 'dm' OR cv.global_kind IS 'court' THEN NULL ELSE substr(e.body, 1, 200) END AS body, m.conversation_id
       FROM message_edits e JOIN messages m ON m.id = e.message_id JOIN conversations cv ON cv.id = m.conversation_id
       WHERE e.editor_id = ? AND e.edited_at < ? ORDER BY e.edited_at DESC LIMIT 50`, target.id, before),
     all<any>(db, `SELECT a.id, a.action, a.details, a.created_at, a.admin_id, u.display_name AS admin_name FROM audit_log a LEFT JOIN users u ON u.id = a.admin_id

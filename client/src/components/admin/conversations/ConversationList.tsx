@@ -191,7 +191,7 @@ export function ConversationList({ filters, onFilters, onOpen, onSpectate }: {
 
 function Row({ c, onOpen, onSpectate }: { c: ConvRow; onOpen: (id: number) => void; onSpectate?: (id: number) => void }) {
   const title = convTitle(c)
-  const participants = c.isGlobal ? 'Everyone' : c.members.map((m) => `@${m.username}`).join(', ') + (c.memberCount > c.members.length ? ` +${c.memberCount - c.members.length}` : '')
+  const participants = c.isGlobal ? (c.kind === 'court' ? 'Owner and admins' : c.kind === 'mods' ? 'Owner, admins and mods' : 'Everyone') : c.members.map((m) => `@${m.username}`).join(', ') + (c.memberCount > c.members.length ? ` +${c.memberCount - c.members.length}` : '')
   return (
     <tr className="admin-user-row cv-row" onClick={() => onOpen(c.id)}>
       <td className="cv-name-cell">

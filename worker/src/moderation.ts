@@ -189,6 +189,8 @@ export async function flagMessage(env: Env, opts: FlagOpts) {
     reason = '', source = 'ai', reporterId = null, model = null, silent = false,
   } = opts;
   const isReport = source === 'report';
+  // The review queue is open to mods, so nothing said in #court may be copied into it.
+  if (conversationId != null && (await first<any>(env.DB, 'SELECT global_kind FROM conversations WHERE id = ?', conversationId))?.global_kind === 'court') return null;
   const s = await getAllSettings(env);
   const hide = !isReport && (opts.hide ?? (severity !== 'low' && !!s.hide_flagged));
   const t = now();

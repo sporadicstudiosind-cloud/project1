@@ -5,7 +5,7 @@ const PREFIX = 'sillychat-shell-';
 const CACHE = PREFIX + BUILD_ID;
 const SHELL = '/index.html';
 // Static files precached at install. Hashed /assets/* files are discovered from index.html at install time.
-const STATIC = ['/manifest.webmanifest', '/favicon.png', '/logo-3d.webp', '/apple-touch-icon.png',
+const STATIC = ['/manifest.webmanifest', '/favicon.png', '/logo-glass.webp', '/apple-touch-icon.png',
   '/pwa-icons/icon-192.png', '/pwa-icons/icon-512.png', '/pwa-icons/icon-maskable-512.png'];
 const STATIC_SET = new Set(STATIC);
 // Never intercepted: authenticated API, realtime, and user-uploaded files.

@@ -44,7 +44,7 @@ export function OverviewPane({ loader, onOpenUser, onTab, hasTab = () => true }:
       </div>
       <Section title="Settings">
         <dl className="cv-dl">
-          <dt>Type</dt><dd>{c.kind === 'dm' ? 'Direct message' : c.kind === 'group' ? 'Group' : c.kind === 'general' ? 'Site-wide channel (#general)' : 'Site-wide channel (Suggestion box)'}</dd>
+          <dt>Type</dt><dd>{c.kind === 'dm' ? 'Direct message' : c.kind === 'group' ? 'Group' : c.kind === 'general' ? 'Site-wide channel (#general)' : c.kind === 'court' ? 'Private channel (owner and admins)' : c.kind === 'mods' ? 'Private channel (owner, admins, mods)' : 'Site-wide channel (Suggestion box)'}</dd>
           <dt>Slow mode</dt><dd>{c.slowModeSeconds > 0 ? `${c.slowModeSeconds} seconds between messages` : 'Off'}</dd>
           <dt>Chat theme</dt><dd>{c.theme ? `${c.theme}${c.themeByStaff ? ' (set by staff)' : ''}` : "Each member's own theme"}</dd>
           {c.isGlobal && <><dt>Global kind</dt><dd>{c.kind}</dd></>}

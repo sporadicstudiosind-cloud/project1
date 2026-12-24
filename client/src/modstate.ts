@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { actions } from './actions'
 import { socket } from './socket'
 import { store } from './store'
 import type { Flag, Me } from './types'
@@ -123,6 +124,8 @@ export function bindModerationRealtime(): () => void {
     }
     const me = store.getState().me
     if (me) store.dispatch({ type: 'me', me: { ...me, ...payload } as Me })
+    // A new rank opens or closes #court and #mods: fetch the chat list again.
+    if (me && payload.role && payload.role !== me.role) void actions.refreshConversations().catch(() => {})
   }
 
   // The server drops a banned account's sockets with reason "io server disconnect" (no auto-reconnect).

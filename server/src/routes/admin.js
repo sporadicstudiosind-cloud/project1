@@ -4,7 +4,7 @@ import { wakeModeration } from '../moderation.js';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { db, tx, now, globalConversationId } from '../db.js';
+import { db, tx, now, courtHidden, globalConversationId } from '../db.js';
 import { requireAuth, requireStaff, requirePerm, assertPerm, validate, HttpError } from '../middleware.js';
 import { hashPassword, verifyPassword } from '../security.js';
 import { recomputeStrikes, serializeFlag, blocklistEntries } from '../moderation.js';
@@ -1279,7 +1279,8 @@ router.get('/conversations', requirePerm('view_conversations'), (req, res) => {
 // after=<msgId>: the next newer page (ascending), with hasNewer. before=<msgId>: the next older page.
 router.get('/conversations/:id/messages', requirePerm('view_conversations'), (req, res) => {
   const convId = parseId(req.params.id);
-  if (!db.prepare('SELECT id FROM conversations WHERE id = ?').get(convId)) throw new HttpError(404, 'Conversation not found');
+  const conv = db.prepare('SELECT id, global_kind FROM conversations WHERE id = ?').get(convId);
+  if (!conv || courtHidden(conv, req.user.role)) throw new HttpError(404, 'Conversation not found');
   const { before, after, around, limit, reason: rawReason } = parseQuery(messagesQuery, req.query);
   const reason = (rawReason ?? '').trim();
   if ((getSetting('safety_transcript_reason') || reason) && reason.length < 3) throw new HttpError(400, 'Please give a reason');

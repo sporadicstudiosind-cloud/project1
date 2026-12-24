@@ -1,0 +1,284 @@
+/* SillyChat 1.8 look: soft light behind the app, clear glass panels floating on it, messages sliding underneath.
+   Loaded last, so it has the final word over shell.css / chat.css / legacy-skin.css.
+   Only what has something moving behind it gets a real blur (top bar, composer, menus): that is what keeps
+   Chromebooks and phones smooth. Everything else sits on a still, already soft background, where plain
+   translucency looks exactly the same for free. */
+
+.nx-root {
+  --nx-topbar-h: 58px; --nx-gap: 10px;
+  --g-r: 24px;
+  --g-panel: color-mix(in srgb, var(--ds-surface) 52%, transparent);
+  --g-over: color-mix(in srgb, var(--ds-surface) 72%, transparent);
+  --g-soft: color-mix(in srgb, var(--ds-text) 5%, transparent);
+  --g-softer: color-mix(in srgb, var(--ds-text) 8%, transparent);
+  --g-hair: color-mix(in srgb, var(--ds-text) 8%, transparent);
+  --g-edge: inset 0 0 0 1px rgba(255, 255, 255, .5), inset 0 1px 0 rgba(255, 255, 255, .9);
+  --g-shadow: 0 1px 2px rgba(var(--ds-shadow-color), .06), 0 12px 32px -14px rgba(var(--ds-shadow-color), .28);
+  --g-blur: blur(var(--ds-blur)) saturate(var(--ds-saturate));
+  --g-top: calc(var(--nx-topbar-h) + var(--nx-gap));
+  background: var(--ds-bg); overflow: clip; /* clip, not hidden: nothing may ever scroll the frame itself */
+}
+[data-scheme="dark"] .nx-root, .nx-root[data-scheme="dark"] {
+  --g-panel: color-mix(in srgb, var(--ds-surface) 56%, transparent);
+  --g-over: color-mix(in srgb, var(--ds-surface) 74%, transparent);
+  --g-edge: inset 0 0 0 1px rgba(255, 255, 255, .06), inset 0 1px 0 rgba(255, 255, 255, .14);
+  --g-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 14px 36px -14px rgba(0, 0, 0, .7);
+}
+/* No blur available: panels over moving content must be solid enough to read. */
+[data-glass="off"] .nx-root, [data-motion="lite"] .nx-root { --g-panel: var(--ds-surface); --g-over: var(--ds-surface); --g-blur: none; }
+
+/* ---- the light behind the glass ---- */
+.nx-root::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38% 46% at 14% 16%, color-mix(in srgb, var(--ds-bg-glow-1) 62%, transparent), transparent),
+    radial-gradient(42% 50% at 88% 84%, color-mix(in srgb, var(--ds-bg-glow-2) 58%, transparent), transparent),
+    radial-gradient(34% 40% at 78% 10%, color-mix(in srgb, var(--ds-accent-3) 26%, transparent), transparent),
+    radial-gradient(36% 40% at 26% 96%, color-mix(in srgb, var(--ds-accent-2) 20%, transparent), transparent);
+}
+html[data-ultra] .nx-root::before { content: none; }
+[data-motion="max"] .nx-root::before { animation: g-drift 48s ease-in-out infinite alternate; }
+@keyframes g-drift { from { transform: scale(1.04); } to { transform: scale(1.16) translate3d(2%, 2%, 0); } }
+/* Themes keep their horizon; the repeating motif stays in the theme previews only. */
+.nx-main::before, .nx-chat[data-palette]::before { background: var(--nx-scene, none) center bottom / max(100%, 900px) auto no-repeat; opacity: .5; -webkit-mask: linear-gradient(to right, transparent, #000 90px); mask: linear-gradient(to right, transparent, #000 90px); }
+
+/* ---- shared glass ---- */
+.nx-root .ds-glass, .ds-overlay .ds-glass, .nx-floatmenu.ds-glass, .ds-toast.ds-glass { background-image: none; }
+
+/* ---- sidebar: one floating panel ---- */
+.nx-sidebar {
+  left: var(--nx-gap); top: var(--nx-gap); bottom: var(--nx-gap); height: auto; border-radius: var(--g-r);
+  background: var(--g-panel); box-shadow: var(--g-edge), var(--g-shadow);
+}
+[data-motion="max"] .nx-sidebar { background-image: none; }
+.nx-sidebar[data-collapsed] { transform: translateX(calc(-100% - 24px)); }
+.nx-main { left: calc(var(--nx-sbw) + var(--nx-gap)); }
+.nx-side-edge { right: 0; }
+
+.nx-sb-head { padding: 12px 12px 8px; min-height: 0; gap: 4px; }
+.nx-sidebar .nx-brand { flex: 0 1 auto; gap: 10px; padding: 3px 12px 3px 3px; border-radius: 14px; font-size: 1.0625rem; font-weight: 750; letter-spacing: -.015em; }
+.nx-brand img { display: block; flex: none; }
+.nx-brand-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-display); }
+.nx-brand:hover, .nx-brand:focus-visible, .nx-brand.is-home { background: var(--g-soft); }
+.nx-sb-tools { gap: 4px; }
+.nx-sb-menu, .nx-sb-new { width: 36px; height: 36px; border-radius: 12px; }
+.nx-sb-new { display: grid; place-items: center; padding: 0; background: var(--ds-accent); color: var(--ds-accent-contrast); box-shadow: none; }
+
+.nx-filter { margin: 0 12px; height: 38px; border-radius: 13px; border: 0; background: var(--g-soft); box-shadow: none; }
+.nx-filter:focus-within { background: var(--ds-surface); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-accent) 55%, transparent); }
+
+/* All / Unread / DMs / Groups: one quiet segmented control */
+.nx-folders { margin: 8px 12px 6px; padding: 3px; gap: 2px; border-radius: 13px; background: var(--g-soft); }
+.nx-folders .nx-folder { margin: 0; height: 29px; border-radius: 10px; font-size: .8125rem; font-weight: 600; }
+.nx-folders .nx-folder:hover { background: transparent; color: var(--ds-text); }
+.nx-folders .nx-folder.is-on { background: var(--ds-surface); color: var(--ds-text); box-shadow: 0 1px 3px rgba(var(--ds-shadow-color), .16); }
+[data-scheme="dark"] .nx-folders .nx-folder.is-on { background: color-mix(in srgb, var(--ds-text) 14%, transparent); box-shadow: none; }
+
+/* site channels: small tiles that never move */
+.nx-places { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 6px; padding: 4px 4px 6px; }
+.nx-places--staff { padding-top: 0; }
+.nx-places--staff .nx-place-n { position: absolute; top: -5px; right: -3px; } /* three to a row: a count never squeezes the name */
+.nx-place {
+  position: relative; min-width: 0; height: 38px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 0; border-radius: 13px;
+  background: var(--g-soft); color: var(--ds-text); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; transition: background var(--ds-dur-fast);
+}
+.nx-place > svg { flex: none; color: var(--ds-text-muted); }
+.nx-place:hover { background: var(--g-softer); }
+.nx-place:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 1px; }
+.nx-place.is-active { background: var(--ds-accent-tint); color: var(--ds-accent-text); }
+.nx-place.is-active > svg { color: inherit; }
+.nx-place.is-muted .nx-place-name { opacity: .65; }
+.nx-place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-place-n { flex: none; margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; display: grid; place-items: center; background: var(--ds-accent); color: var(--ds-accent-contrast); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nx-place-n--work { background: var(--ds-danger); color: #fff; }
+
+/* chats */
+.nx-convs { padding: 0 8px 10px; margin-bottom: 62px; scrollbar-width: thin; }
+.nx-section, .nx-folder-toggle { padding: 12px 10px 5px; font-size: .75rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.nx-row { border-radius: 15px; }
+.nx-row-main { padding: 8px 10px; }
+.nx-row:hover { background: var(--g-soft); }
+.nx-row.is-active { background: var(--ds-accent-tint); }
+.nx-row-title { font-size: .9375rem; }
+.nx-row .ds-badge--unread { min-width: 19px; height: 19px; padding: 0 6px; font-size: 11px; }
+.nx-row .ds-status { border-color: color-mix(in srgb, var(--ds-surface) 92%, var(--ds-bg)); }
+
+/* you: the foot of the panel, not another card */
+.nx-userbar.ds-glass {
+  left: 0; right: 0; bottom: 0; height: 62px; box-sizing: border-box; padding: 0 10px 0 14px; border-radius: 0 !important; background: none !important;
+  box-shadow: inset 0 1px 0 var(--g-hair) !important; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+
+/* ---- top bar: a floating capsule ---- */
+.nx-topbar.nx-liquid {
+  top: var(--nx-gap); left: var(--nx-gap); right: var(--nx-gap); height: var(--nx-topbar-h); padding: 0 8px 0 10px; border-radius: var(--g-r); gap: 6px;
+  background: var(--g-over); box-shadow: var(--g-edge), var(--g-shadow); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); overflow: visible;
+}
+.nx-topbar.nx-liquid::after { content: none; }
+[data-motion="max"] .nx-topbar.nx-liquid { animation: none; }
+.nx-top-title { padding: 5px 10px; border-radius: 13px; }
+.nx-top-name { font-size: 1rem; letter-spacing: -.01em; }
+.nx-top-actions { gap: 0; }
+.nx-topbar .ds-iconbtn { color: color-mix(in srgb, var(--ds-text) 78%, transparent); border-radius: 13px; }
+.nx-topbar .ds-iconbtn:hover { color: var(--ds-text); background: var(--g-soft); transform: none; }
+.nx-topbar .nx-act.is-on { color: var(--ds-accent-text); background: var(--ds-accent-tint); }
+.nx-wallet { min-height: 38px; background: var(--g-over); box-shadow: var(--g-edge), var(--g-shadow); font-weight: 650; }
+.nx-wallet.is-compact { width: 40px; min-height: 40px; border-radius: 13px; background: none; box-shadow: none; }
+.nx-wallet.is-compact:hover { background: var(--g-soft); }
+/* Home has nothing to title: only the shop (and the menu on phones) float there. */
+.nx-topbar--bare { top: var(--nx-gap); right: calc(var(--nx-gap) + 6px); left: var(--nx-gap); height: 44px; padding: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+.nx-topbar--bare > * { pointer-events: auto; }
+.nx-topbar--bare .nx-wallet { -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+.nx-topbar--bare .nx-top-lead { background: var(--g-over); box-shadow: var(--g-edge), var(--g-shadow); border-radius: 14px; -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+
+/* ---- chat: the message list runs under the bar and the composer ----
+   The list's box is stretched by --g-top / --g-foot into its neighbours and padded by the same amount, so the first and
+   last message still clear them, whatever stacks up above the composer (reply bar, notices, files). */
+.nx-pane { padding-top: 0 !important; }
+.nx-pane > .nx-call { margin-top: calc(var(--g-top) + 8px); position: relative; z-index: 3; background: var(--g-over); border: 0; box-shadow: var(--g-edge), var(--g-shadow); border-radius: 20px; }
+.nx-chat { --g-foot: 84px; padding-top: var(--g-top); box-sizing: border-box; }
+.nx-pane > .nx-call ~ .nx-chat { --g-top: 0px; }
+.nx-chat > * { position: relative; z-index: 6; }
+/* The stage makes no layer of its own, so an open menu on a message can rise above the composer and the top bar
+   while the messages themselves stay underneath. */
+.nx-chat > .nx-stage { z-index: auto; }
+.nx-stage .nx-msg:has(.ds-popover), .nx-stage .nx-actions:has(.ds-popover), .nx-chat > .nx-composer-wrap:has(.ds-popover) { z-index: 30; }
+.nx-chat > .nx-stage:has(> .nx-list) { margin: calc(-1 * var(--g-top)) 0 calc(-1 * var(--g-foot)); }
+.nx-chat .nx-list { padding: calc(var(--g-top) + 14px) 18px calc(var(--g-foot) + 4px); scroll-padding: calc(var(--g-top) + 14px) 0 calc(var(--g-foot) + 8px); }
+.nx-list:focus-visible { outline: none; }
+.nx-list-inner { width: 100%; max-width: 940px; margin-inline: auto; }
+.nx-stage > .nx-pills:not(.nx-pills--top) { margin-bottom: var(--g-foot); }
+.nx-stage > .nx-pills--top { margin-top: var(--g-top); }
+/* Text fades out before it meets the edge of the window. */
+.nx-chat::after { content: ''; position: absolute; inset: auto 0 0; height: 74px; z-index: 5; pointer-events: none; background: linear-gradient(to top, color-mix(in srgb, var(--ds-bg) 88%, transparent), transparent); -webkit-mask: linear-gradient(to right, transparent, #000 60px); mask: linear-gradient(to right, transparent, #000 60px); }
+html[data-ultra] .nx-chat::after { content: none; }
+.nx-chat > .nx-typing { pointer-events: none; width: 100%; max-width: 940px; margin-inline: auto; box-sizing: border-box; }
+.nx-typing > * { pointer-events: auto; padding: 1px 10px; border-radius: 11px; background: var(--g-over); }
+.nx-chat > .nx-pinned { margin: 8px var(--nx-gap) 0; border-radius: 16px; background: var(--g-over) !important; box-shadow: var(--g-edge), var(--g-shadow) !important; border: 0 !important; }
+.nx-nudge { width: calc(100% - 36px); max-width: 940px; margin: 0 auto 8px; box-sizing: border-box; background: var(--g-over); box-shadow: var(--g-edge), var(--g-shadow); }
+
+/* bubbles: flat colour, soft neighbours */
+.ds-bubble { box-shadow: none; }
+.nx-msg--me:not(.nx-msg--tint) .ds-bubble--me { background: var(--ds-bubble-me); }
+.nx-msg--me:not(.nx-msg--tint) .ds-bubble--me:not(.ds-bubble--first):not(.ds-bubble--middle):not(.nx-media)::after { background: var(--ds-bubble-me); }
+[data-motion="max"] .ds-bubble--me { animation: none; }
+.nx-day > span { background: var(--g-over); font-weight: 600; padding: 3px 11px; }
+.nx-head { padding-bottom: 3px; }
+.nx-time { font-variant-numeric: tabular-nums; }
+.nx-root .nx-chip { background: var(--g-over); box-shadow: inset 0 0 0 1px var(--g-hair); }
+.nx-root .nx-chip--mine { background: var(--ds-accent-tint); box-shadow: inset 0 0 0 1.5px var(--ds-accent); }
+
+/* composer: capsule. The blur sits on ::before so the emoji and GIF pickers (position: fixed on phones) keep working. */
+.nx-composer-wrap { width: 100%; max-width: 976px; margin-inline: auto; box-sizing: border-box; padding: 0 18px 14px; }
+.nx-root .nx-composer.ds-glass {
+  position: relative; isolation: isolate; gap: 2px; padding: 5px; border-radius: 25px !important; background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  box-shadow: var(--g-edge), var(--g-shadow); flex-wrap: nowrap;
+}
+.nx-root .nx-composer.ds-glass::before { content: '' !important; position: absolute; inset: 0; z-index: -1; padding: 0; border-radius: inherit; background: var(--g-over); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); -webkit-mask: none; mask: none; box-shadow: none; }
+.nx-root .nx-composer.ds-glass:focus-within { box-shadow: var(--g-edge), 0 0 0 1.5px color-mix(in srgb, var(--ds-accent) 38%, transparent), var(--g-shadow); }
+.nx-composer textarea { padding: 9px 6px; }
+.nx-composer .ds-iconbtn { color: color-mix(in srgb, var(--ds-text) 72%, transparent); }
+.nx-composer .ds-iconbtn:hover:not(:disabled) { color: var(--ds-text); background: var(--g-soft); transform: none; }
+.nx-composer .ds-iconbtn--solid, .nx-composer .ds-iconbtn--solid:hover:not(:disabled) { background: var(--ds-accent); color: var(--ds-accent-contrast); box-shadow: none; }
+.nx-composer .ds-iconbtn--solid:disabled { background: var(--g-softer); color: var(--ds-text-muted); opacity: 1; }
+.nx-composer-tools { flex: none; }
+.nx-plus { position: relative; flex: none; }
+.nx-more-btn { display: inline-grid !important; }
+.nx-more-btn svg { transition: transform var(--ds-dur-base) var(--ds-ease-spring); }
+.nx-more-btn[aria-expanded="true"] svg { transform: rotate(45deg); }
+.nx-plus-menu { position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 5; width: 210px; padding: 6px; border-radius: 20px; background: var(--ds-surface); box-shadow: 0 0 0 1px var(--g-hair), var(--ds-shadow-3); transform-origin: 20px 100%; animation: ds-pop var(--ds-dur-base) var(--ds-ease-emphasized); }
+.nx-plus-menu .ds-menu-item { min-height: 44px; border-radius: 14px; font-weight: 550; }
+.nx-plus-menu svg { color: var(--ds-accent-text); }
+.nx-bar { background: var(--g-over); box-shadow: var(--g-edge), var(--g-shadow); border-radius: 18px; }
+
+/* ---- Home ---- */
+.nx-home { gap: 28px; max-width: 860px; padding: 76px clamp(18px, 4vw, 44px) 48px; }
+.nx-home-hero, [data-motion="max"] .nx-home-hero { padding: 0 4px; border-radius: 0; overflow: visible; background: none !important; box-shadow: none; animation: none; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.nx-home-hero h1 { font-size: clamp(1.75rem, 3.4vw, 2.25rem); font-weight: 750; letter-spacing: -.028em; line-height: 1.12; }
+.nx-home-hero p { font-size: 1rem; color: color-mix(in srgb, var(--ds-text) 78%, transparent); }
+.nx-chat .nx-head, .nx-chat .nx-foot, .nx-chat .nx-gutter-time { color: color-mix(in srgb, var(--ds-text) 76%, transparent); }
+.nx-home-hero b { color: var(--ds-text); font-weight: 650; }
+.nx-home-quick { margin-top: 20px; gap: 8px; }
+.nx-home-chip { min-height: 42px; padding: 0 16px; gap: 8px; border-radius: 15px; font-size: .9375rem; font-weight: 600; background: var(--g-panel); box-shadow: var(--g-edge), 0 1px 3px rgba(var(--ds-shadow-color), .08); transition: background var(--ds-dur-fast); }
+.nx-home-chip > svg { color: var(--ds-accent-text); }
+.nx-home-chip:hover { transform: none; background: var(--ds-surface); color: var(--ds-text); }
+.nx-home-chip.is-staff { background: var(--g-panel); }
+.nx-home-chip--edit { background: none; box-shadow: none; color: var(--ds-text-muted); padding: 0 12px; }
+.nx-home-chip--edit > svg { color: inherit; }
+.nx-home-chip--edit[aria-pressed="true"], .nx-home-opt.is-on { background: var(--ds-accent); color: var(--ds-accent-contrast); }
+.nx-home-opt.is-on > svg, .nx-home-chip--edit[aria-pressed="true"] > svg { color: inherit; }
+.nx-home-picker { background: var(--g-panel); box-shadow: var(--g-edge), var(--g-shadow); border-radius: var(--g-r); padding: 16px 18px; }
+.nx-home-picker-h { font-size: .8125rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.nx-home-sec h2 { margin: 0 4px 10px; font-size: 1.0625rem; font-weight: 700; letter-spacing: -.01em; }
+.nx-home-pill { background: var(--ds-accent); font-weight: 700; }
+/* chats on Home: one panel of rows instead of a wall of cards */
+.nx-feed { gap: 2px; padding: 6px; border-radius: var(--g-r); background: var(--g-panel); box-shadow: var(--g-edge), var(--g-shadow); }
+.nx-feed-card, .nx-feed-card[data-unread], html[data-ultra] .nx-feed-card { padding: 10px 12px; border-radius: 18px; background: none; box-shadow: none; animation: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.nx-feed-card:hover, [data-motion="max"] .nx-feed-card:hover { transform: none; box-shadow: none; background: var(--g-soft); }
+.nx-feed-card .ds-avatar--lg { --s: 46px; }
+.nx-feed-title { font-weight: 650; }
+.nx-feed-card[data-unread] .nx-feed-title { font-weight: 750; }
+.nx-feed-count { background: var(--ds-accent); font-weight: 700; animation: none; }
+.nx-home-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.nx-home-cards:empty { display: none; }
+.nx-inv-card { padding: 14px 12px 14px 18px; border-radius: var(--g-r); background: var(--g-panel); box-shadow: var(--g-edge), var(--g-shadow); }
+.nx-shop-item { background: var(--g-panel); box-shadow: var(--g-edge), 0 1px 3px rgba(var(--ds-shadow-color), .08); }
+.nx-shop-item:hover { background: var(--ds-surface); }
+.nx-inv .nx-shop-item { box-shadow: none; }
+.nx-home-empty { background: var(--g-panel); }
+html[data-ultra] .nx-sidebar, html[data-ultra] .nx-feed, html[data-ultra] .nx-inv-card { -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+
+/* ---- buttons: one flat accent, no candy ---- */
+.nx-root .ds-btn--primary, .ds-overlay .ds-btn--primary { background: var(--ds-accent); box-shadow: none; }
+.nx-root .ds-btn--primary:hover:not(:disabled), .ds-overlay .ds-btn--primary:hover:not(:disabled) { background: var(--ds-accent-hover); transform: none; }
+
+/* ---- menus, dialogs, sheets ---- */
+.nx-floatmenu, .ds-popover { border-radius: 20px !important; }
+.ds-sheet { background-image: none !important; background-color: var(--ds-surface) !important; }
+@media (min-width: 768px) {
+  .ds-sheet--right, .ds-sheet--left { height: calc(100% - 20px); margin: 10px; border-radius: 26px; width: min(var(--sheet-w, 560px), calc(100vw - 20px)) !important; }
+}
+.nx-settings-tabs { background: var(--ds-surface); }
+.nx-settings-tab.is-on { background: var(--ds-accent-tint); color: var(--ds-accent-text); box-shadow: none; }
+.nx-settings-tab:hover { transform: none; }
+.nx-settings-content .settings-fieldset, .nx-settings-content .settings-block { background: color-mix(in srgb, var(--ds-text) 4%, transparent) !important; box-shadow: none !important; }
+
+/* ---- phones ---- */
+@media (max-width: 767px) {
+  .nx-root { --nx-gap: 8px; --nx-topbar-h: 54px; --g-r: 22px; --g-top: calc(var(--nx-topbar-h) + var(--nx-gap) + env(safe-area-inset-top)); }
+  .nx-topbar.nx-liquid { top: calc(var(--nx-gap) + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); height: var(--nx-topbar-h); padding: 0 4px; gap: 2px; }
+  .nx-topbar--bare { top: calc(var(--nx-gap) + env(safe-area-inset-top)); }
+  .nx-top-title { padding: 4px 6px; }
+  .nx-nav.is-drawer { box-shadow: none; padding: calc(8px + env(safe-area-inset-top)) 0 calc(8px + env(safe-area-inset-bottom)) 8px; }
+  .nx-nav.is-drawer .nx-sidebar { background: color-mix(in srgb, var(--ds-surface) 96%, var(--ds-bg)); bottom: auto; top: auto; height: 100%; box-shadow: var(--g-edge), var(--ds-shadow-3); }
+  .nx-nav.is-drawer .nx-folders { overflow: visible; }
+  .nx-nav.is-drawer .nx-folder { flex: 1; padding: 0; }
+  .nx-chat { --g-foot: 74px; }
+  .nx-chat .nx-list { padding-inline: 12px; }
+  .nx-composer-wrap { padding: 0 8px 8px; }
+  .nx-chat > .nx-typing { padding-inline: 12px; }
+  .nx-nudge { width: calc(100% - 16px); }
+  .nx-home { padding: calc(72px + env(safe-area-inset-top)) 14px 36px; gap: 24px; }
+  .nx-home-cards { grid-template-columns: 1fr; }
+  /* typing on a phone: the field needs the room more than GIF and voice do */
+  .nx-composer[data-text] .nx-composer-tools > :not(:first-child):not(.voice-overlay) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .nx-root::before, .nx-plus-menu { animation: none !important; } }
+
+/* ---- profile card: what most people want first, staff tools after ---- */
+html[data-next-theme] .profile-card { width: 328px; border: 0; border-radius: 26px; background: var(--ds-surface); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-text) 8%, transparent), var(--ds-shadow-3); overflow-x: hidden; }
+html[data-next-theme] .profile-card .pc-banner { height: 72px; opacity: 1; }
+html[data-next-theme] .profile-card .pc-body { padding: 0 18px 18px; }
+html[data-next-theme] .profile-card .pc-name { font-size: 1.1875rem; font-weight: 700; letter-spacing: -.015em; }
+html[data-next-theme] .profile-card .pc-actions { order: 1; flex-wrap: wrap; margin-top: 12px; }
+html[data-next-theme] .profile-card .pc-actions .btn { flex: 1 1 auto; border-radius: 13px; min-height: 38px; background: color-mix(in srgb, var(--ds-text) 6%, transparent); border: 0; box-shadow: none; }
+html[data-next-theme] .profile-card .pc-actions .btn.primary { order: -1; flex-basis: 100%; background: var(--ds-accent); color: var(--ds-accent-contrast); }
+html[data-next-theme] .profile-card .pc-actions .btn.danger { color: var(--ds-danger); }
+html[data-next-theme] .profile-card .pc-staff { order: 2; margin-top: 14px; padding-top: 12px; }
+
+/* ---- pickers and older form controls ---- */
+.nx-root .nx-picker .emoji-picker { position: static; width: 100%; max-width: 100%; box-sizing: border-box; padding: 2px; border: 0 !important; border-radius: 0; box-shadow: none !important; background: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (min-width: 601px) { .nx-root .ds-popover:has(.emoji-picker) { width: 356px; max-width: 92vw; } }
+html[data-next-theme]:root { --field-bg: color-mix(in srgb, var(--ds-text) 5%, var(--ds-surface)); }
+html[data-next-theme] .btn.primary:not(.danger) { background: var(--ds-accent); box-shadow: none; }
+html[data-next-theme] .btn.primary:not(.danger):hover:not(:disabled) { background: var(--ds-accent-hover); }

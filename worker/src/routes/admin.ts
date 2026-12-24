@@ -2,7 +2,7 @@ import { earnedBadges } from '../themes';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env, UserRow } from '../env';
-import { all, batch, first, now, run, stmt, overReadBudget, STATS_PAUSED } from '../db';
+import { all, batch, courtHidden, first, now, run, stmt, overReadBudget, STATS_PAUSED } from '../db';
 import { body, query, idParam, HttpError, later, need, requirePerm, requireAuth, requireStaff, online, type Ctx } from '../http';
 import { hub, disconnectUser, emitConversationRefresh, emitToConversation, emitToUser, emitToUsers, conversationMemberIds } from '../hub';
 import { hashPassword, verifyPassword } from '../security';
@@ -1281,7 +1281,8 @@ r.get('/conversations/:id/messages', requirePerm('view_conversations'), async (c
   const db = c.env.DB;
   const user = c.get('user');
   const convId = idParam(c, 'id');
-  if (!(await first(db, 'SELECT id FROM conversations WHERE id = ?', convId))) throw new HttpError(404, 'Conversation not found');
+  const conv = await first<any>(db, 'SELECT id, global_kind FROM conversations WHERE id = ?', convId);
+  if (!conv || courtHidden(conv, user.role)) throw new HttpError(404, 'Conversation not found');
   const { before, after, around, limit, reason: rawReason } = query(c, messagesQuery);
   const reason = (rawReason ?? '').length >= 3 ? (rawReason ?? '') : '';
   const s = await getAllSettings(c.env);

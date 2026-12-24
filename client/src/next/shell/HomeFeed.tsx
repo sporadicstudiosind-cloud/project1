@@ -97,7 +97,7 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t) }, [])
   const all = sortConversations(Object.values(state.conversations))
   const unread = all.filter((c) => c.unreadCount > 0 && !c.muted)
-  const recent = all.filter((c) => !unread.includes(c) && c.lastMessage).slice(0, 14)
+  const recent = all.filter((c) => !unread.includes(c) && c.lastMessage).slice(0, 8)
   const total = unread.reduce((n, c) => n + c.unreadCount, 0)
   const first = (me.displayName || me.username).split(' ')[0]
 
@@ -119,8 +119,8 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
   return (
     <div className="nx-home" data-testid="home-feed">
       <header className="nx-home-hero">
-        <h1><span className="nx-home-wave" aria-hidden="true">👋</span> {hello}, {first}!</h1>
-        <p>{total ? <>You've got <b>{total}</b> new message{total === 1 ? '' : 's'} in <b>{unread.length}</b> chat{unread.length === 1 ? '' : 's'}.</> : caughtUp}</p>
+        <h1>{hello}, {first}</h1>
+        <p>{total ? <><b>{total}</b> new message{total === 1 ? '' : 's'} in <b>{unread.length}</b> chat{unread.length === 1 ? '' : 's'}.</> : caughtUp}</p>
         {welcome && <p className="nx-home-welcome" data-testid="welcome-message">{welcome}</p>}
         <div className="nx-home-quick" data-testid="home-widgets">
           {ids.map((id) => available.find((w) => w.id === id)).filter((w): w is WidgetDef => !!w).map((w) => (
@@ -128,8 +128,8 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
               {glyph(w)} {w.label}{badge(w)}
             </button>
           ))}
-          <button type="button" className="nx-home-chip nx-home-chip--edit" data-testid="home-customize" aria-pressed={editing} onClick={() => (editing ? finish() : setEditing(true))}>
-            <Icon name={editing ? 'check' : 'edit'} size={16} /> {editing ? 'Done' : 'Customize'}
+          <button type="button" className="nx-home-chip nx-home-chip--edit" data-testid="home-customize" aria-pressed={editing} aria-label={editing ? 'Done' : 'Edit shortcuts'} onClick={() => (editing ? finish() : setEditing(true))}>
+            <Icon name={editing ? 'check' : 'edit'} size={16} /> {editing ? 'Done' : 'Edit'}
           </button>
         </div>
         {editing && (
@@ -155,24 +155,26 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
           </div>
         )}
       </header>
-      <InviteCard onOpen={() => onAction({ kind: 'invite' })} />
-      <FindCard />
       {unread.length > 0 && (
         <section className="nx-home-sec">
           <h2>New for you <span className="nx-home-pill">{unread.length}</span></h2>
           <div className="nx-feed">{unread.map((c, i) => <FeedCard key={c.id} conv={c} me={me} now={now} i={i} />)}</div>
         </section>
       )}
+      <div className="nx-home-cards">
+        <FindCard />
+        <InviteCard onOpen={() => onAction({ kind: 'invite' })} />
+      </div>
       <OnlineNow list={all} meId={me.id} />
-      <HomeShop me={me} />
       <section className="nx-home-sec">
         <h2>Recent</h2>
         {recent.length ? (
           <div className="nx-feed">{recent.map((c, i) => <FeedCard key={c.id} conv={c} me={me} now={now} i={i + unread.length} />)}</div>
         ) : (
-          <div className="nx-home-empty">No chats yet. Start one above ✨</div>
+          <div className="nx-home-empty">No chats yet. Start one above.</div>
         )}
       </section>
+      <HomeShop me={me} />
     </div>
   )
 }

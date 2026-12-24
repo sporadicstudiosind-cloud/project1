@@ -13,7 +13,7 @@ describe('#general', () => {
   it('both site-wide channels exist, once each, with the right settings', async () => {
     const a = await makeUser(app, { prefix: 'ga' });
     const rows = db.prepare('SELECT * FROM conversations WHERE is_global = 1 ORDER BY id').all();
-    expect(rows.map((r) => r.global_kind).sort()).toEqual(['general', 'suggestions']);
+    expect(rows.map((r) => r.global_kind).sort()).toEqual(['court', 'general', 'mods', 'suggestions']);
     const g = await generalOf(a);
     expect(g).toMatchObject({ name: 'general', type: 'group', isGlobal: true, globalKind: 'general', slowModeSeconds: 5, notify: 'mentions', members: [] });
     expect(g.topic).toBe('Hang out and say hi 👋');

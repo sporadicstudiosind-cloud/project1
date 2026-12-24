@@ -77,7 +77,7 @@ describe('list: filters and sort', () => {
   it('filters by type', async () => {
     expect(ids(await browse(owner, { type: 'dm' }))).toEqual([dm.id]);
     const g = ids(await browse(owner, { type: 'global' }));
-    expect(g.sort()).toEqual([general, suggestions].sort());
+    expect(g.sort()).toEqual(expect.arrayContaining([general, suggestions])); expect(g).toHaveLength(4);
     const groups = ids(await browse(owner, { type: 'group' }));
     expect(groups).toEqual(expect.arrayContaining([grp.id, quiet.id]));
     expect(groups).not.toContain(general);
@@ -305,7 +305,7 @@ describe('staff settings and delete', () => {
       expect(res.status).toBe(403);
       expect(res.body.error).toMatch(/cannot be deleted/);
     }
-    expect(db.prepare('SELECT COUNT(*) AS n FROM conversations WHERE is_global = 1').get().n).toBe(2);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM conversations WHERE is_global = 1').get().n).toBe(4);
   });
 
   it('delete needs the typed phrase, a reason and the right permissions', async () => {

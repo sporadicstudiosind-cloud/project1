@@ -49,7 +49,7 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
 
   const everything = useMemo(() => Object.values(state.conversations), [state.conversations])
   // The global suggestion box is pinned below the list, never part of the sorted list or the folder counts.
-  const box = everything.find((c) => c.isGlobal && c.globalKind !== 'general')
+  const box = everything.find((c) => c.globalKind === 'suggestions')
   // #general sits right below it; hiding it is the per-user "archived" flag (it returns when they are @mentioned).
   const general = everything.find((c) => c.globalKind === 'general')
   const all = useMemo(() => sortConversations(everything.filter((c) => !c.isGlobal)), [everything])
@@ -73,7 +73,8 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
   const archivedCount = all.filter((c) => c.archived).length
 
   // Marks every live conversation with unread messages as read, up to its newest message.
-  const globals = [...(box ? [box] : []), ...(general && !general.archived ? [general] : [])]
+  const staffRooms = everything.filter((c) => c.globalKind === 'court' || c.globalKind === 'mods')
+  const globals = [...(box ? [box] : []), ...(general && !general.archived ? [general] : []), ...staffRooms]
   const unreadTotal = [...live, ...globals].reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
   const markAllRead = () => {
     for (const c of [...live, ...globals]) {
@@ -287,6 +288,13 @@ export function Sidebar({ me, onDialog }: SidebarProps) {
         )}
         {general && !general.archived && <GeneralRow conv={general} active={general.id === state.activeId} />}
         {general?.archived && <ShowGeneralLink conv={general} />}
+        {staffRooms.map((c) => (
+          <button key={c.id} type="button" className={`suggestion-box-row${c.id === state.activeId ? ' active' : ''}`} data-testid={`staff-channel-${c.globalKind}`} aria-current={c.id === state.activeId ? 'true' : undefined} onClick={() => void actions.openConversation(c.id)}>
+            <span className="sb-icon" aria-hidden="true">#</span>
+            <span className="sb-label">{c.name}</span>
+            {c.unreadCount > 0 && <span className="unread-badge" aria-label={`${c.unreadCount} unread`}>{c.unreadCount > 99 ? '99+' : c.unreadCount}</span>}
+          </button>
+        ))}
       </div>
 
 

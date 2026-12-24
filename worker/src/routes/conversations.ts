@@ -6,7 +6,7 @@ import { crCol } from '../custom-roles';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { all, batch, first, globalLabel, now, run, stmt } from '../db';
+import { all, batch, first, globalLabel, globalMembersNote, now, run, stmt } from '../db';
 import { assertCanPost, body, query, requireAuth, requireMember, later, online, HttpError, isBlockedBetween, type Ctx } from '../http';
 import { perMemberConversations, serializeConversation, serializeConversations, serializeMessages, serializeMessageForViewers, toPublicUser } from '../serialize';
 import { GROUP_MAX } from '../groups';
@@ -317,7 +317,7 @@ r.post('/:id/members', async (c) => {
   const input = await body(c, addMembersSchema);
   const convId = parseId(c.req.param('id'));
   const { conv, member } = await requireMember(c, convId);
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
   const manager = ['owner', 'admin'].includes(member.role) || c.get('user').role === 'owner'; // the site owner can always add
   assertCanPost(c.get('user'));
@@ -349,7 +349,7 @@ r.delete('/:id/members/:userId', async (c) => {
   const convId = parseId(c.req.param('id'));
   const targetId = parseId(c.req.param('userId'));
   const { conv, member } = await requireMember(c, convId);
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
 
   if (targetId !== me) {
     if (conv.type !== 'group') throw new HttpError(400, 'Cannot remove others from a direct message');

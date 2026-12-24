@@ -18,7 +18,7 @@ import { FloatMenu, type Anchor, type MenuItemDef } from './FloatMenu'
 import { setCollapsed, setPinOrder, usePinOrder } from './hooks'
 import { openBringGroup } from './BringGroup'
 import { usePwaInstall } from '../../pwa'
-import { BellOffGlyph, BookmarkGlyph, GripGlyph, LinkGlyph, MegaphoneGlyph } from './icons'
+import { BellOffGlyph, BookmarkGlyph, BulbGlyph, GavelGlyph, GripGlyph, LinkGlyph, MegaphoneGlyph } from './icons'
 import { Logo } from '../screens/Logo'
 import { promptDialog, confirmDialog } from '../../ui/dialog'
 import { createFolder, deleteFolder, moveFolder, renameFolder, toggleFolder, useFolders, type ChatFolder } from './folders'
@@ -250,8 +250,12 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const staff = me.role === 'owner' || me.role === 'admin'
 
   const everything = useMemo(() => Object.values(state.conversations), [state.conversations])
-  const box = everything.find((c) => c.isGlobal && c.globalKind !== 'general')
-  const general = everything.find((c) => c.globalKind === 'general')
+  const site = (kind: Conversation['globalKind']) => everything.find((c) => c.isGlobal && c.globalKind === kind)
+  const box = site('suggestions')
+  const generalConv = site('general')
+  const general = generalConv?.archived ? undefined : generalConv
+  const court = site('court')
+  const mods = site('mods')
   const all = useMemo(() => sortConversations(everything.filter((c) => !c.isGlobal)), [everything])
   const q = filter.trim().toLowerCase()
   const mentioned = (c: Conversation) => !!state.mentioned[c.id]
@@ -279,7 +283,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   const archivedCount = all.filter((c) => c.archived).length
   const archivedRows = showArchived ? all.filter((c) => c.archived && matches(c) && inTab(c)) : []
 
-  const globals = [...(box ? [box] : []), ...(general && !general.archived ? [general] : [])]
+  const globals = [general, box, court, mods].filter((c): c is Conversation => !!c)
   const unreadTotal = [...live, ...globals].reduce((n, c) => n + (c.unreadCount > 0 ? 1 : 0), 0)
   const markAllRead = () => {
     for (const c of [...live, ...globals]) if (c.unreadCount > 0 && c.lastMessage) actions.markRead(c.id, c.lastMessage.id)
@@ -390,6 +394,21 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
     )
   }
 
+  /** A site channel: one small tile, always in the same spot above your chats. */
+  const place = (c: Conversation, name: string, icon: ReactElement, testid: string, label: string) => (
+    <button
+      type="button"
+      className={`nx-place${c.id === state.activeId ? ' is-active' : ''}${c.notify === 'none' ? ' is-muted' : ''}`}
+      data-testid={testid}
+      aria-current={c.id === state.activeId ? 'true' : undefined}
+      aria-label={`${label}${c.unreadCount > 0 ? `, ${c.unreadCount} unread` : ''}${c.notify === 'none' ? ', muted' : ''}`}
+      onClick={() => { onOpened(); void actions.openConversation(c.id) }}
+    >
+      {icon}<span className="nx-place-name">{name}</span>
+      {c.unreadCount > 0 && <span className="nx-place-n" data-testid={`${testid}-unread`} aria-hidden="true">{c.unreadCount > 99 ? '99+' : c.unreadCount}</span>}
+    </button>
+  )
+
   const emptyText = all.length === 0 ? EMPTY_TAB_TEXT.all : q ? `Nothing matches "${filter.trim()}".` : EMPTY_TAB_TEXT[tab]
   const none = pinned.length === 0 && others.length === 0 && archivedRows.length === 0 && folders.every((f) => inFolder(f).length === 0)
 
@@ -415,15 +434,9 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
   return (
     <aside className="nx-sidebar-inner" aria-label="Conversations">
       <div className="nx-sb-head">
-        <button type="button" className={`nx-brand${homeActive ? ' is-home' : ''}`} aria-label="Home" aria-pressed={homeActive} data-testid="rail-home" onClick={onHome}>
-          <span className="nx-brand-logo" aria-hidden="true">
-            <span className="nx-brand-face nx-brand-face--logo"><Logo size={36} /></span>
-            <span className="nx-brand-face nx-brand-face--home"><Icon name="home" size={18} /></span>
-          </span>
-          <span className="nx-brand-words" aria-hidden="true">
-            <span className="nx-brand-word nx-brand-word--name">SillyChat</span>
-            <span className="nx-brand-word nx-brand-word--home">Home</span>
-          </span>
+        <button type="button" className={`nx-brand${homeActive ? ' is-home' : ''}`} aria-label="Home" aria-pressed={homeActive} title="Home" data-testid="rail-home" onClick={onHome}>
+          <Logo size={34} />
+          <span className="nx-brand-word">SillyChat</span>
         </button>
         <div className="nx-sb-tools" data-testid="sb-dock">
           <IconButton label={announceUnread ? 'Menu (new announcement)' : 'Menu'} size="sm" className="nx-sb-menu" data-testid="more-menu" aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
@@ -431,22 +444,11 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
             {announceUnread && <span className="nx-dot" data-testid="announcements-unread" aria-hidden="true" />}
           </IconButton>
           <button type="button" className="nx-sb-new" data-testid="new-menu" aria-label="New chat" aria-haspopup="menu" aria-expanded={menu?.kind === 'new'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'new' ? null : { kind: 'new', el })) }}>
-            <Icon name="plus" size={18} /><span>New</span>
+            <Icon name="plus" size={20} />
           </button>
         </div>
         {menu && <FloatMenu anchor={menu.el} onClose={() => setMenu(null)} label={menu.kind === 'new' ? 'New chat' : 'More'} items={menu.kind === 'new' ? newItems : moreItems} />}
       </div>
-
-      {showAdmin && (
-        <button type="button" className={`nx-staffbar${adminCount > 0 ? ' has-work' : ''}`} data-testid="admin-button" aria-label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} onClick={onAdmin}>
-          <span className="nx-staffbar-icon" aria-hidden="true"><Icon name="shield" size={16} /></span>
-          <span className="nx-staffbar-label">Admin</span>
-          {adminCount > 0
-            ? <span className="nx-staffbar-count"><b data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</b> to review</span>
-            : <span className="nx-staffbar-ok">All clear</span>}
-          <Icon name="chevron-right" size={16} />
-        </button>
-      )}
 
       <div className="nx-filter" role="search">
         <Icon name="search" size={16} />
@@ -487,36 +489,22 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
       </div>
 
       <div className="nx-convs" ref={listRef} onKeyDown={onListKey}>
-        {box && (
-          <button
-            type="button"
-            className={`nx-special${box.id === state.activeId ? ' is-active' : ''}`}
-            data-testid="suggestion-box"
-            aria-current={box.id === state.activeId ? 'true' : undefined}
-            aria-label={`Suggestion box${box.unreadCount > 0 ? `, ${box.unreadCount} unread` : ''}`}
-            onClick={() => { onOpened(); void actions.openConversation(box.id) }}
-          >
-            <span className="nx-special-icon" aria-hidden="true">💡</span>
-            <span className="nx-special-label">Suggestion box</span>
-            {box.unreadCount > 0 && <span data-testid="suggestion-box-unread" aria-hidden="true"><Badge kind="unread">{box.unreadCount}</Badge></span>}
-          </button>
+        <div className="nx-places" role="group" aria-label="Channels">
+          {general && place(general, 'general', <Icon name="hash" size={17} />, 'general-channel', 'general channel')}
+          {box && place(box, 'Suggestions', <BulbGlyph size={17} />, 'suggestion-box', 'Suggestion box')}
+        </div>
+        {(showAdmin || court || mods) && (
+          <div className="nx-places nx-places--staff" role="group" aria-label="Staff">
+            {showAdmin && (
+              <button type="button" className={`nx-place${adminCount > 0 ? ' has-work' : ''}`} data-testid="admin-button" aria-label={adminCount > 0 ? `Admin console, ${adminCount} new flags` : 'Admin console'} onClick={onAdmin}>
+                <Icon name="shield" size={17} /><span className="nx-place-name">Admin</span>
+                {adminCount > 0 && <span className="nx-place-n nx-place-n--work" data-testid="admin-badge">{adminCount > 99 ? '99+' : adminCount}</span>}
+              </button>
+            )}
+            {court && place(court, 'court', <GavelGlyph size={17} />, 'staff-channel-court', 'court, owner and admins only')}
+            {mods && place(mods, 'mods', <Icon name="users" size={17} />, 'staff-channel-mods', 'mods, staff only')}
+          </div>
         )}
-        {general && !general.archived && (
-          <button
-            type="button"
-            className={`nx-special${general.id === state.activeId ? ' is-active' : ''}`}
-            data-testid="general-channel"
-            aria-current={general.id === state.activeId ? 'true' : undefined}
-            aria-label={`general channel${general.unreadCount > 0 ? `, ${general.unreadCount} unread` : ''}`}
-            onClick={() => { onOpened(); void actions.openConversation(general.id) }}
-          >
-            <span className="nx-special-icon" aria-hidden="true"><Icon name="hash" size={18} /></span>
-            <span className="nx-special-label">general</span>
-            {general.notify === 'none' && <span className="nx-muted" title="Muted" aria-hidden="true"><BellOffGlyph size={13} /></span>}
-            {general.unreadCount > 0 && <span data-testid="general-channel-unread" aria-hidden="true"><Badge kind="unread">{general.unreadCount}</Badge></span>}
-          </button>
-        )}
-        {(box || (general && !general.archived)) && all.length > 0 && <hr className="nx-rule" />}
         {pinned.length > 0 && <div className="nx-section">Pinned</div>}
         {pinned.length > 0 && <ul className="nx-ul" aria-label="Pinned conversations">{pinned.map((c) => row(c, true))}</ul>}
         {folders.map((f) => (

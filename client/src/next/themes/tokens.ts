@@ -28,10 +28,11 @@ export function buildTokens(seed: Seed, scheme: Scheme): TokenMap {
   const border = dark ? mix(surface, white, 0.1) : mix(bg, text, 0.12)
   const borderStrong = reach(mix(bg, text, 0.35), text, bg, 3.1)
   const hover = dark ? mix(accent, white, 0.16) : mix(accent, black, 0.14)
-  const accentText = dark ? reach(accent, white, surface, 4.6) : reach(accent, black, surface, 4.6)
-  const onAccent = contrast(white, accent) >= 4.5 ? white : '#14101f'
+  const accentText = dark ? reach(accent, white, surface, 6.6) : reach(accent, black, surface, 5.6)
+  const onAccent = contrast(white, accent) >= 4.5 ? white : contrast('#14101f', accent) >= 4.5 ? '#14101f' : black
   const top = mix(accent, white, 0.14), end = mix(accent, a2, 0.6)
-  const tint = dark ? mix(surface, accent, 0.3) : mix(white, accent, 0.14)
+  // Selected rows and chips: accent text on this tint must stay readable in every theme.
+  const tint = reach(dark ? mix(surface, accent, 0.3) : mix(white, accent, 0.14), surface, accentText, 4.6)
   const shadow = dark ? [0, 0, 0] : hex(mix(mix(text, black, 0.2), accent, 0.35))
   return {
     '--ds-bg': bg, '--ds-bg-glow-1': g1, '--ds-bg-glow-2': g2,

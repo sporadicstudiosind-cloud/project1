@@ -102,8 +102,8 @@ function emitReplyCount(c: Ctx, convId: number, parentId: number, memberIds?: nu
 }
 
 // 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
-async function moderationPlan(c: Ctx, text: string) {
-  if (!text || c.get('user')?.role === 'owner' || !(await isModerationActive(c.env))) return null; // the owner is exempt
+async function moderationPlan(c: Ctx, text: string, conv?: { global_kind?: string | null }) {
+  if (!text || conv?.global_kind === 'court' || c.get('user')?.role === 'owner' || !(await isModerationActive(c.env))) return null; // the owner is exempt
   return (await getSetting(c.env, 'moderation_mode')) === 'block' ? 'block' : 'async';
 }
 /** Shape of a moderation verdict (moderation.ts types classifyNow loosely). */
@@ -309,7 +309,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
       const free = !conv.is_global && (await getSetting(c.env, 'chat_send_limit')) === false;
       await floodGuard(c.env, me, free ? 'fast' : 'msg', dupeOn ? simhash(text) : null);
     })() : null,
-    moderationPlan(c, text),
+    moderationPlan(c, text, conv),
     (async () => { if (input.fx && !FREE_FX.includes(input.fx) && user.role !== 'owner' && !(await ownsItem(c.env, me, 'send', input.fx))) throw new HttpError(403, 'You do not own that effect yet'); })(),
   ]);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
@@ -373,7 +373,7 @@ r.patch('/:messageId', async (c) => {
   const input = await readBody(c, editSchema);
   const user = c.get('user');
   assertCanPost(user);
-  const { convId } = await ctx(c);
+  const { convId, conv } = await ctx(c);
   const mid = parseId(c.req.param('messageId'));
   const row = await loadMessage(c, convId, mid);
   if (row.user_id !== user.id) throw new HttpError(403, 'Only the author can edit this message');
@@ -384,7 +384,7 @@ r.patch('/:messageId', async (c) => {
   if (!free) assertBodyFits(user, text);
   const hits = free ? [] : await screenBlocklist(c.env, text);
 
-  const mode = await moderationPlan(c, text);
+  const mode = await moderationPlan(c, text, conv);
   let screen: Awaited<ReturnType<typeof screenForBlockMode>> | null = null;
   let status: string | null = mode ? 'pending' : null;
   if (mode === 'block') {
@@ -494,11 +494,12 @@ r.post('/:messageId/reactions', async (c) => {
 // --- report (member; not own message). Records a flag for admins; does not hide or strike. ---
 r.post('/:messageId/report', async (c) => {
   const input = await readBody(c, reportSchema);
-  const { convId } = await ctx(c);
+  const { convId, conv } = await ctx(c);
   const mid = parseId(c.req.param('messageId'));
   const row = await loadMessage(c, convId, mid);
   const me = c.get('user').id;
   if (row.user_id === me) throw new HttpError(400, 'You cannot report your own message');
+  if (conv.global_kind === 'court') throw new HttpError(400, 'Reports go to the mods, so they are off in #court');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   const dup = await first(c.env.DB, "SELECT 1 FROM moderation_flags WHERE message_id = ? AND reporter_id = ? AND source = 'report'", mid, me);
   if (dup) return c.json({ ok: true });

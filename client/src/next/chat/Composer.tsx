@@ -168,6 +168,14 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
   const [pollOpen, setPollOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(false)
+  const plusRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!extrasOpen) return
+    const away = (e: PointerEvent) => { if (!plusRef.current?.contains(e.target as Node)) setExtrasOpen(false) }
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setExtrasOpen(false); taRef.current?.focus() } }
+    document.addEventListener('pointerdown', away); document.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key, true) }
+  }, [extrasOpen])
   const [selected, setSelected] = useState(false) // text is highlighted: offer bold / italic / code
   const [dragging, setDragging] = useState(false)
   const [dropHost, setDropHost] = useState<HTMLElement | null>(null)
@@ -481,27 +489,18 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
       )}
       <div className="nx-popups">{mention.popup}{shortcodes.popup}{commands.popup}</div>
       <ScheduledChip conversationId={conversationId} />
-      <div className="nx-composer ds-glass">
+      <div className="nx-composer ds-glass" data-text={text ? '' : undefined}>
         <input ref={fileRef} type="file" multiple hidden onChange={(e) => { stageFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
-        <IconButton label={extrasOpen ? 'Hide more options' : 'More options'} className="nx-more-btn" data-testid="composer-more" aria-expanded={extrasOpen} onClick={() => setExtrasOpen((o) => !o)}>
-          <Icon name="plus" size={20} />
-        </IconButton>
-        <div className="nx-composer-tools nx-composer-tools--extra" data-open={extrasOpen ? '' : undefined} role="group" aria-label="Attach and record" onClickCapture={() => setExtrasOpen(false)}>
-          <IconButton label="Attach file" data-testid="attach-button" disabled={off} onClick={() => fileRef.current?.click()}><Icon name="paperclip" size={20} /></IconButton>
-          <IconButton label="Create poll" data-testid="poll-create" disabled={off} onClick={() => setPollOpen(true)}><PollGlyph size={20} /></IconButton>
-          <IconButton label="Make a plan" data-testid="plan-create" disabled={off} onClick={() => setPlanOpen(true)}><CalendarGlyph size={20} /></IconButton>
-          <VoiceRecorder conversationId={conversationId} disabled={off} />
-        </div>
-        <div className="nx-composer-tools">
-          <Popover placement="top-start" open={emojiOpen} onOpenChange={setEmojiOpen}
-            trigger={(p) => <IconButton label="Insert emoji" data-testid="emoji-button" disabled={off} {...p}><Icon name="smile" size={20} /></IconButton>}>
-            <div className="nx-picker"><EmojiPicker onPick={(emoji) => insertAtCaret(emoji)} onClose={() => setEmojiOpen(false)} /></div>
-          </Popover>
-          {gifsOn && (
-            <Popover placement="top-start" open={gifOpen} onOpenChange={setGifOpen}
-              trigger={(p) => <IconButton label="Insert GIF" data-testid="gif-button" disabled={off} {...p}><span className="nx-gif-label" aria-hidden="true">GIF</span></IconButton>}>
-              <div className="nx-picker"><GifPicker onPick={sendGif} onClose={() => setGifOpen(false)} /></div>
-            </Popover>
+        <div className="nx-plus" ref={plusRef}>
+          <IconButton label={extrasOpen ? 'Close' : 'Add a file, poll or plan'} className="nx-more-btn" data-testid="composer-more" aria-haspopup="menu" aria-expanded={extrasOpen} disabled={off} onClick={() => setExtrasOpen((o) => !o)}>
+            <Icon name="plus" size={20} />
+          </IconButton>
+          {extrasOpen && (
+            <div className="nx-plus-menu" role="menu" aria-label="Add to your message" onClick={() => setExtrasOpen(false)}>
+              <button type="button" role="menuitem" className="ds-menu-item" data-testid="attach-button" onClick={() => fileRef.current?.click()}><Icon name="paperclip" size={18} />Photo or file</button>
+              <button type="button" role="menuitem" className="ds-menu-item" data-testid="poll-create" onClick={() => setPollOpen(true)}><PollGlyph size={18} />Poll</button>
+              <button type="button" role="menuitem" className="ds-menu-item" data-testid="plan-create" onClick={() => setPlanOpen(true)}><CalendarGlyph size={18} />Plan</button>
+            </div>
           )}
         </div>
         <textarea
@@ -520,6 +519,19 @@ export function Composer({ conversationId, replyTo, onCancelReply, onSent }: Com
           onSelect={(e) => setSelected(e.currentTarget.selectionEnd > e.currentTarget.selectionStart)}
           onBlur={() => setSelected(false)}
         />
+        <div className="nx-composer-tools">
+          <Popover placement="top-end" open={emojiOpen} onOpenChange={setEmojiOpen}
+            trigger={(p) => <IconButton label="Insert emoji" data-testid="emoji-button" disabled={off} {...p}><Icon name="smile" size={20} /></IconButton>}>
+            <div className="nx-picker"><EmojiPicker onPick={(emoji) => insertAtCaret(emoji)} onClose={() => setEmojiOpen(false)} /></div>
+          </Popover>
+          {gifsOn && (
+            <Popover placement="top-end" open={gifOpen} onOpenChange={setGifOpen}
+              trigger={(p) => <IconButton label="Insert GIF" data-testid="gif-button" disabled={off} {...p}><span className="nx-gif-label" aria-hidden="true">GIF</span></IconButton>}>
+              <div className="nx-picker"><GifPicker onPick={sendGif} onClose={() => setGifOpen(false)} /></div>
+            </Popover>
+          )}
+          <VoiceRecorder conversationId={conversationId} disabled={off} />
+        </div>
         <HoldSendButton
           canSend={canSend || (!!editing && body.length > 0)}
           canSchedule={!!text.trim() && !off && editing === null && staged.length === 0}

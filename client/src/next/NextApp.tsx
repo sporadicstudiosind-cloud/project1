@@ -42,6 +42,7 @@ import { UserBar } from './shell/UserBar'
 import { useApplyTheme, storedThemeId, loadThemeState, themeGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
 import './shell/shell.css'
 import './legacy-skin.css'
+import './glass.css'
 
 // The admin app is another agent's file; accept a default or a named export.
 const AdminApp = lazy(() =>

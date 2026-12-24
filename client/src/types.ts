@@ -103,8 +103,9 @@ export interface Conversation {
   myRole: MemberRole
   /** The global "Suggestion box" everyone is in (no member list, cannot be left). */
   isGlobal?: boolean
-  /** Which site-wide channel: 'suggestions' (the Suggestion box) or 'general' (#general; can be hidden per user). */
-  globalKind?: 'suggestions' | 'general' | null
+  /** Which site channel: 'suggestions' (the Suggestion box), 'general' (#general; can be hidden per user), or the private
+   *  staff ones, 'court' (owner + admins) and 'mods' (owner, admins, mods). */
+  globalKind?: 'suggestions' | 'general' | 'court' | 'mods' | null
   /** Per-chat palette id; null/absent = each member's own theme. */
   theme?: string | null
 }

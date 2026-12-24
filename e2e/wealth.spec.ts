@@ -21,9 +21,11 @@ test('wealth tags and giving credits', async ({ browser }) => {
   const item = (tag: string | null, buy = true) => call(b, 'POST', '/referrals/item', { kind: 'tag', id: tag, buy });
 
   expect((await item('w2')).status).toBe(402); // no credits
+  // Late at night an achievement pays out on sign-up, so top up to exactly a million.
+  const had = (await call(b, 'GET', '/referrals')).body.credits as number;
   await a.locator('.nx-convs').getByText('Richie').first().click();
   await a.getByTestId('chat-header-avatar').click();
-  await a.getByTestId('profile-give-credits').click(); await a.getByTestId('give-credits-input').fill('1,000,000'); await a.getByRole('button', { name: 'Give', exact: true }).click();
+  await a.getByTestId('profile-give-credits').click(); await a.getByTestId('give-credits-input').fill((1_000_000 - had).toLocaleString('en-US')); await a.getByRole('button', { name: 'Give', exact: true }).click();
   await expect(a.getByText('Richie now has 1,000,000 credits')).toBeVisible();
   expect((await call(b, 'POST', `/admin/x/users/${id}/credits`, { amount: 5 })).status).toBe(403);
 

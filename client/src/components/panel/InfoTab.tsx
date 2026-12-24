@@ -331,14 +331,14 @@ function GroupInfo({ conv, meId, children }: InfoProps) {
         <Avatar name={avatar.name} color={avatar.color} url={avatar.url} size={72} />
         {!conv.isGlobal && <GroupPhotoControls conv={conv} />}
         <div className="sp-hero-name" data-testid="panel-group-name">{conv.name ?? 'Group'}</div>
-        {!conv.isGlobal && <div className="muted-text">{conv.members.length} members</div>}
+        {conv.members.length > 0 && <div className="muted-text">{conv.members.length} members</div>}
         {conv.topic && <p className="sp-bio">{conv.topic}</p>}
       </section>
       {children}
 
       <GroupDetails key={`${conv.id}-${conv.name}-${conv.topic}`} conv={conv} canManage={!conv.isGlobal} />
 
-      {!conv.isGlobal && <MembersList conv={conv} meId={meId} canManage={canManage} />}
+      {(!conv.isGlobal || conv.members.length > 0) && <MembersList conv={conv} meId={meId} canManage={canManage} />}
 
       <ChatSettings conv={conv} slim={!!children} />
       {!children && (!conv.isGlobal || isSiteStaff) && <ChatThemePicker conv={conv} />}

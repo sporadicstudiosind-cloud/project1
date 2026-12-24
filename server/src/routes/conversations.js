@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { db, tx, now, globalLabel } from '../db.js';
+import { db, tx, now, globalLabel, globalMembersNote } from '../db.js';
 import { requireAuth, requireMember, validate, HttpError, isBlockedBetween, assertCanPost } from '../middleware.js';
 import { serializeConversation, serializeMessageRow, toPublicUser, emitMessageToMembers } from '../serialize.js';
 import { GROUP_MAX } from '../groups.js';
@@ -221,7 +221,7 @@ router.post('/:id/members', validate(addMembersSchema), (req, res) => {
   const me = req.user.id;
   const convId = parseId(req.params.id);
   const { conv, member } = requireMember(convId, me);
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
   if (conv.type !== 'group') throw new HttpError(400, 'Only group conversations can have members added');
   const manager = ['owner', 'admin'].includes(member.role) || req.user.role === 'owner'; // the site owner can always add
   assertCanPost(req.user);
@@ -252,7 +252,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   const convId = parseId(req.params.id);
   const targetId = parseId(req.params.userId);
   const { conv, member } = requireMember(convId, me);
-  if (conv.is_global) throw new HttpError(403, `Everyone is in ${globalLabel(conv)}`);
+  if (conv.is_global) throw new HttpError(403, globalMembersNote(conv));
 
   if (targetId !== me) {
     if (conv.type !== 'group') throw new HttpError(400, 'Cannot remove others from a direct message');

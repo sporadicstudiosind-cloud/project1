@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
-import { first } from '../db';
+import { courtHidden, first } from '../db';
 import { HttpError, idParam, requireAuth, requirePerm, requireStaff } from '../http';
 import { audit, getAllSettings } from '../settings';
 import { deletedContentOf, retentionDaysOf, viewedRecently, VIEW_DELETED_ACTION } from '../deleted-messages';
@@ -18,7 +18,8 @@ r.get('/:id/deleted', requireAuth, requireStaff, requirePerm('view_deleted_messa
   const msg = await first<{ id: number; conversation_id: number; deleted_at: number | null }>(c.env.DB,
     'SELECT id, conversation_id, deleted_at FROM messages WHERE id = ?', mid);
   if (!msg) throw new HttpError(404, 'Message not found');
-  if (!(await first(c.env.DB, 'SELECT 1 AS x FROM conversations WHERE id = ?', msg.conversation_id))) throw new HttpError(404, 'Conversation not found');
+  const conv = await first<any>(c.env.DB, 'SELECT global_kind FROM conversations WHERE id = ?', msg.conversation_id);
+  if (!conv || courtHidden(conv, c.get('user').role)) throw new HttpError(404, 'Conversation not found');
   if (msg.deleted_at == null) throw new HttpError(409, 'This message is not deleted');
   const kept = await deletedContentOf(c.env, mid, retentionDaysOf(await getAllSettings(c.env)));
   if (!kept) throw new HttpError(404, 'The deleted content is no longer kept');

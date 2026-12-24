@@ -1,5 +1,5 @@
 import type { Env, UserRow } from './env';
-import { all, first, inList } from './db';
+import { all, first, inList, isStaffChannel } from './db';
 import { isStaff, effectivePermissions, basePermissionsOf } from './permissions';
 import { parsePrefs } from './prefs'; // ---- prefs ----
 import { publicCosmetics } from './cosmetics';
@@ -235,7 +235,7 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
     all<any>(db, `SELECT u.*, ${crCol('u')}, u.role AS user_role, cm.conversation_id, cm.role AS member_role, cm.last_read_message_id, cm.last_delivered_message_id,
         cm.muted, cm.notify, cm.pinned AS conv_pinned, cm.archived, cm.nickname, cm.folder_id
       FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id IN ${L}
-        AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE is_global = 1)) ORDER BY cm.joined_at`, J, viewerId),
+        AND (cm.user_id = ? OR cm.conversation_id NOT IN (SELECT id FROM conversations WHERE global_kind IN ('suggestions', 'general'))) ORDER BY cm.joined_at`, J, viewerId),
     // One index seek per conversation (the GROUP BY form read every message of every conversation).
     all<any>(db, `SELECT m.* FROM json_each(?) j JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE conversation_id = j.value)`, J),
     all<any>(db, `SELECT cm.conversation_id, ${UNREAD_SQL} AS n FROM conversation_members cm WHERE cm.user_id = ? AND cm.conversation_id IN ${L}`, viewerId, J),
@@ -260,8 +260,8 @@ export async function serializeConversations(env: Env, convIds: number[], viewer
     return {
       id: c.id, type: c.type, name: c.name, topic: c.topic, avatarUrl: c.avatar_url ?? null, createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at,
       isGlobal: !!c.is_global, globalKind: c.global_kind ?? null, theme: c.theme ?? null,
-      // The suggestion box has every user in it: its payload carries no member list.
-      members: (c.is_global ? [] : ms).map((m) => ({
+      // Channels with every user in them carry no member list; #court and #mods do.
+      members: (c.is_global && !isStaffChannel(c) ? [] : ms).map((m) => ({
         ...toPublicUser(m, online)!, role: m.member_role, userRole: m.user_role, nickname: isNameHeld(m) ? null : (m.nickname ?? null),
         lastReadMessageId: m.id === viewerId || (showReads && m.read_receipts !== 0) ? m.last_read_message_id : 0,
         lastDeliveredMessageId: Math.max(m.last_delivered_message_id ?? 0, m.last_read_message_id ?? 0),

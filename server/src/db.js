@@ -290,7 +290,23 @@ export const GENERAL_NAME = 'general';
 const GLOBALS = [
   { kind: 'suggestions', name: SUGGESTION_BOX_NAME, topic: 'Ideas, feedback and feature requests for everyone', slow: 10 },
   { kind: 'general', name: GENERAL_NAME, topic: 'Hang out and say hi 👋', slow: 5 },
+  // Private channels: membership follows the site role (see STAFF_TRIGGERS), never everyone.
+  { kind: 'court', name: 'court', topic: 'Owner and admins only: cases, appeals and big decisions', slow: 0, roles: ['owner', 'admin'] },
+  { kind: 'mods', name: 'mods', topic: 'Owner, admins and mods: day-to-day moderation', slow: 0, roles: ['owner', 'admin', 'mod'] },
 ];
+// Same triggers as worker/migrations/0050_staff_channels.sql: any write that changes a role also moves the person in or out.
+db.exec(`CREATE TRIGGER IF NOT EXISTS staff_channels_au AFTER UPDATE OF role ON users WHEN old.role IS NOT new.role BEGIN
+  DELETE FROM conversation_members WHERE user_id = new.id AND conversation_id IN (SELECT id FROM conversations
+    WHERE (global_kind = 'court' AND new.role NOT IN ('owner', 'admin')) OR (global_kind = 'mods' AND new.role NOT IN ('owner', 'admin', 'mod')));
+  INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
+    SELECT id, new.id, 'member', CAST(strftime('%s', 'now') AS INTEGER) * 1000, 'all' FROM conversations
+    WHERE (global_kind = 'court' AND new.role IN ('owner', 'admin')) OR (global_kind = 'mods' AND new.role IN ('owner', 'admin', 'mod'));
+END;
+CREATE TRIGGER IF NOT EXISTS staff_channels_ai AFTER INSERT ON users WHEN new.role IN ('owner', 'admin', 'mod') BEGIN
+  INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
+    SELECT id, new.id, 'member', CAST(strftime('%s', 'now') AS INTEGER) * 1000, 'all' FROM conversations
+    WHERE (global_kind = 'court' AND new.role IN ('owner', 'admin')) OR global_kind = 'mods';
+END;`);
 /** Id of the site-wide conversation of this kind ('suggestions' | 'general'), or null. */
 export function globalConversationId(kind) {
   return db.prepare('SELECT id FROM conversations WHERE global_kind = ?').get(kind)?.id ?? null;
@@ -306,17 +322,24 @@ export function ensureGlobalConversation() {
       id = Number(r.lastInsertRowid);
     }
     db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
-      SELECT ?, id, 'member', ?, 'mentions' FROM users`).run(id, t);
+      SELECT ?, id, 'member', ?, ? FROM users WHERE ? OR role IN (SELECT value FROM json_each(?))`)
+      .run(id, t, g.roles ? 'all' : 'mentions', g.roles ? 0 : 1, JSON.stringify(g.roles ?? []));
   }
   return globalConversationId('suggestions');
 }
 /** Adds one user to every site-wide conversation (no-op when they are already in). */
 export function joinGlobalConversation(userId) {
   db.prepare(`INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
-    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE global_kind IS NOT NULL`).run(userId, Date.now());
+    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE global_kind IN ('suggestions', 'general')`).run(userId, Date.now());
 }
 /** Human label of a site-wide conversation for error messages. */
-export const globalLabel = (conv) => (conv?.global_kind === 'general' ? '#general' : 'the suggestion box');
+export const globalLabel = (conv) => (conv?.global_kind === 'suggestions' || !conv?.global_kind ? 'the suggestion box' : `#${conv.global_kind}`);
+/** The private site channels: 'court' (owner + admins) and 'mods' (owner, admins, mods). */
+export const isStaffChannel = (conv) => conv?.global_kind === 'court' || conv?.global_kind === 'mods';
+/** Why nobody can be added to or removed from a site channel by hand. */
+export const globalMembersNote = (conv) => (isStaffChannel(conv) ? `${globalLabel(conv)} follows people's site role` : `Everyone is in ${globalLabel(conv)}`);
+/** #court is for the owner and admins: staff tools never open it for anyone else. */
+export const courtHidden = (conv, role) => conv?.global_kind === 'court' && role !== 'owner' && role !== 'admin';
 ensureGlobalConversation();
 
 // ---- chatfx ---- fun commands, edit history, staff-set chat themes

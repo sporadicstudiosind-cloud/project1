@@ -4,7 +4,7 @@ import type { Message, Severity } from '../../../types'
 // Admin → Conversations: the list filters and the per-conversation detail endpoints
 // (server/src/routes/admin-conversations.js, worker/src/routes/admin-conversations.ts).
 
-export type ConvKind = 'dm' | 'group' | 'general' | 'suggestions'
+export type ConvKind = 'dm' | 'group' | 'general' | 'suggestions' | 'court' | 'mods'
 export type ConvTypeFilter = 'all' | 'dm' | 'group' | 'global'
 export type ConvActiveFilter = 'any' | '24h' | '7d' | '30d' | 'inactive'
 export type ConvModeratedFilter = 'any' | 'hidden' | 'deleted' | 'either'
@@ -211,7 +211,7 @@ export const convApi = {
 
 /** Display name for a list row or the detail header: the group name, or the participants. */
 export function convTitle(c: { kind: ConvKind; name: string | null; members: MiniUser[]; memberCount: number }): string {
-  if (c.kind === 'general') return '#general'
+  if (c.kind === 'general' || c.kind === 'court' || c.kind === 'mods') return `#${c.kind}`
   if (c.kind === 'suggestions') return c.name ?? 'Suggestion box'
   if (c.name) return c.name
   const names = c.members.map((m) => m.displayName)
@@ -219,4 +219,4 @@ export function convTitle(c: { kind: ConvKind; name: string | null; members: Min
   const extra = c.memberCount - names.length
   return extra > 0 ? `${names.join(', ')} +${extra}` : names.join(c.kind === 'dm' ? ' & ' : ', ')
 }
-export const KIND_LABEL: Record<ConvKind, string> = { dm: 'DM', group: 'Group', general: '#general', suggestions: 'Suggestions' }
+export const KIND_LABEL: Record<ConvKind, string> = { dm: 'DM', group: 'Group', general: '#general', suggestions: 'Suggestions', court: '#court', mods: '#mods' }

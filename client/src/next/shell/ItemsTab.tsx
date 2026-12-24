@@ -16,8 +16,9 @@ const today = (l: Loot) => (l.sent >= l.needed ? 'You have today\'s item. A new 
 export function FindCard() {
   const l = useLoot()
   const [busy, setBusy] = useState(false)
+  const [picked, setPicked] = useState(false)
   useEffect(() => { void loadLoot().catch(() => undefined) }, [])
-  if (!l) return null
+  if (!l || (!l.ready && !picked)) return null // nothing to pick up: nothing to show
   return (
     <section className="nx-inv-card" data-testid="find-card">
       <span className="nx-find-emoji" aria-hidden="true">{l.ready ? '🎁' : '🧺'}</span>
@@ -25,7 +26,7 @@ export function FindCard() {
         <strong>{l.ready ? `${l.ready} ${l.ready === 1 ? 'item' : 'items'} to pick up` : 'Today\'s item'}</strong>
         <span>{l.ready ? 'Collect sets or sell items to other people for credits.' : today(l)}</span>
       </button>
-      {l.ready > 0 && <Button size="sm" disabled={busy} data-testid="find-claim" onClick={() => { setBusy(true); void pickUp(l).finally(() => setBusy(false)) }}>Pick up</Button>}
+      {l.ready > 0 && <Button size="sm" disabled={busy} data-testid="find-claim" onClick={() => { setBusy(true); setPicked(true); void pickUp(l).finally(() => setBusy(false)) }}>Pick up</Button>}
     </section>
   )
 }

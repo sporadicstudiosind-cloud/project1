@@ -87,6 +87,8 @@ export function syncStaffRoom(io, userId) {
     const room = io.in('user:' + userId);
     if (row && can(row, 'review_flags')) room.socketsJoin('staff');
     else room.socketsLeave('staff');
+    for (const c of db.prepare(`SELECT c.id, EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = c.id AND user_id = ?) AS member
+      FROM conversations c WHERE c.global_kind IN ('court', 'mods')`).all(userId)) room[c.member ? 'socketsJoin' : 'socketsLeave'](`conv:${c.id}`);
     resyncSpectators(io, userId); // ---- spectate ----
   } catch {
     // presence/room bookkeeping only; a stale membership is corrected on the next sync or reconnect

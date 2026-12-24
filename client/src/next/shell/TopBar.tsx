@@ -41,7 +41,7 @@ export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpa
     <IconButton label="Show sidebar" className="nx-top-lead" data-testid="sidebar-expand" onClick={onExpand}><Icon name="chevron-right" size={20} /></IconButton>
   ) : null
 
-  if (!conv) return <header className="nx-topbar nx-liquid" data-testid="chat-header">{lead}<span className="nx-top-hello">Home</span><Wallet /></header>
+  if (!conv) return <header className="nx-topbar nx-topbar--bare" data-testid="chat-header">{lead}<Wallet /></header>
 
   const title = convTitle(conv, me.id)
   const avatar = convAvatar(conv, me.id)

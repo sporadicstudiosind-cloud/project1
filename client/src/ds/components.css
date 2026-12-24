@@ -331,16 +331,11 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 .ds-heading, .ds-dialog-title { font-family: var(--ds-font-display); font-weight: 800; letter-spacing: -0.02em; }
 .ds-heading--md { font-weight: 700; }
 
-/* ---------- Squircles (superellipse corners where supported; plain radius otherwise) ---------- */
+/* ---------- Corners ---------- */
 .ds-avatar { border-radius: 50%; }
 .ds-avatar img { border-radius: inherit; }
 .ds-dock { border-radius: 30px; }
 .ds-dock-item { border-radius: 18px; }
-@supports (corner-shape: squircle) {
-  .ds-glass, .ds-glass::before, .ds-glass::after, .ds-dialog, .ds-popover, .ds-toast, .ds-sheet, .ds-dock, .ds-dock-item,
-  .ds-bubble, .ds-input, .ds-menu-item, .ds-skeleton, .ds-btn, .ds-iconbtn, .ds-tablist, .ds-tab { corner-shape: squircle; }
-  .ds-glass { border-radius: calc(var(--ds-r, 24px) * 1.25); }
-}
 .ds-dialog { --ds-r: 28px; } .ds-popover { --ds-r: 20px; } .ds-toast { --ds-r: 20px; } .ds-dock { --ds-r: 24px; }
 .ds-card { --ds-r: 24px; border-radius: var(--ds-r); padding: var(--ds-space-5); }
 

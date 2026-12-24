@@ -134,6 +134,7 @@ for (const [device, opts, scheme] of [
     } else {
       await msg.hover(); await msg.getByTestId('message-more').click();
     }
+    await pg.getByTestId('msg-action-delete').click({ trial: true, timeout: 5000 }); // nothing (composer, top bar) covers the open menu
     await shot(pg, `${name}-message-menu`); await overflow(pg, 'message-menu'); await closeOverlay(pg);
     if (!phone) {
       await msg.hover(); await msg.getByTestId('message-react').click(); await shot(pg, `${name}-reaction-picker`); await closeOverlay(pg);
@@ -142,7 +143,7 @@ for (const [device, opts, scheme] of [
     // pickers
     await pg.getByTestId('emoji-button').click(); await shot(pg, `${name}-emoji-picker`); await overflow(pg, 'emoji'); await closeOverlay(pg);
     if (await pg.getByTestId('gif-button').count()) { await pg.getByTestId('gif-button').click(); await shot(pg, `${name}-gif-picker`); await overflow(pg, 'gif'); await closeOverlay(pg); } else console.log('NOTE: GIF button absent (no KLIPY key in test backend)');
-    if (phone) { await pg.getByTestId('composer-more').click(); await shot(pg, `${name}-composer-extras`); }
+    await pg.getByTestId('composer-more').click(); await shot(pg, `${name}-composer-extras`);
     await ctx.close();
   });
 

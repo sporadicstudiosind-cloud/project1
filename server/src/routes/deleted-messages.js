@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db } from '../db.js';
+import { courtHidden, db } from '../db.js';
 import { requireAuth, requireStaff, requirePerm, HttpError } from '../middleware.js';
 import { audit } from '../settings.js';
 import { deletedContentOf, auditViewDeleted } from '../deleted-messages.js';
@@ -17,7 +17,8 @@ router.get('/:id/deleted', requireAuth, requireStaff, requirePerm('view_deleted_
   if (!Number.isInteger(mid) || mid <= 0) throw new HttpError(400, 'Invalid id');
   const msg = db.prepare('SELECT id, conversation_id, deleted_at FROM messages WHERE id = ?').get(mid);
   if (!msg) throw new HttpError(404, 'Message not found');
-  if (!db.prepare('SELECT 1 AS x FROM conversations WHERE id = ?').get(msg.conversation_id)) throw new HttpError(404, 'Conversation not found');
+  const conv = db.prepare('SELECT global_kind FROM conversations WHERE id = ?').get(msg.conversation_id);
+  if (!conv || courtHidden(conv, req.user.role)) throw new HttpError(404, 'Conversation not found');
   if (msg.deleted_at == null) throw new HttpError(409, 'This message is not deleted');
   const kept = deletedContentOf(mid);
   if (!kept) throw new HttpError(404, 'The deleted content is no longer kept');

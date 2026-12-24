@@ -76,8 +76,8 @@ export function emitReplyCount(io, convId, parentId) {
 const isHidden = (messageId) => hiddenAt.get(messageId)?.hidden_at != null;
 
 // 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
-function moderationPlan(body) {
-  if (!isModerationActive() || !body) return null;
+function moderationPlan(body, conv) {
+  if (conv?.global_kind === 'court' || !isModerationActive() || !body) return null;
   return getSetting('moderation_mode') === 'block' ? 'block' : 'async';
 }
 // Block mode: a failed check fails open, so the message is delivered with status 'error'.
@@ -249,7 +249,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
     }
   }
 
-  const mode = moderationPlan(body);
+  const mode = moderationPlan(body, conv);
   let screen = null;
   let status = mode ? 'pending' : null;
   if (mode === 'block') {
@@ -311,7 +311,7 @@ export async function sendMessage({ io, user, convId, conv, member, input, origi
 // --- edit (author only) ---
 router.patch('/:messageId', validate(editSchema), async (req, res) => {
   assertCanPost(req.user);
-  const { convId } = ctx(req);
+  const { convId, conv } = ctx(req);
   const mid = parseId(req.params.messageId);
   const row = loadMessage(convId, mid);
   if (row.user_id !== req.user.id) throw new HttpError(403, 'Only the author can edit this message');
@@ -322,7 +322,7 @@ router.patch('/:messageId', validate(editSchema), async (req, res) => {
 
   const flagHits = screenForBlocklist(body);
 
-  const mode = moderationPlan(body);
+  const mode = moderationPlan(body, conv);
   let screen = null;
   let status = mode ? 'pending' : null;
   if (mode === 'block') {
@@ -430,11 +430,12 @@ router.post('/:messageId/reactions', validate(reactionSchema), (req, res) => {
 
 // --- report (member; not own message). Records a flag for admins; does not hide or strike. ---
 router.post('/:messageId/report', validate(reportSchema), (req, res) => {
-  const { convId } = ctx(req);
+  const { convId, conv } = ctx(req);
   const mid = parseId(req.params.messageId);
   const row = loadMessage(convId, mid);
   const me = req.user.id;
   if (row.user_id === me) throw new HttpError(400, 'You cannot report your own message');
+  if (conv.global_kind === 'court') throw new HttpError(400, 'Reports go to the mods, so they are off in #court');
   if (row.deleted_at != null) throw new HttpError(400, 'Message was deleted');
   if (existingReport.get(mid, me)) return res.json({ ok: true });
   flagMessage({

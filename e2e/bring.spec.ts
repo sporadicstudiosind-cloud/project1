@@ -23,7 +23,7 @@ for (const [name, w, h] of [['desktop', 1280, 800], ['phone', 390, 844]] as cons
     await pg.reload(); await pg.getByTestId('message-input').fill('again'); await pg.getByTestId('message-send').click(); await pg.waitForTimeout(800);
     await expect(pg.getByTestId('push-nudge')).toHaveCount(0); 
     // A plan: poll with the date, plus a scheduled reminder.
-    if (name === 'phone') await pg.getByTestId('composer-more').click();
+    await pg.getByTestId('composer-more').click();
     await pg.getByTestId('plan-create').click(); await pg.getByTestId('plan-what').fill('Basketball'); await pg.getByTestId('plan-where').fill('the park'); await shot('plan');
     await pg.getByTestId('plan-submit').click(); await expect(pg.getByText('Plan posted. The reminder is set.')).toBeVisible();
     await expect(pg.getByText('Basketball at the park').last()).toBeVisible(); await shot('plan-posted');

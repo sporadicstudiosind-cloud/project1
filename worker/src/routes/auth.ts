@@ -146,7 +146,7 @@ r.post('/register', async (c) => {
   }
   // Everyone is in every site-wide channel (suggestion box + #general); a no-op when they do not exist yet.
   await run(db, `INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, joined_at, notify)
-    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE global_kind IS NOT NULL`, user.id, Date.now());
+    SELECT id, ?, 'member', ?, 'mentions' FROM conversations WHERE global_kind IN ('suggestions', 'general')`, user.id, Date.now());
   // "👋 Welcome {name}! Say hi" in #general: a system message authored by the newcomer, fanned out in ONE hub call.
   const general = await first<{ id: number }>(db, "SELECT id FROM conversations WHERE global_kind = 'general'");
   if (general) {
