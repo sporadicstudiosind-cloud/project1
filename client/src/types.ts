@@ -468,6 +468,8 @@ export interface AccountPrefs {
   ultra?: 'off' | 'liquid' | 'aurora' | 'particles' | 'parallax'
   /** 1.5 Home quick buttons (widget ids, in order). */
   homeWidgets?: string[]
+  /** Home blocks in order: 'recent', 'photos:h' (half width), '-shop' (hidden). */
+  homeBlocks?: string[]
 }
 
 export interface PublicUser {

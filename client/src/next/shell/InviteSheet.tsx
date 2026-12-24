@@ -53,38 +53,30 @@ export function Qr({ text }: { text: string }) {
   )
 }
 
-const HIDE_KEY = 'sc-bring-card-hidden'
-/** Home: share your link in one tap, or say hi to whoever invited you. */
+/** Home: the invite banner (always there), plus say hi to whoever invited you. */
 export function InviteCard({ onOpen }: { onOpen: () => void }) {
   const r = useReferrals()
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1' } catch { return false } })
   const push = usePushNudge()
   useEffect(() => { void ensureReferrals(60_000).catch(() => undefined) }, [])
-  if (!r) return null
-  const hide = () => { setHidden(true); try { localStorage.setItem(HIDE_KEY, '1') } catch { /* blocked */ } }
-  const by = r.invitedBy
-  const earned = r.friends.some((f) => f.status === 'rewarded')
-  // One card at a time: whoever invited you, then notifications, then invites.
-  if (!(by && !earned && r.earned < r.rewards.invitee) && push) return <PushCard kind={push} />
+  const by = r?.invitedBy
+  const welcome = !!by && !r!.friends.some((f) => f.status === 'rewarded') && r!.earned < r!.rewards.invitee
   return (
     <>
-      {by && !earned && r.earned < r.rewards.invitee && (
+      <section className="nx-inv-card nx-inv-card--bring" data-testid="invite-card">
+        <button type="button" className="nx-inv-card-text nx-inv-card-open" onClick={onOpen}>
+          <strong>Bring your friend group</strong>
+          <span>{r && r.credits > 0 ? <><b>{r.credits.toLocaleString()} credits</b> to spend. </> : null}One link moves everyone in. You get {r?.rewards.inviter ?? 'credits'} for each new friend who joins and chats.</span>
+        </button>
+        <Button size="sm" data-testid="bring-start" onClick={() => openBringGroup()}>Start a group</Button>
+      </section>
+      {/* One extra card at a time: whoever invited you, then notifications. */}
+      {welcome ? (
         <section className="nx-inv-card" data-testid="invited-by">
-          <Avatar name={by.displayName} src={by.avatarUrl ?? undefined} color={by.avatarColor} />
-          <div className="nx-inv-card-text"><strong>{by.displayName} invited you</strong><span>Send {r.rewards.messages} messages and you get {r.rewards.invitee} credits.</span></div>
-          <Button size="sm" data-testid="invited-by-hi" onClick={() => void sayHi(by)}>Say hi</Button>
+          <Avatar name={by!.displayName} src={by!.avatarUrl ?? undefined} color={by!.avatarColor} />
+          <div className="nx-inv-card-text"><strong>{by!.displayName} invited you</strong><span>Send {r!.rewards.messages} messages and you get {r!.rewards.invitee} credits.</span></div>
+          <Button size="sm" data-testid="invited-by-hi" onClick={() => void sayHi(by!)}>Say hi</Button>
         </section>
-      )}
-      {!hidden && !(by && !earned && r.earned < r.rewards.invitee) && (
-        <section className="nx-inv-card" data-testid="invite-card">
-          <button type="button" className="nx-inv-card-text nx-inv-card-open" onClick={onOpen}>
-            <strong>Bring your friend group</strong>
-            <span>{r.credits > 0 ? <><b>{r.credits.toLocaleString()} credits</b> to spend. </> : null}One link moves everyone in. You get {r.rewards.inviter} for each new friend who joins and chats.</span>
-          </button>
-          <Button size="sm" data-testid="bring-start" onClick={() => openBringGroup()}>Start a group</Button>
-          <button type="button" className="nx-inv-x" aria-label="Hide this card" onClick={hide}><Icon name="close" size={16} /></button>
-        </section>
-      )}
+      ) : push && <PushCard kind={push} />}
     </>
   )
 }

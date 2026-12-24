@@ -202,7 +202,39 @@ html[data-ultra] .nx-chat::after { content: none; }
 .nx-bar { background: var(--g-over); box-shadow: var(--g-edge), var(--g-shadow); border-radius: 18px; }
 
 /* ---- Home ---- */
-.nx-home { gap: 28px; max-width: 860px; padding: 76px clamp(18px, 4vw, 44px) 48px; }
+.nx-home { gap: 28px; max-width: none; padding: 76px max(clamp(18px, 4vw, 44px), calc((100% - 1240px) / 2)) 48px; }
+/* Home blocks: two columns when there is room for them, one when there is not (it follows the pane, not the window) */
+.nx-home-blocks { container: home / inline-size; }
+.nx-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; align-items: start; }
+.nx-block { grid-column: 1 / -1; min-width: 0; }
+@container home (max-width: 639px) { .nx-block-size { display: none !important; } }
+@container home (min-width: 640px) { .nx-block[data-half] { grid-column: span 1; } }
+.nx-panel { display: grid; gap: 2px; padding: 6px; border-radius: var(--g-r); background: var(--g-panel); box-shadow: var(--g-edge), var(--g-shadow); }
+.nx-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 54px; padding: 7px 12px; border: 0; border-radius: 18px; background: none; color: var(--ds-text); font: inherit; text-align: left; cursor: pointer; }
+.nx-row:hover { background: var(--g-soft); }
+.nx-row:focus-visible, .nx-photos button:focus-visible, .nx-block-bar button:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+.nx-row-body { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.nx-row-body strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-row-text { color: var(--ds-text-muted); font-size: var(--ds-text-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.nx-row-meta { flex: none; display: flex; gap: 10px; color: var(--ds-text-muted); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nx-row-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.nx-row-time { flex: none; font-size: 12px; color: var(--ds-text-muted); }
+.nx-row-emoji { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--ds-accent) 16%, transparent); color: var(--ds-accent-text); }
+.nx-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.nx-photos button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 18px; overflow: hidden; background: var(--g-soft); cursor: pointer; }
+.nx-photos img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform var(--ds-dur-base); }
+.nx-photos button:hover img { transform: scale(1.04); }
+/* arranging blocks */
+.nx-home-grid[data-editing] .nx-block { padding: 8px; border-radius: calc(var(--g-r) + 8px); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ds-text) 16%, transparent); }
+.nx-home-grid[data-editing] .nx-block[data-dragging] { box-shadow: inset 0 0 0 2px var(--ds-accent); background: color-mix(in srgb, var(--ds-accent) 8%, transparent); }
+.nx-home-grid[data-editing] .nx-block-body { max-height: 150px; overflow: hidden; opacity: .72; pointer-events: none; -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent); }
+.nx-block-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.nx-block-bar h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-block-bar button { min-height: 36px; border: 0; border-radius: 12px; background: var(--g-soft); color: var(--ds-text); font: inherit; font-size: var(--ds-text-sm); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.nx-block-bar button:hover { background: var(--g-panel); }
+.nx-block-grip { width: 40px; cursor: grab !important; touch-action: none; }
+.nx-block-grip:active { cursor: grabbing !important; }
+.nx-block-btn { padding: 0 12px; white-space: nowrap; }
 .nx-home-hero, [data-motion="max"] .nx-home-hero { padding: 0 4px; border-radius: 0; overflow: visible; background: none !important; box-shadow: none; animation: none; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 .nx-home-hero h1 { font-size: clamp(1.75rem, 3.4vw, 2.25rem); font-weight: 750; letter-spacing: -.028em; line-height: 1.12; }
 .nx-home-hero p { font-size: 1rem; color: color-mix(in srgb, var(--ds-text) 78%, transparent); }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
-import { HttpError, tokenFromReq } from './middleware.js';
+import { HttpError, requireAuth, tokenFromReq } from './middleware.js';
 import { verifyToken, tokenMatchesUser } from './security.js';
 import { getSetting, getRegistrationMode, activeAnnouncement, getPublicNotice } from './settings.js';
 import { isSiteAdmin } from './permissions.js';
@@ -108,6 +108,7 @@ export function createApp({ io } = {}) {
   app.use('/api/admin/graph', graphRouter); // ---- graph ---- social graph (view_user_graph)
   app.use('/api/admin/announcements', announcementsAdminRouter); // ---- announcements ---- broadcast only
   app.use('/api/admin', adminRouter);
+  app.get('/api/home/feed', requireAuth, (_req, res) => res.json({ general: { conversationId: null, items: [] }, happening: [], photos: [] })); // Worker only (worker/src/routes/home.ts)
   app.use(lootRouter); // items + market: /api/loot
   app.use(referralsRouter); // member invites + credits: /api/referrals
   app.use(voiceRouter);

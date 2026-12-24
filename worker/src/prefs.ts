@@ -19,6 +19,7 @@ export const prefsSchema = z.object({
   motion: z.enum(['lite', 'full', 'max']),
   ultra: z.enum(['off', 'liquid', 'aurora', 'particles', 'parallax']),
   homeWidgets: z.array(z.string().regex(/^[a-z][a-zA-Z]{1,23}$/)).max(16), // 1.5 Home quick buttons, in order
+  homeBlocks: z.array(z.string().regex(/^-?[a-z]{2,12}(:h)?$/)).max(14), // Home blocks, in order: '-' hidden, ':h' half width
 }).partial().strict();
 export type Prefs = z.infer<typeof prefsSchema>;
 

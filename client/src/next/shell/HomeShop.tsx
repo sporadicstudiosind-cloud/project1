@@ -14,8 +14,6 @@ export function OnlineNow({ list, meId }: { list: Conversation[]; meId: number }
   const on = list.filter((c) => c.type === 'dm').map((c) => ({ c, u: c.members.find((m) => m.id !== meId) })).filter((x) => x.u?.online).slice(0, 12)
   if (!on.length) return null
   return (
-    <section className="nx-home-sec">
-      <h2>Online now</h2>
       <div className="nx-online" data-testid="home-online">
         {on.map(({ c, u }) => (
           <button key={c.id} type="button" onClick={() => void actions.openConversation(c.id)}>
@@ -24,12 +22,11 @@ export function OnlineNow({ list, meId }: { list: Conversation[]; meId: number }
           </button>
         ))}
       </div>
-    </section>
   )
 }
 
 /** Home: two effects (on your own picture) and two themes you do not have yet, a different pick each day. */
-export function HomeShop({ me }: { me: Me }) {
+export function HomeShop({ me, plain }: { me: Me; plain?: boolean }) {
   const r = useReferrals()
   const scheme = useResolvedTheme()
   const [state, setState] = useState<ThemeState | null>(null)
@@ -42,8 +39,8 @@ export function HomeShop({ me }: { me: Me }) {
   if (!effects.length && !themes.length) return null
   const price = (n: number) => <span data-afford={r.credits >= n ? '' : undefined}>{n.toLocaleString()} credits</span>
   return (
-    <section className="nx-home-sec">
-      <h2>In the shop <button type="button" className="nx-home-more" data-testid="home-shop-all" onClick={() => openCredits('shop')}>See all</button></h2>
+    <>
+      {!plain && <h2>In the shop <button type="button" className="nx-home-more" data-testid="home-shop-all" onClick={() => openCredits('shop')}>See all</button></h2>}
       <div className="nx-shop" data-testid="home-shop">
         {themes.map((t) => (
           <button key={t.id} type="button" className="nx-shop-item" onClick={() => openSettings('appearance')}>
@@ -58,6 +55,6 @@ export function HomeShop({ me }: { me: Me }) {
           </button>
         ))}
       </div>
-    </section>
+    </>
   )
 }

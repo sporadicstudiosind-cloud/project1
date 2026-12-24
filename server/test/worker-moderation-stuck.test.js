@@ -19,7 +19,7 @@ async function setup(answer) {
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
     const body = JSON.parse(init.body);
     const ids = [...body.contents[0].parts[0].text.matchAll(/MESSAGE id=(\d+)/g)].map((m) => Number(m[1]));
-    const call = { model: String(url).match(/models\/([^:]+)/)[1], schema: !!body.generationConfig.responseJsonSchema, ids };
+    const call = { model: String(url).match(/models\/([^:]+)/)[1], schema: !!body.generationConfig.responseJsonSchema, ids, thinking: body.generationConfig.thinkingConfig?.thinkingLevel };
     calls.push(call);
     if (!answer(call)) return new Response('{"error":{"status":"INTERNAL"}}', { status: 500 });
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results: ids.map((id) => ({ id, violation: false, categories: [], severity: 'none', reason: '' })) }) }] } }] });
@@ -39,6 +39,7 @@ describe('moderation queue when a provider keeps failing', () => {
     await t.sweep();
     expect(t.calls.slice(0, 3).map((c) => [c.model, c.schema])).toEqual([['gemma-4-26b-a4b-it', true], ['gemma-4-26b-a4b-it', false], ['gemma-4-31b-it', false]]);
     expect(t.pending()).toBeLessThan(30);
+    expect(t.calls.every((c) => c.thinking === 'minimal')).toBe(true); // Gemma 4 otherwise thinks past the time limit
   }, 20_000);
 
   it('does not let one bad message hold up the rest', async () => {

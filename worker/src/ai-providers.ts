@@ -19,6 +19,7 @@ export class ModerationError extends Error {
   until?: number;          // ms epoch: when a 503 (no provider available) may succeed
   cooldownUntil?: number;  // set by a caller that knows the exact cooldown (e.g. Workers AI daily quota)
   cooldownReason?: string;
+  transport?: boolean;     // timed out or never connected: the provider's side, like a 5xx
   constructor(message: string, status = 0, { retryable = true }: { retryable?: boolean } = {}) {
     super(message);
     this.name = 'ModerationError';
@@ -222,7 +223,7 @@ export const anyProviderConfigured = (env: Env, s: Settings) => providerOrder(s)
 
 // ---- persisted state (settings table) -----------------------------------------------------------
 
-export type Caps = { noSchema?: boolean; noSystem?: boolean; noSafety?: boolean };
+export type Caps = { noSchema?: boolean; noSystem?: boolean; noSafety?: boolean; noThinkingLevel?: boolean };
 export type AiState = {
   cool: Record<string, { until: number; reason: string }>; // provider or provider#keyIndex
   caps: Record<string, Caps>;                 // `${provider}:${model}` -> learned request-shape limitations
@@ -355,7 +356,9 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err: any) {
-    throw new ModerationError(`${label} ${err?.name === 'TimeoutError' ? 'request timed out' : 'network error'}`, 0);
+    const e = new ModerationError(`${label} ${err?.name === 'TimeoutError' ? 'request timed out' : 'network error'}`, 0);
+    e.transport = true;
+    throw e;
   }
   const text = await res.text().catch(() => '');
   if (!res.ok) {
@@ -390,7 +393,7 @@ function handleFailure(st: AiState, p: Provider, id: string, err: ModerationErro
     // Their side is broken: wait longer each time (30 s, 1 min, 2 min ... 10 min) instead of knocking twice a minute all day.
     const n = ((st.fails ??= {})[p] ?? 0) + 1;
     st.fails[p] = n;
-    coolDown(st, id, t + Math.min(30e3 * 2 ** (n - 1), 10 * 60e3), `${label} is returning errors (HTTP ${err.status})`);
+    coolDown(st, id, t + Math.min(30e3 * 2 ** (n - 1), 10 * 60e3), `${label} ${err.status ? `is returning errors (HTTP ${err.status})` : 'is not answering in time'}`);
   }
 }
 
@@ -505,6 +508,8 @@ const callGemini: Caller = async (env, s, ai, items, key) => {
       contents: [{ role: 'user', parts: [{ text: c.noSystem ? `${POLICY}\n\n${buildUserPrompt(items)}` : buildUserPrompt(items) }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 300 + 120 * items.length },
     };
+    // Gemma 4 thinks before it answers unless told not to, which ran batches past the time limit. 'minimal' turns it off.
+    if (/^gemma-4/.test(model) && !c.noThinkingLevel) body.generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
     if (!c.noSystem) body.systemInstruction = { parts: [{ text: POLICY }] };
     if (!c.noSchema && !plain) Object.assign(body.generationConfig, { responseMimeType: 'application/json', responseJsonSchema: BATCH_SCHEMA });
     // We are classifying possibly-harmful text: built-in blocking would hide the verdict, so turn it off.
@@ -521,6 +526,7 @@ const callGemini: Caller = async (env, s, ai, items, key) => {
     } catch (err: any) {
       const b = String(err?.body || '').toLowerCase();
       if (err.status === 400) {
+        if (!c.noThinkingLevel && /thinking/.test(b)) { c.noThinkingLevel = true; continue; }
         if (!c.noSystem && /instruction|system/.test(b)) { c.noSystem = true; continue; }
         if (!c.noSchema && /schema|mime|json mode/.test(b)) { c.noSchema = true; continue; }
         if (!c.noSafety && /safety/.test(b)) { c.noSafety = true; continue; }
@@ -614,7 +620,7 @@ export async function classifyBatch(env: Env, ai: AiCtx, items: Item[], only?: P
         const e = err instanceof ModerationError ? err : new ModerationError(String((err as Error)?.message ?? 'unexpected error'), 0);
         lastErr = e;
         if (e.cooldownUntil) coolDown(ai.st, id, e.cooldownUntil, e.cooldownReason ?? 'provider unavailable');
-        else if (e.status) handleFailure(ai.st, p, id, e);
+        else if (e.status || e.transport) handleFailure(ai.st, p, id, e);
         else { coolDown(ai.st, id, Date.now() + 15e3, e.message); break; } // parse/empty-output: model problem, not key: next provider
       }
     }

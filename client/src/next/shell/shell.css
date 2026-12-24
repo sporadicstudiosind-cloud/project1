@@ -324,7 +324,7 @@
 .nx-home-chip:active { transform: scale(.95); }
 .nx-home-sec h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px 4px; font-size: var(--ds-text-sm); text-transform: uppercase; letter-spacing: .08em; color: var(--ds-text-muted); font-weight: 800; }
 .nx-home-pill { padding: 1px 8px; border-radius: 999px; background: var(--ds-accent-grad); color: var(--ds-accent-contrast); font-size: 11px; letter-spacing: 0; }
-.nx-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.nx-feed { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
 .nx-feed-card { position: relative; display: flex; align-items: center; gap: 12px; text-align: left; border: 0; cursor: pointer; padding: 12px 14px; border-radius: 22px; font: inherit; color: var(--ds-text); min-width: 0;
   background: linear-gradient(135deg, color-mix(in srgb, var(--card-c, var(--ds-accent)) 12%, var(--ds-surface)), color-mix(in srgb, var(--ds-surface) 92%, transparent));
   box-shadow: var(--ds-shadow-1); transition: transform var(--ds-dur-base) var(--ds-ease-spring), box-shadow var(--ds-dur-base);
@@ -457,7 +457,7 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-online button { width: 76px; display: grid; justify-items: center; gap: 6px; padding: 8px 4px; border: 0; border-radius: 18px; background: none; color: var(--ds-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .nx-online button:hover { background: color-mix(in srgb, var(--ds-text) 6%, transparent); }
 .nx-online span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-shop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.nx-shop { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .nx-shop-item { display: grid; gap: 8px; align-content: start; padding: 8px 8px 12px; border: 0; border-radius: 22px; background: var(--ds-surface); color: var(--ds-text); font: inherit; text-align: left; cursor: pointer; }
 .nx-shop-item:hover { background: var(--ds-surface-2); }
 .nx-shop-pic { height: 92px; display: grid; place-items: center; border-radius: 16px; background: var(--ds-surface-2); overflow: hidden; }

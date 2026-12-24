@@ -22,6 +22,7 @@ import featureRoutes from './routes/features';
 import referralRoutes from './routes/referrals';
 import lootRoutes from './routes/loot';
 import gifRoutes from './routes/gifs';
+import homeRoutes from './routes/home';
 import pushRoutes from './routes/push';
 import { vapidConfig } from './push';
 import adminRoutes from './routes/admin';
@@ -160,6 +161,7 @@ app.route('/api/admin/announcements', announcementAdminRoutes); // ---- announce
 app.route('/api/admin/x', adminXRoutes); // ---- 1.5 admin ---- before the 1.4 admin router
 app.route('/api/admin', adminRoutes);
 app.route('/', scheduleRoutes); // ---- schedule ---- full paths: /api/conversations/:id/scheduled, /api/scheduled
+app.route('/', homeRoutes); // Home blocks: /api/home/feed
 app.route('/', lootRoutes); // items + market: /api/loot
 app.route('/', referralRoutes); // member invites + credits: /api/referrals
 app.route('/', featureRoutes); // full /api/... paths (pins, polls, forward, blocks, prefs)

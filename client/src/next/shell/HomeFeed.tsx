@@ -1,27 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { convAvatar, convTitle, previewParts, sortConversations } from '../../conv'
 import { actions } from '../../actions'
 import { useAppState } from '../../hooks'
 import type { Conversation, Me } from '../../types'
 import { Avatar, Icon, type IconName } from '../../ds'
-import { api } from '../../api'
+import { api, errorMessage } from '../../api'
+import { toast } from '../../ui'
 import { can, hasConsoleSections } from '../../components/admin/access'
 import { MegaphoneGlyph } from './icons'
 import { InviteCard } from './InviteSheet'
 import { FindCard } from './FindCard'
 import { HomeShop, OnlineNow } from './HomeShop'
 import { useServerMeta } from '../../components/shell/meta'
-
-/** "5m", "3h", "2d", else a short date. */
-function ago(ts: number | undefined, now: number): string {
-  if (!ts) return ''
-  const s = Math.max(0, Math.round((now - ts) / 1000))
-  if (s < 45) return 'now'
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  if (s < 86400) return `${Math.round(s / 3600)}h`
-  if (s < 7 * 86400) return `${Math.round(s / 86400)}d`
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
+import { GeneralTop, Happening, Photos, useHomeData } from './HomeBlocks'
+import { ago } from './homeTime'
 
 function greeting(h: number): string {
   const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)]
@@ -88,6 +80,42 @@ const WIDGETS: WidgetDef[] = [
 ]
 const DEFAULT_WIDGETS = ['newDm', 'newGroup', 'discover', 'themes']
 
+interface Block { id: string; half: boolean; hidden: boolean }
+const BLOCKS: Record<string, { title: string; empty: string; half?: boolean }> = {
+  new: { title: 'New for you', empty: 'Unread chats show up here.' },
+  recent: { title: 'Recent chats', empty: 'Your latest chats show up here.' },
+  general: { title: 'Popular in #general', empty: 'Messages people react to in #general show up here.', half: true },
+  happening: { title: "What's happening", empty: 'New people, badges and announcements show up here.', half: true },
+  photos: { title: 'Photos and GIFs', empty: 'Pictures from your chats show up here.' },
+  online: { title: 'Online now', empty: 'People you have a DM with show up here when they are online.' },
+  shop: { title: 'In the shop', empty: 'Themes and effects you do not have yet show up here.' },
+}
+const DEFAULT_BLOCKS: Block[] = Object.entries(BLOCKS).map(([id, b]) => ({ id, half: !!b.half, hidden: false }))
+/** Saved layout -> blocks. Unknown ids are dropped, and a block added to the app later joins at the end. */
+function readBlocks(saved: string[] | undefined): Block[] {
+  if (!saved) return DEFAULT_BLOCKS
+  const out = saved.map((x) => ({ id: x.replace(/^-/, '').replace(/:h$/, ''), half: x.endsWith(':h'), hidden: x.startsWith('-') })).filter((b, i, a) => BLOCKS[b.id] && a.findIndex((y) => y.id === b.id) === i)
+  return [...out, ...DEFAULT_BLOCKS.filter((b) => !out.some((x) => x.id === b.id))]
+}
+const writeBlocks = (list: Block[]) => list.map((b) => `${b.hidden ? '-' : ''}${b.id}${b.half ? ':h' : ''}`)
+
+/** Blocks glide to their new place when the order or size changes. */
+function useGlide(key: string) {
+  const ref = useRef<HTMLDivElement>(null)
+  const last = useRef(new Map<string, DOMRect>())
+  useLayoutEffect(() => {
+    const calm = document.documentElement.dataset.motion === 'lite' || matchMedia('(prefers-reduced-motion: reduce)').matches
+    const next = new Map<string, DOMRect>()
+    for (const el of ref.current?.querySelectorAll<HTMLElement>('[data-block]') ?? []) {
+      const id = el.dataset.block!; const r = el.getBoundingClientRect(); const was = last.current.get(id)
+      next.set(id, r)
+      if (!calm && was && (was.left !== r.left || was.top !== r.top) && key) el.animate([{ transform: `translate(${was.left - r.left}px, ${was.top - r.top}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.3,1)' })
+    }
+    last.current = next
+  }, [key])
+  return ref
+}
+
 /** Home: what's new across every chat, plus customizable quick widgets. Replaces 1.4's static welcome panel in 1.5. */
 export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a: HomeAction) => void; flagCount?: number }) {
   const state = useAppState()
@@ -107,15 +135,63 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
   const [draft, setDraft] = useState<string[] | null>(null)
   const ids = draft ?? chosenIds
   const toggle = (id: string) => setDraft((d) => { const cur = d ?? chosenIds; return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] })
+  const [layout, setLayout] = useState<Block[] | null>(null)
+  const blocks = layout ?? readBlocks(me.prefs?.homeBlocks)
+  const change = (f: (b: Block[]) => Block[]) => setLayout((l) => f(l ?? blocks))
+  const patch = (id: string, p: Partial<Block>) => change((l) => l.map((b) => (b.id === id ? { ...b, ...p } : b)))
+  const move = (id: string, to: number) => change((l) => {
+    const shown = l.filter((b) => !b.hidden); const b = shown.find((x) => x.id === id)
+    if (!b || to < 0 || to >= shown.length) return l
+    const rest = shown.filter((x) => x.id !== id); rest.splice(to, 0, b)
+    return [...rest, ...l.filter((x) => x.hidden)]
+  })
   const finish = () => {
     setEditing(false)
-    if (draft) api.updateMe({ prefs: { homeWidgets: draft } }).then(({ user }) => { actions.applyUser(user); setDraft(null) }, () => undefined)
+    if (!draft && !layout) return
+    const prefs = { ...(draft && { homeWidgets: draft }), ...(layout && { homeBlocks: writeBlocks(layout) }) }
+    api.updateMe({ prefs }).then(({ user }) => { actions.applyUser(user); setDraft(null); setLayout(null) }, (e) => toast.error(errorMessage(e)))
   }
   const glyph = (w: WidgetDef): ReactNode => (w.icon === 'megaphone' ? <MegaphoneGlyph size={18} /> : <Icon name={w.icon} size={18} />)
   const badge = (w: WidgetDef) => (w.id === 'reports' && flagCount > 0 ? <span className="nx-home-chip-badge">{flagCount > 99 ? '99+' : flagCount}</span> : null)
 
   // The admin-set welcome text (Site & look), shown under the greeting as in 1.4's welcome panel.
   const welcome = (useServerMeta().welcomeMessage ?? '').trim()
+  const shown = blocks.filter((b) => !b.hidden)
+  const has = (id: string) => shown.some((b) => b.id === id)
+  const data = useHomeData(me.id, ['general', 'happening', 'photos'].filter(has))
+  const recent = all.filter((c) => !unread.includes(c) && c.lastMessage).slice(0, 8)
+  const cards = (list: Conversation[]) => <div className="nx-feed">{list.map((c, i) => <FeedCard key={c.id} conv={c} me={me} now={now} i={i} />)}</div>
+  const online = all.some((c) => c.type === 'dm' && c.members.some((m) => m.id !== me.id && m.online))
+  const body: Record<string, ReactNode> = {
+    new: unread.length ? cards(unread) : null,
+    recent: recent.length ? cards(recent) : null,
+    general: data?.general?.items.length ? <GeneralTop data={data.general} /> : null,
+    happening: data?.happening?.length ? <Happening list={data.happening} now={now} onNews={() => onAction({ kind: 'announcements' })} /> : null,
+    photos: data?.photos?.length ? <Photos list={data.photos} /> : null,
+    online: online ? <OnlineNow list={all} meId={me.id} /> : null,
+    shop: <HomeShop me={me} plain={editing} />,
+  }
+  const [drag, setDrag] = useState<string | null>(null)
+  const grid = useGlide(blocks.map((b) => b.id + b.half + b.hidden).join())
+  const grab = (e: PointerEvent<HTMLButtonElement>, id: string) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId); setDrag(id)
+    let at = 0
+    const on = (ev: globalThis.PointerEvent) => {
+      const over = document.elementsFromPoint(ev.clientX, ev.clientY).find((x) => x.closest('[data-block]'))?.closest<HTMLElement>('[data-block]')
+      if (!over || over.dataset.block === id || Date.now() - at < 280) return // one step at a time, so blocks do not flicker back and forth
+      at = Date.now()
+      const order = [...grid.current!.querySelectorAll<HTMLElement>('[data-block]')].map((x) => x.dataset.block)
+      move(id, order.indexOf(over.dataset.block))
+    }
+    const off = () => { setDrag(null); el.removeEventListener('pointermove', on); el.removeEventListener('pointerup', off); el.removeEventListener('pointercancel', off) }
+    el.addEventListener('pointermove', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off)
+  }
+  const nudge = (e: KeyboardEvent, id: string, i: number) => {
+    const by = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : 0
+    if (by) { e.preventDefault(); move(id, i + by) }
+  }
   return (
     <div className="nx-home" data-testid="home-feed">
       <header className="nx-home-hero">
@@ -128,13 +204,13 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
               {glyph(w)} {w.label}{badge(w)}
             </button>
           ))}
-          <button type="button" className="nx-home-chip nx-home-chip--edit" data-testid="home-customize" aria-pressed={editing} aria-label={editing ? 'Done' : 'Edit shortcuts'} onClick={() => (editing ? finish() : setEditing(true))}>
+          <button type="button" className="nx-home-chip nx-home-chip--edit" data-testid="home-customize" aria-pressed={editing} aria-label={editing ? 'Done' : 'Edit Home'} onClick={() => (editing ? finish() : setEditing(true))}>
             <Icon name={editing ? 'check' : 'edit'} size={16} /> {editing ? 'Done' : 'Edit'}
           </button>
         </div>
         {editing && (
           <div className="nx-home-picker" data-testid="home-widget-picker">
-            <p>Tap to add or remove. Your picks follow your account.</p>
+            <p>Pick your shortcuts here. Below, drag blocks to reorder them, change their width or hide them. It follows your account.</p>
             {[false, true].map((staff) => {
               const list = available.filter((w) => !!w.staff === staff)
               if (!list.length) return null
@@ -151,22 +227,41 @@ export function HomeFeed({ me, onAction, flagCount = 0 }: { me: Me; onAction: (a
                 </div>
               )
             })}
-            <button type="button" className="nx-home-reset" onClick={() => setDraft(DEFAULT_WIDGETS)}>Back to default</button>
+            {blocks.some((b) => b.hidden) && (
+              <div className="nx-home-picker-group">
+                <span className="nx-home-picker-h">Hidden blocks</span>
+                <div className="nx-home-quick">
+                  {blocks.filter((b) => b.hidden).map((b) => <button key={b.id} type="button" className="nx-home-chip nx-home-opt" data-testid={`home-show-${b.id}`} onClick={() => patch(b.id, { hidden: false })}><Icon name="plus" size={16} /> {BLOCKS[b.id].title}</button>)}
+                </div>
+              </div>
+            )}
+            <button type="button" className="nx-home-reset" data-testid="home-reset" onClick={() => { setDraft(DEFAULT_WIDGETS); setLayout(DEFAULT_BLOCKS) }}>Back to default</button>
           </div>
         )}
       </header>
-      {unread.length > 0 && (
-        <section className="nx-home-sec">
-          <h2>New for you <span className="nx-home-pill">{unread.length}</span></h2>
-          <div className="nx-feed">{unread.map((c, i) => <FeedCard key={c.id} conv={c} me={me} now={now} i={i} />)}</div>
-        </section>
-      )}
       <div className="nx-home-cards">
-        <FindCard />
         <InviteCard onOpen={() => onAction({ kind: 'invite' })} />
+        <FindCard />
       </div>
-      <OnlineNow list={all} meId={me.id} />
-      <HomeShop me={me} />
+      <div className="nx-home-blocks"><div ref={grid} className="nx-home-grid" data-editing={editing || undefined} data-testid="home-blocks">
+        {shown.map((b, i) => {
+          const def = BLOCKS[b.id]; const content = body[b.id]
+          if (!content && !editing) return null
+          return (
+            <section key={b.id} className="nx-home-sec nx-block" data-block={b.id} data-half={b.half || undefined} data-dragging={drag === b.id || undefined} data-testid={`home-block-${b.id}`} aria-label={def.title}>
+              {editing ? (
+                <div className="nx-block-bar">
+                  <button type="button" className="nx-block-grip" aria-label={`Move ${def.title}. Drag, or use the arrow keys`} data-testid={`home-move-${b.id}`} onPointerDown={(e) => grab(e, b.id)} onKeyDown={(e) => nudge(e, b.id, i)}><Icon name="menu" size={18} /></button>
+                  <h2>{def.title}</h2>
+                  <button type="button" className="nx-block-btn nx-block-size" aria-pressed={b.half} data-testid={`home-size-${b.id}`} onClick={() => patch(b.id, { half: !b.half })}>{b.half ? 'Half width' : 'Full width'}</button>
+                  <button type="button" className="nx-block-btn" aria-label={`Hide ${def.title}`} data-testid={`home-hide-${b.id}`} onClick={() => patch(b.id, { hidden: true })}><Icon name="close" size={16} /></button>
+                </div>
+              ) : b.id === 'shop' ? null : <h2>{def.title}{b.id === 'new' && <span className="nx-home-pill">{unread.length}</span>}</h2>}
+              <div className="nx-block-body" inert={editing}>{content ?? <p className="nx-home-empty">{def.empty}</p>}</div>
+            </section>
+          )
+        })}
+      </div></div>
     </div>
   )
 }

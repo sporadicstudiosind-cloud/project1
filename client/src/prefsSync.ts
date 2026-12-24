@@ -9,7 +9,7 @@ import type { AccountPrefs } from './types'
 
 const LOOK = ['accent', 'bubble', 'font'] as const
 
-function local(): Required<Omit<AccountPrefs, 'motion' | 'ultra' | 'homeWidgets'>> {
+function local(): Required<Omit<AccountPrefs, 'motion' | 'ultra' | 'homeWidgets' | 'homeBlocks'>> {
   return {
     mode: getThemeSetting(), chatBg: getChatBg(), density: getDensity(), fontSize: getFontSize(), reduceMotion: getReduceMotionPref(), ...getLook(),
   }

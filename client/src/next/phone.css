@@ -140,7 +140,7 @@
 
   /* Home: thumb-sized buttons, and cards give their text the full width with the button below */
   .nx-root :is(.nx-home-more, .nx-inv-card .ds-btn) { min-height: 40px; }
-  .nx-root .nx-inv-card:has(.nx-inv-x) { position: relative; flex-wrap: wrap; padding: 16px; }
+  .nx-root .nx-inv-card:is(:has(.nx-inv-x), .nx-inv-card--bring) { position: relative; flex-wrap: wrap; padding: 16px; }
   .nx-root .nx-inv-card:has(.nx-inv-x) > .nx-inv-card-text { flex: 1 1 100%; padding-right: 36px; box-sizing: border-box; }
   .nx-root .nx-inv-x { position: absolute; top: 6px; right: 6px; width: 40px; height: 40px; }
 
