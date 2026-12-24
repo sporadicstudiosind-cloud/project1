@@ -6,7 +6,8 @@ import { socket } from './socket'
 import { store } from './store'
 import { toast } from './ui'
 
-// Voice calls (1.7): DMs and groups of any size, up to 4 people in a call. Each pair connects over WebRTC through the server's relay
+// Voice calls (1.7): DMs and groups of any size, up to 8 people in a call, or 3 when
+// someone is on a phone (everyone sends sound to everyone, which is a lot for a phone). Each pair connects over WebRTC through the server's relay
 // (iceTransportPolicy 'relay'), so nobody sees anyone's IP address. Whoever joins makes the offers, so two people never
 // offer to each other at once. The server keeps who is in which call (call:state); nothing is recorded.
 
@@ -21,15 +22,23 @@ export interface CallState {
   startedAt: number
   /** Calls going on in my chats: conversation id -> user ids. */
   active: Record<number, number[]>
+  /** Those of them with somebody on a phone: they stay small. */
+  phones: number[]
   ring: { conversationId: number; from: number } | null
 }
 const IDLE = { conversationId: null, phase: 'idle' as const, peers: [], muted: false, speaking: false, startedAt: 0 }
-let state: CallState = { ...IDLE, active: {}, ring: null }
+let state: CallState = { ...IDLE, active: {}, phones: [], ring: null }
 const subs = new Set<() => void>()
 const set = (p: Partial<CallState>) => { state = { ...state, ...p }; subs.forEach((f) => f()) }
 export const useCall = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => state)
 
 export const callsSupported = () => typeof RTCPeerConnection !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
+/** A phone by its browser, or by its small touch screen (phones can ask for the "desktop site"). Tablets count as computers. */
+export const onPhone = /iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent) || (window.matchMedia?.('(pointer: coarse)').matches === true && Math.min(screen.width, screen.height) < 600)
+export const CALL_MAX = 8
+export const CALL_MAX_PHONE = 3
+/** How many people a call in this chat holds for me. */
+export const callRoom = (conversationId: number) => (onPhone || state.phones.includes(conversationId) ? CALL_MAX_PHONE : CALL_MAX)
 let enabled: Promise<boolean> | null = null
 export const callsEnabled = () => (enabled ??= req<{ callsEnabled?: boolean }>('GET', '/meta').then((m) => !!m.callsEnabled && callsSupported()).catch(() => { enabled = null; return false }))
 
@@ -141,7 +150,7 @@ export async function joinCall(conversationId: number): Promise<void> {
   if (mine !== attempt) { stream.getTracks().forEach((t) => t.stop()); return }
   mic = stream
   micAnalyser = analyse(stream) ?? null
-  socket.emit('call:join', { conversationId })
+  socket.emit('call:join', { conversationId, phone: onPhone })
 }
 export function leaveCall(): void {
   if (!state.conversationId) return
@@ -191,13 +200,15 @@ let wired = false
 export function wireCalls(): void {
   if (wired) { socket.emit('call:sync'); return }
   wired = true
-  socket.on('call:list', (d: { active: Record<number, number[]> }) => set({ active: d.active }))
-  socket.on('call:state', (d: { conversationId: number; users: number[] }) => {
+  socket.on('call:list', (d: { active: Record<number, number[]>; phones?: number[] }) => set({ active: d.active, phones: d.phones ?? [] }))
+  socket.on('call:state', (d: { conversationId: number; users: number[]; phone?: boolean }) => {
     const active = { ...state.active }
     if (d.users.length) active[d.conversationId] = d.users; else delete active[d.conversationId]
     const meId = store.getState().me?.id
     const ring = state.ring?.conversationId === d.conversationId && (!d.users.length || d.users.includes(meId ?? -1)) ? null : state.ring
-    set({ active, ring })
+    const phones = state.phones.filter((id) => id !== d.conversationId)
+    if (d.phone) phones.push(d.conversationId)
+    set({ active, phones, ring })
     if (state.conversationId !== d.conversationId || state.phase !== 'on') return
     // Someone left: close that connection. Newcomers offer to us, so there is nothing to do for them but show them.
     for (const p of state.peers) if (!d.users.includes(p.id)) dropPeer(p.id)
@@ -240,7 +251,7 @@ export function wireCalls(): void {
   })
   socket.on('connect', () => {
     socket.emit('call:sync')
-    if (state.phase === 'reconnecting' && state.conversationId) socket.emit('call:join', { conversationId: state.conversationId, rejoin: true })
+    if (state.phase === 'reconnecting' && state.conversationId) socket.emit('call:join', { conversationId: state.conversationId, rejoin: true, phone: onPhone })
   })
   socket.on('disconnect', (reason: string) => {
     if (!state.conversationId) return

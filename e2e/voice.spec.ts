@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, devices, type Page } from '@playwright/test';
 import { login, uniq, usernameFor, PASSWORD } from './helpers';
 
 // 1.7 voice: ring, answer, audio really flows, mute, report, leave; blocked people cannot call.
@@ -65,4 +65,34 @@ test('voice call between two people', async ({ browser }) => {
   await expect(a.getByTestId('chat-header')).toContainText('12 members');
   await a.getByTestId('call-start').click(); await expect(a.getByTestId('call-bar')).toContainText('Waiting for others');
   expect(errors).toEqual([]);
+});
+
+test('call sizes: more on computers, phones only in small ones', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const none = { storageState: { cookies: [], origins: [] }, permissions: ['microphone'] };
+  const people = [];
+  for (const [i, name] of ['Ana', 'Ben', 'Cy', 'Dee', 'Fay'].entries()) {
+    const phone = i === 4;
+    const pg = await (await browser.newContext(phone ? { ...devices['iPhone 13'], ...none } : { viewport: { width: 1200, height: 800 }, ...none })).newPage();
+    const r = await pg.context().request.post('/api/auth/register', { data: { username: usernameFor('vs', uniq()), displayName: name, password: PASSWORD } });
+    people.push({ pg, id: (await r.json()).user.id as number });
+  }
+  const [a, b, c, d, phone] = people.map((p) => p.pg);
+  const made = await a.context().request.post('/api/conversations', { headers: { 'x-requested-with': 'fetch' }, data: { type: 'group', name: 'Crew', memberIds: people.slice(1).map((p) => p.id) } });
+  const conv = (await made.json()).conversation.id;
+  for (const { pg } of people) { await pg.goto('/'); await pg.locator(`[data-testid="conversation-item"][data-conversation-id="${conv}"]`).click(); await expect(pg.getByTestId('call-start')).toBeVisible(); }
+  const joins = async (pg: Page, after: number) => { await pg.getByTestId(after ? 'call-join' : 'call-start').click(); await expect(pg.locator('.nx-call-who[data-connected]')).toHaveCount(after, { timeout: 20_000 }); };
+
+  // Three computers: a phone would be the fourth, so it cannot join, but a fourth computer can.
+  await joins(a, 0); await joins(b, 1);
+  await expect(phone.getByTestId('call-join')).toHaveText('Join call (2)'); await expect(phone.getByTestId('call-join')).toBeEnabled();
+  await joins(c, 2);
+  await expect(phone.getByTestId('call-join')).toHaveText('Computers only'); await expect(phone.getByTestId('call-join')).toBeDisabled(); await shot(phone, 'voice-phone-big');
+  await joins(d, 3); await expect(a.locator('.nx-call-who[data-connected]')).toHaveCount(3); await shot(a, 'voice-desktop-4');
+
+  // With a phone in it, the call holds three for everyone, and it opens up again when the phone leaves.
+  for (const pg of [c, d]) await pg.getByTestId('call-leave').click();
+  await joins(phone, 2); await expect(d.getByTestId('call-join')).toHaveText('Call full'); await expect(d.getByTestId('call-join')).toBeDisabled();
+  await d.reload(); await expect(d.getByTestId('call-join')).toHaveText('Call full');
+  await phone.getByTestId('call-leave').click(); await expect(d.getByTestId('call-join')).toHaveText('Join call (2)');
 });

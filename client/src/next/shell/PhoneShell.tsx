@@ -40,7 +40,7 @@ export function PhoneTabs({ me, tab, onTab }: { me: Me; tab: PhoneTab; onTab: (t
             onClick={() => (tab === t.id ? document.querySelector(SCROLLER[t.id])?.scrollTo({ top: 0, behavior: 'smooth' }) : onTab(t.id))}>
             <span className="nx-tab-icon">
               <Icon name={t.icon} size={23} />
-              {n > 0 && <span className="nx-tab-n" aria-hidden="true">{n > 99 ? '99+' : n}</span>}
+              {n > 0 && <span key={n} className="nx-tab-n" aria-hidden="true">{n > 99 ? '99+' : n}</span>}
               {t.id === 'you' && news && <span className="nx-tab-n is-dot" aria-hidden="true" />}
             </span>
             <span className="nx-tab-label">{t.label}</span>

@@ -1,0 +1,70 @@
+/* App-wide motion that goes with motion.ts. Transform and opacity only. */
+[data-leaving], [data-leaving] *, [data-leaving]::before { animation: none !important; transition: none !important; pointer-events: none !important; }
+
+/* ---- chosen item: the highlight lives on ::before so it can glide ---- */
+.ds-tab, .nx-folders .nx-folder, .segment, .sp-segmented button { position: relative; z-index: 0; }
+.ds-tab[aria-selected="true"], .nx-folders .nx-folder.is-on, [data-scheme="dark"] .nx-folders .nx-folder.is-on, .segmented .segment.selected, .sp-segmented button.on { background: none; box-shadow: none; }
+:is(.ds-tab[aria-selected="true"], .nx-folders .nx-folder.is-on, .segmented .segment.selected, .sp-segmented button.on)::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--ds-surface); box-shadow: 0 1px 3px rgba(var(--ds-shadow-color), .16);
+}
+[data-scheme="dark"] .nx-folders .nx-folder.is-on::before { background: color-mix(in srgb, var(--ds-text) 14%, transparent); box-shadow: none; }
+@media (max-width: 767px) {
+  .nx-tab { z-index: 0; }
+  .nx-tabs .nx-tab.is-on { background: none; }
+  .nx-tab.is-on::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--ds-accent-tint); }
+}
+
+/* ---- call strip ---- */
+.nx-call-who { position: relative; }
+.nx-call-who::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--ds-success, #16a34a); opacity: 0; pointer-events: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-call { animation: nx-call-in .38s cubic-bezier(.3, 1.35, .45, 1); }
+  .nx-call-who { animation: nx-call-pop .36s cubic-bezier(.3, 1.6, .5, 1); transition: outline-color .12s, opacity .25s; }
+  .nx-call-who[data-speaking]::after { animation: nx-call-pulse 1.1s ease-out infinite; }
+  .nx-ring { animation: nx-ring-in .45s cubic-bezier(.3, 1.4, .45, 1); }
+  .nx-ring > :first-child { animation: nx-ring-beat 1.25s ease-in-out infinite; }
+  @keyframes nx-call-in { from { opacity: 0; transform: translateY(-12px) scale(.95); } }
+  @keyframes nx-call-pop { from { opacity: 0; transform: scale(.3); } }
+  @keyframes nx-call-pulse { from { opacity: .8; transform: scale(1); } to { opacity: 0; transform: scale(1.35); } }
+  @keyframes nx-ring-in { from { opacity: 0; transform: translateX(-50%) translateY(-40px) scale(.92); } }
+  @keyframes nx-ring-beat { 30% { transform: scale(1.08) rotate(-4deg); } 60% { transform: scale(1.02) rotate(4deg); } }
+
+  /* ---- counts, reactions, tab contents ---- */
+  .nx-tab-n, .nx-place-n, .nx-row .ds-badge--unread, .nx-bell-badge { animation: nx-bump .34s cubic-bezier(.3, 1.7, .5, 1); }
+  .nx-reactions > * { animation: nx-bump .3s cubic-bezier(.3, 1.5, .5, 1); }
+  .ds-tabpanel > * { animation: nx-swap .24s cubic-bezier(.2, .8, .2, 1); }
+  .nx-tab.is-on .nx-tab-icon svg { animation: nx-tab-hop .4s cubic-bezier(.3, 1.5, .5, 1); }
+  @keyframes nx-bump { from { transform: scale(.4); } }
+  @keyframes nx-swap { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes nx-tab-hop { 40% { transform: translateY(-3px) scale(1.12); } }
+
+  /* ---- Home arrives in one short wave ---- */
+  .nx-home > * { animation: nx-swap .34s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .nx-home > :nth-child(2) { animation-delay: 40ms; }
+  .nx-home > :nth-child(3) { animation-delay: 80ms; }
+  .nx-home > :nth-child(n + 4) { animation-delay: 120ms; }
+
+  /* ---- switching chats on a computer ---- */
+  @media (min-width: 768px) { .nx-chat > .nx-stage { animation: nx-swap .24s cubic-bezier(.2, .8, .2, 1); } }
+
+  /* ---- phones: pages move the way the tabs are laid out, chats slide over the list ---- */
+  @media (max-width: 767px) {
+    .nx-shell { --go: 0px; }
+    .nx-shell[data-go="on"] { --go: 36px; }
+    .nx-shell[data-go="back"] { --go: -36px; }
+    .nx-shell[data-view="chats"] > .nx-nav > .nx-sidebar, .nx-shell > .nx-page, .nx-shell[data-view="home"] > .nx-main { animation: ph-page .28s cubic-bezier(.2, .8, .2, 1); }
+    .nx-shell[data-view="chat"] > .nx-main { animation: ph-over .34s cubic-bezier(.2, .85, .25, 1); }
+    .nx-shell[data-view="chat"][data-from="chats"] > .nx-nav { animation: ph-under .24s ease-out; }
+    .nx-shell[data-view="chats"][data-from="chat"] > .nx-nav > .nx-sidebar { animation: ph-back .3s cubic-bezier(.2, .8, .2, 1); }
+    .nx-shell > .nx-call { animation: nx-bar-up .38s cubic-bezier(.3, 1.35, .45, 1); }
+    .nx-tabs { animation: nx-bar-up .34s cubic-bezier(.2, .85, .25, 1); }
+    @keyframes ph-page { from { opacity: 0; transform: translate3d(var(--go), 0, 0); } }
+    @keyframes ph-over { from { transform: translate3d(100%, 0, 0); } }
+    @keyframes ph-under { from { visibility: visible; } to { visibility: visible; opacity: 0; transform: translate3d(-24%, 0, 0); } }
+    @keyframes ph-back { from { opacity: 0; transform: translate3d(-24%, 0, 0); } }
+    @keyframes nx-bar-up { from { opacity: 0; transform: translateY(24px); } }
+  }
+}
+[data-motion="lite"] :is(.nx-ring, .nx-ring *, .ds-tabpanel > *), html[data-reduce-motion="true"] :is(.nx-shell, .nx-shell *, .nx-ring, .nx-ring *, .ds-tabpanel > *, .nx-menu-scrim, .nx-floatmenu.is-sheet) { animation: none !important; }
+[data-leaving] > .ds-sheet-edge { display: none; }

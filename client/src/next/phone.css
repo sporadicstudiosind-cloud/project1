@@ -25,10 +25,6 @@
   .nx-page-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin: 0 4px 10px; }
   .nx-page-head h1, .nx-chats-h { margin: 0; font-family: var(--ds-font-display); font-size: 2rem; font-weight: 750; letter-spacing: -.03em; line-height: 1.1; }
 
-  /* a chat comes in from the right; pages swap in place */
-  .nx-shell[data-view="chat"] > .nx-main { animation: ph-push .26s cubic-bezier(.2, .8, .2, 1); }
-  .nx-shell[data-view="chats"] > .nx-nav > .nx-sidebar, .nx-shell > .nx-page, .nx-shell[data-view="home"] > .nx-main { animation: ph-in .18s ease-out; }
-  @keyframes ph-push { from { transform: translate3d(56px, 0, 0); opacity: 0; } }
   @keyframes ph-in { from { opacity: 0; } }
 
   /* ---- tabs ---- */
@@ -46,7 +42,7 @@
   .nx-tab-n.is-dot { min-width: 9px; width: 9px; height: 9px; padding: 0; top: -1px; }
 
   /* In a call while browsing the other tabs: the strip sits just above the tab bar. */
-  .nx-shell > .nx-call { position: absolute; z-index: 8; left: 12px; right: 12px; bottom: calc(var(--tabs-foot) - 4px); margin: 0; animation: none; }
+  .nx-shell > .nx-call { position: absolute; z-index: 8; left: 12px; right: 12px; bottom: calc(var(--tabs-foot) - 4px); margin: 0; }
   .nx-shell:has(> .nx-call) :is(.nx-page, .nx-convs) { padding-bottom: calc(var(--tabs-foot) + 72px); }
   .nx-shell[data-view="home"] .nx-pane > .nx-call { margin-top: calc(var(--safe-t) + 10px); }
 

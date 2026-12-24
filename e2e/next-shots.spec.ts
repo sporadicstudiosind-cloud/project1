@@ -155,6 +155,7 @@ for (const [device, opts, scheme] of [
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
     await shot(pg, `${name}-admin-home`);
+    if (phone) await pg.getByTestId('tab-chats').click(); // with no chats yet, phones start on Home
     await pg.getByTestId('more-menu').click(); await pg.waitForTimeout(300);
     await shot(pg, `${name}-sidebar-dock`); await pg.keyboard.press('Escape');
     const ab = pg.getByTestId('admin-button');

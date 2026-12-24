@@ -146,7 +146,7 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
               )}
               {level !== 'all' && <span className="nx-muted" title={NOTIFY_LABEL[level]} aria-hidden="true"><BellOffGlyph size={13} /></span>}
               {mentioned && <span data-testid="mention-badge" title="You were mentioned" aria-hidden="true"><Badge kind="mention">@</Badge></span>}
-              {conv.unreadCount > 0 && <span data-testid="unread-badge" aria-hidden="true"><Badge kind="unread" sparkle>{conv.unreadCount}</Badge></span>}
+              {conv.unreadCount > 0 && <span key={`n${conv.unreadCount}`} data-testid="unread-badge" aria-hidden="true"><Badge kind="unread" sparkle>{conv.unreadCount}</Badge></span>}
             </span>
           </span>
         </button>
@@ -410,7 +410,7 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
       onClick={() => { onOpened(); void actions.openConversation(c.id) }}
     >
       {icon}<span className="nx-place-name">{name}</span>
-      {c.unreadCount > 0 && <span className="nx-place-n" data-testid={`${testid}-unread`} aria-hidden="true">{c.unreadCount > 99 ? '99+' : c.unreadCount}</span>}
+      {c.unreadCount > 0 && <span key={c.unreadCount} className="nx-place-n" data-testid={`${testid}-unread`} aria-hidden="true">{c.unreadCount > 99 ? '99+' : c.unreadCount}</span>}
     </button>
   )
 

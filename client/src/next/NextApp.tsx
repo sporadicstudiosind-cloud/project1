@@ -45,6 +45,8 @@ import './shell/shell.css'
 import './legacy-skin.css'
 import './glass.css'
 import './phone.css'
+import './motion.css'
+import { startMotion } from './motion'
 
 // The admin app is another agent's file; accept a default or a named export.
 const AdminApp = lazy(() =>
@@ -66,6 +68,8 @@ function motionTier(me: Me): 'lite' | 'full' | 'max' {
   if (pick === 'lite' || pick === 'full' || pick === 'max') return pick
   return getEffectsPref() === 'lite' ? 'lite' : 'full'
 }
+
+const VIEWS = ['chats', 'home', 'alerts', 'you', 'chat']
 
 export default function NextApp({ me }: { me: Me }) {
   const state = useAppState()
@@ -162,6 +166,12 @@ export default function NextApp({ me }: { me: Me }) {
 
   const other = active && active.type === 'dm' ? otherMember(active, me.id) : undefined
   const view = !mobile ? undefined : active ? 'chat' : phoneTab
+  // Phones: where the last move came from, so pages slide the way the tabs are laid out (motion.css).
+  const trail = useRef<{ view: typeof view; from?: typeof view }>({ view })
+  if (trail.current.view !== view) trail.current = { view, from: trail.current.view }
+  const from = trail.current.from
+  const go = !from || !view ? undefined : VIEWS.indexOf(view) > VIEWS.indexOf(from) ? 'on' : 'back'
+  useEffect(startMotion, [])
   const blocked = other ? state.blockedIds.includes(other.id) : false
   const showAdmin = hasConsoleSections(me)
 
@@ -178,7 +188,7 @@ export default function NextApp({ me }: { me: Me }) {
       <div className="nx-root ds-root" data-collapsed={collapsed ? '' : undefined} data-mobile={mobile ? '' : undefined} style={sideW && !mobile ? { ['--nx-side' as string]: `${sideW}px` } : undefined}>
         <AnnouncementBanner />
         <ViewAsBanner />
-        <div className="nx-shell" data-view={view}>
+        <div className="nx-shell" data-view={view} data-from={from} data-go={go}>
           <div className={`nx-nav${mobile ? ' is-page' : ''}`} inert={mobile && view !== 'chats'}>
             <div className="nx-sidebar" data-collapsed={collapsed ? '' : undefined} inert={collapsed}>
               <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => undefined} phone={mobile}

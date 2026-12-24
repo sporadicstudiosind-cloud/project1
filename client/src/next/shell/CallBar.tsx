@@ -7,11 +7,10 @@ import type { Conversation, Me } from '../../types'
 import { promptDialog, toast } from '../../ui'
 import { Avatar, Button, Icon, IconButton } from '../../ds'
 import { actions } from '../../actions'
-import { callsEnabled, declineCall, joinCall, leaveCall, reportInCall, toggleMute, useCall, wireCalls } from '../../voice'
+import { callRoom, callsEnabled, declineCall, joinCall, leaveCall, onPhone, reportInCall, toggleMute, useCall, wireCalls } from '../../voice'
 import { FloatMenu } from './FloatMenu'
 import './voice.css'
 
-const MAX = 4
 export const canCall = (c: Conversation) => !c.isGlobal && c.members.length > 1
 
 /** Chat top bar: start a call, or join the one going on. */
@@ -22,7 +21,8 @@ export function CallButton({ conv }: { conv: Conversation }) {
   useEffect(() => { void callsEnabled().then(setOn) }, [])
   if (!on || viewing || !canCall(conv) || call.conversationId === conv.id) return null
   const n = call.active[conv.id]?.length ?? 0
-  if (n) return <Button size="sm" className="nx-call-join" data-testid="call-join" disabled={n >= MAX} onClick={() => void joinCall(conv.id)}>{n >= MAX ? 'Call full' : `Join call (${n})`}</Button>
+  const full = n >= callRoom(conv.id)
+  if (n) return <Button size="sm" className="nx-call-join" data-testid="call-join" disabled={full} title={full ? (onPhone ? 'Phones can only join calls of up to 3 people' : 'No room left in this call') : undefined} onClick={() => void joinCall(conv.id)}>{!full ? `Join call (${n})` : onPhone ? 'Computers only' : 'Call full'}</Button>
   return <IconButton label="Start voice call" className="nx-act" data-testid="call-start" onClick={() => void joinCall(conv.id)}><Icon name="phone" size={20} /></IconButton>
 }
 

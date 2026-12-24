@@ -1,5 +1,5 @@
 .nx-call { flex: none; display: flex; align-items: center; gap: 10px; margin: 10px var(--ds-space-4) 0; padding: 8px 10px 8px 14px; border-radius: 22px; background: var(--ds-surface); border: 1px solid var(--ds-border); color: var(--ds-text); }
-.nx-call-people { display: flex; gap: 6px; }
+.nx-call-people { display: flex; flex-wrap: wrap; gap: 8px 6px; }
 .nx-call-who { display: grid; border-radius: 50%; outline: 3px solid transparent; outline-offset: 1px; transition: outline-color .12s; }
 .nx-call-who[data-testid]:not([data-connected]) { opacity: .5; }
 .nx-call-who[data-speaking] { outline-color: var(--ds-success, #16a34a); }

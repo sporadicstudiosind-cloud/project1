@@ -3,10 +3,18 @@ import { all, first, now, run } from './db';
 import { getSite } from './site-control';
 import { isStaff } from './permissions';
 
-// Voice calls (1.7), deliberately small: DMs and groups of any size, up to 4 people in a call. Audio goes browser to browser (WebRTC),
+// Voice calls (1.7), deliberately small: DMs and groups of any size, up to 8 people in a call (3 when someone is on a phone). Audio goes browser to browser (WebRTC),
 // always through Cloudflare's TURN relay so nobody in a call learns anyone's IP address. Nothing is recorded.
 // The hub (hub.ts) keeps who is in which call on the sockets themselves; this file has the checks and the relay login.
-export const CALL_MAX = 4;
+export const CALL_MAX = 8;
+/** Everyone sends sound to everyone, so a phone's battery and data only keep up in a small call. */
+export const CALL_MAX_PHONE = 3;
+/** Why this device cannot join a call that already has `count` people, or null. One phone in the call keeps it small. */
+export function callFull(count: number, phoneIn: boolean, onPhone: boolean): string | null {
+  if (count < (phoneIn || onPhone ? CALL_MAX_PHONE : CALL_MAX)) return null;
+  if (onPhone) return `Phones can only join calls of up to ${CALL_MAX_PHONE} people. Use a computer for bigger ones.`;
+  return phoneIn ? `Someone here is on a phone, so this call holds ${CALL_MAX_PHONE} people` : `This call is full (${CALL_MAX} people)`;
+}
 /** Relay logins outlive the client's 2 hour call limit by a little. */
 const RELAY_TTL = 2 * 3600 + 600;
 

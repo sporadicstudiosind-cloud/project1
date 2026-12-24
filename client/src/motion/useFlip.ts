@@ -39,8 +39,8 @@ export function useFlip(ref: RefObject<HTMLElement | null>, selector: string, or
       const dy = before.y - now.y
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], {
-        duration: 220,
-        easing: 'cubic-bezier(0.2, 0, 0, 1)',
+        duration: 340,
+        easing: 'cubic-bezier(.3, 1.2, .4, 1)',
       })
     })
   })

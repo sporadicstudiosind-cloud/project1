@@ -5,7 +5,15 @@ const now = () => Date.now();
 
 // Voice calls, mirroring worker/src/voice.ts + the hub. Who is in a call is kept on the sockets (socket.data.call).
 // Relay: TURN_KEY_ID / TURN_KEY_TOKEN. VOICE_DIRECT=1 (tests only) skips the relay, which would show peers' addresses.
-export const CALL_MAX = 4;
+export const CALL_MAX = 8;
+/** Everyone sends sound to everyone, so a phone's battery and data only keep up in a small call. */
+export const CALL_MAX_PHONE = 3;
+/** Why this device cannot join a call that already has `count` people, or null. One phone in the call keeps it small. */
+export function callFull(count, phoneIn, onPhone) {
+  if (count < (phoneIn || onPhone ? CALL_MAX_PHONE : CALL_MAX)) return null;
+  if (onPhone) return `Phones can only join calls of up to ${CALL_MAX_PHONE} people. Use a computer for bigger ones.`;
+  return phoneIn ? `Someone here is on a phone, so this call holds ${CALL_MAX_PHONE} people` : `This call is full (${CALL_MAX} people)`;
+}
 const direct = () => process.env.VOICE_DIRECT === '1';
 export const voiceConfigured = () => direct() || !!(process.env.TURN_KEY_ID && process.env.TURN_KEY_TOKEN);
 
@@ -43,9 +51,10 @@ const logged = new Map();
 export function attachVoice(io, socket, userId) {
   const inCall = (convId) => [...io.sockets.sockets.values()].filter((s) => s.data.call === convId);
   const users = (convId) => [...new Set(inCall(convId).map((s) => s.data.userId))];
+  const hasPhone = (convId) => inCall(convId).some((s) => s.data.callPhone);
   const announce = (convId) => {
     const ids = members.all(convId).map((m) => m.user_id);
-    for (const id of ids) io.to('user:' + id).emit('call:state', { conversationId: convId, users: users(convId) });
+    for (const id of ids) io.to('user:' + id).emit('call:state', { conversationId: convId, users: users(convId), phone: hasPhone(convId) });
     return ids;
   };
   const leave = (s, reason) => {
@@ -67,8 +76,10 @@ export function attachVoice(io, socket, userId) {
     for (const s of io.sockets.sockets.values()) if (s !== socket && s.data.userId === userId) leave(s, 'You joined from another tab');
     leave(socket);
     const peers = users(conversationId).filter((id) => id !== userId);
-    if (peers.length >= CALL_MAX) return fail(`This call is full (${CALL_MAX} people)`);
+    const full = callFull(peers.length, hasPhone(conversationId), data?.phone === true);
+    if (full) return fail(full);
     socket.data.call = conversationId;
+    socket.data.callPhone = data?.phone === true;
     socket.emit('call:joined', { conversationId, iceServers, peers, ...(direct() ? { direct: true } : {}) });
     const ids = announce(conversationId);
     if (peers.length || data?.rejoin) return;
@@ -99,10 +110,11 @@ export function attachVoice(io, socket, userId) {
   });
   socket.on('call:sync', () => {
     const active = {};
+    const phones = [];
     for (const id of new Set([...io.sockets.sockets.values()].map((s) => s.data.call).filter(Boolean))) {
-      if (members.all(id).some((m) => m.user_id === userId)) active[id] = users(id);
+      if (members.all(id).some((m) => m.user_id === userId)) { active[id] = users(id); if (hasPhone(id)) phones.push(id); }
     }
-    socket.emit('call:list', { active });
+    socket.emit('call:list', { active, phones });
   });
   socket.on('disconnect', () => leave(socket));
 }

@@ -16,7 +16,7 @@ import { SPECTATOR_KEY } from './spectate'; // ---- spectate ----
 // by spectate:join after a permission check. An in-memory index (convId → sockets), rebuilt from the attachments after
 // hibernation, lets send() forward a conversation's events to its spectators with no D1 query.
 
-type Attachment = { userId: number; staff: boolean; spectate?: number | null; call?: number | null; callAt?: number };
+type Attachment = { userId: number; staff: boolean; spectate?: number | null; call?: number | null; callAt?: number; phone?: boolean };
 const CALL_STALE_MS = 95_000; // three missed heartbeats
 /** Events forwarded to spectators of the conversation named by the payload's conversationId. */
 const SPECTATE_EVENTS = new Set(['message:new', 'message:updated', 'message:replies', 'message:votes', 'conversation:read', 'conversation:delivered']);
@@ -261,10 +261,13 @@ export class ChatHub extends DurableObject<Env> {
   private callUsers(convId: number, except?: WebSocket) {
     return [...new Set(this.inCall(convId, except).map((ws) => (ws.deserializeAttachment() as Attachment).userId))];
   }
+  private callPhone(convId: number, except?: WebSocket) {
+    return this.inCall(convId, except).some((ws) => !!(ws.deserializeAttachment() as Attachment).phone);
+  }
   private emitWs(ws: WebSocket, event: string, data: unknown) { this.sendRaw(ws, JSON.stringify({ event, data })); }
   private async announceCall(convId: number, except?: WebSocket) {
     const members = await all<{ user_id: number }>(this.env.DB, 'SELECT user_id FROM conversation_members WHERE conversation_id = ?', convId);
-    await this.send(members.map((m) => m.user_id), 'call:state', { conversationId: convId, users: this.callUsers(convId, except) });
+    await this.send(members.map((m) => m.user_id), 'call:state', { conversationId: convId, users: this.callUsers(convId, except), phone: this.callPhone(convId, except) });
     return members.map((m) => m.user_id);
   }
   /** Takes a socket out of its call; with `reason`, tells that client why. */
@@ -282,7 +285,7 @@ export class ChatHub extends DurableObject<Env> {
     if (!Number.isInteger(conversationId) || conversationId <= 0) return fail('Invalid chat');
     const g = await this.guard(userId, 'rx');
     if (!g.ok) return fail(g.error);
-    const { voiceBlock, relayServers, logCall, CALL_MAX } = await import('./voice');
+    const { voiceBlock, relayServers, logCall, callFull } = await import('./voice');
     const blocked = await voiceBlock(this.env, userId, conversationId);
     if (blocked) return fail(blocked);
     const iceServers = await relayServers(this.env);
@@ -294,8 +297,10 @@ export class ChatHub extends DurableObject<Env> {
     if ((ws.deserializeAttachment() as Attachment | null)?.call) await this.leaveCall(ws);
     // No awaits between the head count and taking the seat.
     const peers = this.callUsers(conversationId).filter((id) => id !== userId);
-    if (peers.length >= CALL_MAX) return fail(`This call is full (${CALL_MAX} people)`);
-    ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), call: conversationId, callAt: Date.now() } satisfies Attachment);
+    const phone = data?.phone === true;
+    const full = callFull(peers.length, this.callPhone(conversationId), phone);
+    if (full) return fail(full);
+    ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), call: conversationId, callAt: Date.now(), phone } satisfies Attachment);
     this.emitWs(ws, 'call:joined', { conversationId, iceServers, peers });
     const members = await this.announceCall(conversationId);
     if (peers.length || data?.rejoin) return;
@@ -334,8 +339,14 @@ export class ChatHub extends DurableObject<Env> {
     const ids = new Set<number>();
     for (const s of this.ctx.getWebSockets()) { const c = (s.deserializeAttachment() as Attachment | null)?.call; if (c) ids.add(c); }
     const active: Record<number, number[]> = {};
-    for (const id of ids) { const users = this.callUsers(id); if (users.length && await this.isMember(id, userId)) active[id] = users; }
-    this.emitWs(ws, 'call:list', { active });
+    const phones: number[] = [];
+    for (const id of ids) {
+      const users = this.callUsers(id);
+      if (!users.length || !(await this.isMember(id, userId))) continue;
+      active[id] = users;
+      if (this.callPhone(id)) phones.push(id);
+    }
+    this.emitWs(ws, 'call:list', { active, phones });
   }
 
   // ---- client messages ----
