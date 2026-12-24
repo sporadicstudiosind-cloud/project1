@@ -31,7 +31,6 @@ import { InviteSheet } from './shell/InviteSheet'
 import * as chatLater from './chat/later'
 import * as shellLater from './shell/later'
 import { BringGroup } from './shell/BringGroup'
-import { WATCH_EVENT, WatchPicker } from './shell/WatchPicker'
 import { NextSidebar } from './shell/Sidebar'
 import { CallBar, IncomingCall } from './shell/CallBar'
 import { TopBar } from './shell/TopBar'
@@ -55,7 +54,7 @@ const AdminApp = lazy(() =>
 )
 interface AdminProps { me: Me; onClose: () => void; initialUserId?: number; initialTab?: string }
 
-type NextDialog = Dialog | { kind: 'credits'; tab: CreditsTab } | { kind: 'watch'; member: { id: number; username: string; name: string } | null } | { kind: 'pinned' } | { kind: 'notifs' }
+type NextDialog = Dialog | { kind: 'credits'; tab: CreditsTab } | { kind: 'pinned' } | { kind: 'notifs' }
 
 /** 1.4's motion setting is Auto/Full/Lite per device; 1.5 adds MAX. A stored 'sc-motion' (or a user field) wins. */
 function motionTier(me: Me): 'lite' | 'full' | 'max' {
@@ -156,17 +155,6 @@ export default function NextApp({ me }: { me: Me }) {
     return () => window.removeEventListener(CREDITS_EVENT, on)
   }, [])
 
-  // Watch any chat: from the keyboard, a profile, the menu or Home, whatever is open.
-  const canWatch = can(me, 'view_conversations') && can(me, 'spectate_conversations')
-  useEffect(() => {
-    if (!canWatch) return
-    const on = (e: Event) => setDialog({ kind: 'watch', member: (e as CustomEvent).detail ?? null })
-    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') { e.preventDefault(); setDialog({ kind: 'watch', member: null }) } }
-    window.addEventListener(WATCH_EVENT, on)
-    window.addEventListener('keydown', key)
-    return () => { window.removeEventListener(WATCH_EVENT, on); window.removeEventListener('keydown', key) }
-  }, [canWatch])
-
   const infoOpen = usePanelState().open
   const infoWas = useRef(false)
   if (infoOpen) infoWas.current = true
@@ -244,7 +232,6 @@ export default function NextApp({ me }: { me: Me }) {
                   <HomeFeed me={me} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
                     if (a.kind === 'settings') openSettings(a.tab)
                     else if (a.kind === 'admin') setDialog({ kind: 'admin', tab: a.tab })
-                    else if (a.kind === 'watch') setDialog({ kind: 'watch', member: null })
                     else if (a.kind === 'notifs' && mobile) setPhoneTab('alerts')
                     else setDialog({ kind: a.kind })
                   }} />
@@ -270,7 +257,6 @@ export default function NextApp({ me }: { me: Me }) {
         {dialog?.kind === 'newDm' && <NewDmDialog onClose={close} />}
         {dialog?.kind === 'newGroup' && <NewGroupDialog onClose={close} />}
         {dialog?.kind === 'discover' && <DiscoverDialog onClose={close} />}
-        {dialog?.kind === 'watch' && <WatchPicker member={dialog.member} onClose={close} />}
         <InviteSheet me={me} nudge={dialog} open={dialog?.kind === 'invite' || dialog?.kind === 'credits'} startTab={dialog?.kind === 'credits' ? dialog.tab : 'invite'} onClose={close} />
         {dialog?.kind === 'search' && <SearchModal me={me} onClose={close} />}
         {dialog?.kind === 'saved' && <SavedDialog me={me} onClose={close} />}

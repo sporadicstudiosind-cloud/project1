@@ -509,7 +509,6 @@ function PersonPanel({ me, node, nodeById, edges, scores, types, window: w, onSe
       <div className="sg-panel-actions">
         <button ref={openBtn} type="button" className="btn small" data-testid="graph-open-profile" onClick={() => openProfile(id, openBtn.current!)}>Open profile</button>
         {onOpenUser && <button type="button" className="btn small ghost" data-testid="graph-open-admin" onClick={() => onOpenUser(id)}>Open in admin console</button>}
-        {watch && document.querySelector('.nx-root') && <button type="button" className="btn small ghost" data-testid="graph-watch" onClick={() => window.dispatchEvent(new CustomEvent('sillychat:watch-picker', { detail: { id, username: node.username, name: nameOf(node) } }))}>Watch their chats</button>}
         {watch && id !== me.id && <button type="button" className="btn small ghost" onClick={() => requestViewAs(id)}>View as them</button>}
         <button type="button" className="btn small ghost" data-testid="graph-find-route" onClick={onRoute}>Route to someone</button>
       </div>

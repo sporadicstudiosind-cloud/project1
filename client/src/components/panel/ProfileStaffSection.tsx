@@ -205,11 +205,6 @@ export function ProfileStaffSection({ user, me, onChanged, onClose }: Props) {
         )}
       </div>
       <div className="pc-staff-actions">
-        {can(me, 'view_conversations') && can(me, 'spectate_conversations') && document.querySelector('.nx-root') && (
-          <button type="button" className="btn ghost small" data-testid="staff-watch" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('sillychat:watch-picker', { detail: { id: user.id, username: user.username, name: user.displayName } })) }}>
-            Watch their chats
-          </button>
-        )}
         {can(me, 'spectate_conversations') && !viewAsActive() && (
           <button type="button" className="btn ghost small" data-testid="staff-viewas" onClick={() => { onClose(); requestViewAs(user.id) }}>
             View as {user.displayName}

@@ -1,5 +1,3 @@
-import { openWatchPicker } from './WatchPicker'
-import { can } from '../../components/admin/access'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement } from 'react'
 import { actions } from '../../actions'
 import { errorMessage } from '../../api'
@@ -431,7 +429,6 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
     { id: 'saved', label: 'Saved messages', icon: <BookmarkGlyph size={16} />, testid: 'saved-button', hidden: phone, onSelect: () => onDialog({ kind: 'saved' }) },
     { id: 'discover', label: 'Find people', icon: <Icon name="users" size={16} />, testid: 'discover-button', hidden: phone, onSelect: () => onDialog({ kind: 'discover' }) },
     { id: 'news', label: 'Announcements', hint: announceUnread ? 'New' : undefined, icon: <MegaphoneGlyph size={16} />, testid: 'announcements-button', hidden: phone, onSelect: () => onDialog({ kind: 'announcements' }) },
-    { id: 'watch', label: 'Watch a chat', hint: phone ? undefined : 'Ctrl+Shift+E', icon: <Icon name="eye" size={16} />, testid: 'watch-button', hidden: !(can(me, 'view_conversations') && can(me, 'spectate_conversations')), onSelect: () => openWatchPicker() },
     { id: 's', label: '', separator: true },
     { id: 'markall', label: 'Mark all as read', hint: unreadTotal > 0 ? String(unreadTotal) : undefined, icon: <Icon name="check" size={16} />, testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
     { id: 'folder', label: 'New category', icon: <Icon name="plus" size={16} />, testid: 'folder-new', onSelect: () => void newFolder() },

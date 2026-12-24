@@ -516,18 +516,3 @@ html[data-ultra][data-glass="off"] .nx-sidebar { background: var(--ds-surface); 
 .nx-info-danger { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--ds-space-5); padding-top: var(--ds-space-3); border-top: 1px solid var(--ds-border); }
 .nx-info-danger .ds-btn { color: var(--ds-danger); }
 
-/* Watch any chat */
-.ds-dialog:has(.nx-watch) { width: min(520px, calc(100vw - 32px)); max-width: none; box-sizing: border-box; }
-.nx-watch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.nx-watch-find { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border-radius: 14px; background: color-mix(in srgb, var(--ds-text) 7%, transparent); color: var(--ds-text-muted); }
-.nx-watch-find:focus-within { box-shadow: inset 0 0 0 2px var(--ds-focus); }
-@media (hover: none) { .nx-watch-keys { display: none; } }
-.nx-watch-find input { flex: 1; min-width: 0; height: 44px; border: 0 !important; outline: none !important; box-shadow: none !important; background: none !important; color: var(--ds-text); font: inherit; }
-.nx-watch .nx-link { justify-self: start; }
-.nx-watch-list { list-style: none; margin: 0; padding: 0; max-height: min(46vh, 420px); overflow-y: auto; display: grid; gap: 2px; }
-.nx-watch-list button { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 14px; background: none; color: var(--ds-text); font: inherit; text-align: left; cursor: pointer; }
-.nx-watch-list button:hover:not(:disabled), .nx-watch-list button:focus-visible { background: color-mix(in srgb, var(--ds-accent) 12%, transparent); outline: none; }
-.nx-watch-list button > span { flex: 1; min-width: 0; display: grid; }
-.nx-watch-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.nx-watch-list small, .nx-watch-list time { color: var(--ds-text-muted); font-size: var(--ds-text-sm); }
-.nx-watch-note { font-size: var(--ds-text-sm); margin: 0; }

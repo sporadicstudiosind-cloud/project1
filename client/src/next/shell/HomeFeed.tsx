@@ -54,7 +54,6 @@ export type HomeAction =
   | { kind: 'newDm' | 'newGroup' | 'discover' | 'invite' | 'search' | 'saved' | 'announcements' | 'notifs' }
   | { kind: 'settings'; tab?: 'profile' | 'appearance' | 'notifications' | 'privacy' | 'account' }
   | { kind: 'admin'; tab?: string }
-  | { kind: 'watch' }
 
 interface WidgetDef { id: string; label: string; icon: IconName | 'megaphone'; staff?: boolean; show?: (me: Me) => boolean; action: HomeAction }
 const WIDGETS: WidgetDef[] = [
@@ -74,7 +73,6 @@ const WIDGETS: WidgetDef[] = [
   { id: 'reports', label: 'Reports', icon: 'flag', staff: true, show: (m) => can(m, 'review_flags'), action: { kind: 'admin', tab: 'moderation' } },
   { id: 'people', label: 'People', icon: 'users', staff: true, show: (m) => can(m, 'view_users'), action: { kind: 'admin', tab: 'users' } },
   { id: 'chats', label: 'All chats', icon: 'eye', staff: true, show: (m) => can(m, 'view_conversations'), action: { kind: 'admin', tab: 'conversations' } },
-  { id: 'watch', label: 'Watch a chat', icon: 'eye', staff: true, show: (m) => can(m, 'view_conversations') && can(m, 'spectate_conversations'), action: { kind: 'watch' } },
   { id: 'site', label: 'Site controls', icon: 'settings', staff: true, show: (m) => can(m, 'manage_settings'), action: { kind: 'admin', tab: 'site' } },
   { id: 'usage', label: 'DB usage', icon: 'clock', staff: true, show: (m) => can(m, 'view_system'), action: { kind: 'admin', tab: 'system' } },
 ]
