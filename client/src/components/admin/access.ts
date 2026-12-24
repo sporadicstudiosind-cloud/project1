@@ -94,6 +94,12 @@ export function canActOn(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[]
   return outranks(me.role, target.role) || (!!me.customRoles?.length && target.role === 'user')
 }
 
+/** Staff powers over a message: the permission, plus the author ranking below you (your own and the owner's reach aside). */
+export function canModerate(me: Pick<Me, 'id' | 'role' | 'permissions'> & { customRoles?: unknown[] }, author: { id: number; role?: UserRole } | null | undefined, key: string): boolean {
+  if (!can(me, key)) return false
+  return me.role === 'owner' || !author || author.id === me.id || canActOn(me, { id: author.id, role: author.role ?? 'user' })
+}
+
 /** Explanation for a target the actor may not act on, or null when allowed. */
 export function hierarchyReason(me: Pick<Me, 'id' | 'role'> & { customRoles?: unknown[] }, target: { id: number; role: UserRole }): string | null {
   if (me.id === target.id) return 'You cannot do this to your own account here.'

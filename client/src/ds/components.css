@@ -204,6 +204,7 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); resize: vertic
 .ds-overlay--sheet-right { justify-items: end; }
 .ds-overlay--sheet-left { justify-items: start; }
 .ds-sheet { display: flex; flex-direction: column; color: var(--ds-text); box-shadow: var(--ds-shadow-3); overflow: auto; padding: var(--ds-space-5); }
+.ds-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--ds-space-4); }
 .ds-sheet--bottom { width: 100%; max-height: 88dvh; border-radius: var(--ds-radius-4) var(--ds-radius-4) 0 0; animation: ds-slide-bottom var(--ds-dur-slow) var(--ds-ease-emphasized); padding-bottom: max(var(--ds-space-5), env(safe-area-inset-bottom)); }
 .ds-sheet--right { height: 100%; width: min(420px, 92vw); border-radius: var(--ds-radius-4) 0 0 var(--ds-radius-4); animation: ds-slide-right var(--ds-dur-slow) var(--ds-ease-emphasized); }
 .ds-sheet--left { height: 100%; width: min(420px, 92vw); border-radius: 0 var(--ds-radius-4) var(--ds-radius-4) 0; animation: ds-slide-left var(--ds-dur-slow) var(--ds-ease-emphasized); }

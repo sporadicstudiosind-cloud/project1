@@ -1,3 +1,4 @@
+import { useBackLayer } from '../../backstack'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Badge, Button, Dialog, Icon, IconButton, Sheet, ToastProvider, type IconName } from '../../ds'
 import { can } from '../../components/admin/access'
@@ -189,6 +190,7 @@ export default function AdminApp({ me, onClose, initialUserId, initialTab }: Adm
   const openUser = useCallback((id: number) => { if (canDrawer) setDrawerUser(id) }, [canDrawer])
   const openChat = useCallback((id: number) => { setFocusConv(id); show('conversations') }, [show])
   const requestClose = () => guard(onClose)
+  useBackLayer(true, requestClose)
 
   const ctx: Ctx = {
     me, openUser, openChat, go, hasKey, openFlags,

@@ -5,7 +5,7 @@ import { errorMessage } from '../../api'
 import { selection, useSelection } from '../../selection'
 import type { Me, Message } from '../../types'
 import { toast } from '../../ui'
-import { can } from '../admin/access'
+import { canModerate } from '../admin/access'
 import { confirmDelete } from './MessageMenu'
 
 /** Replaces the composer while selecting: "N selected · Delete · Cancel". Deletes own messages normally, others as staff. */
@@ -13,8 +13,7 @@ export function SelectionBar({ convId, items, me, staffOnly = false }: { convId:
   const sel = useSelection()
   const [busy, setBusy] = useState(false)
   useEffect(() => () => selection.clear(), [convId])
-  const staff = can(me, 'delete_messages')
-  const targets = items.filter((m) => sel.ids.has(m.id) && m.id > 0 && !m.deleted && ((!staffOnly && m.userId === me.id) || staff))
+  const targets = items.filter((m) => sel.ids.has(m.id) && m.id > 0 && !m.deleted && ((!staffOnly && m.userId === me.id) || canModerate(me, m.author, 'delete_messages')))
 
   const del = async () => {
     if (!targets.length || !(await confirmDelete())) return

@@ -15,7 +15,7 @@ interface Props {
   spectating: boolean
   collapsed: boolean
   mobile: boolean
-  onMenu: () => void
+  onBack: () => void
   onExpand: () => void
   onSearch: () => void
   onPinned: () => void
@@ -33,11 +33,14 @@ function Wallet({ compact }: { compact?: boolean }) {
 }
 
 /** Floating global top bar. Blends with the chat header: avatar, name, members online, search-in-chat, pinned count. */
-export function TopBar({ me, conv, spectating, collapsed, mobile, onMenu, onExpand, onSearch, onPinned, onExitSpectate, blocked, staff, onDialog }: Props) {
+export function TopBar({ me, conv, spectating, collapsed, mobile, onBack, onExpand, onSearch, onPinned, onExitSpectate, blocked, staff, onDialog }: Props) {
   const state = useAppState()
-  const lead = mobile ? (
-    <IconButton label="Open chats" className="nx-top-lead" data-testid="nav-open" onClick={onMenu}><Icon name="menu" size={20} /></IconButton>
-  ) : collapsed ? (
+  const waiting = mobile && conv ? Object.values(state.conversations).filter((c) => c.id !== conv.id && c.unreadCount > 0 && !c.muted && !c.archived).length : 0
+  const lead = mobile ? (conv ? (
+    <IconButton label={waiting ? `Back, ${waiting} unread chats` : 'Back'} className="nx-top-lead nx-back" data-testid="nav-back" onClick={onBack}>
+      <Icon name="chevron-left" size={26} />{waiting > 0 && <span className="nx-back-n" aria-hidden="true">{waiting > 99 ? '99+' : waiting}</span>}
+    </IconButton>
+  ) : null) : collapsed ? (
     <IconButton label="Show sidebar" className="nx-top-lead" data-testid="sidebar-expand" onClick={onExpand}><Icon name="chevron-right" size={20} /></IconButton>
   ) : null
 

@@ -18,13 +18,8 @@ const STATUS: { value: UserStatus; label: string }[] = [
 
 interface Props { me: Me; onSettings: (tab?: 'profile') => void; onNotifs: () => void }
 
-/** Floating glass bar at the bottom of the sidebar: avatar + status picker, bell, settings gear. */
-export function UserBar({ me, onSettings, onNotifs }: Props) {
-  const unread = useUnreadNotifs()
-  const [menu, setMenu] = useState<HTMLElement | null>(null)
-  const cs = activeCustomStatus(me)
-  const st = presenceState({ online: me.status !== 'invisible', status: me.status }) as 'online' | 'away' | 'dnd' | 'offline'
-
+/** Your status choices; `onCustom` opens the profile settings, where the custom status lives. */
+function statusItems(me: Me, onCustom: () => void): MenuItemDef[] {
   const setStatus = async (status: UserStatus) => {
     if (status === me.status) return
     try {
@@ -32,11 +27,34 @@ export function UserBar({ me, onSettings, onNotifs }: Props) {
       actions.applyUser(user)
     } catch (e) { toast.error(errorMessage(e)) }
   }
-  const items: MenuItemDef[] = [
+  return [
     ...STATUS.map((s): MenuItemDef => ({ id: s.value, label: s.label, checked: me.status === s.value, testid: `status-${s.value}`, onSelect: () => void setStatus(s.value) })),
     { id: 's', label: '', separator: true },
-    { id: 'custom', label: cs ? 'Edit custom status' : 'Set custom status', icon: <Icon name="smile" size={16} />, testid: 'me-set-status', onSelect: () => onSettings('profile') },
+    { id: 'custom', label: activeCustomStatus(me) ? 'Edit custom status' : 'Set custom status', icon: <Icon name="smile" size={16} />, testid: 'me-set-status', onSelect: onCustom },
   ]
+}
+
+/** Phones (You page): the current status as a button. */
+export function StatusButton({ me, onCustom }: { me: Me; onCustom: () => void }) {
+  const [menu, setMenu] = useState<HTMLElement | null>(null)
+  return (
+    <>
+      <button type="button" className="nx-you-act" aria-haspopup="menu" aria-expanded={menu !== null} data-testid="status-picker" onClick={(e) => setMenu(e.currentTarget)}>
+        <i className="nx-you-dot" data-status={me.status} aria-hidden="true" />{STATUS.find((s) => s.value === me.status)?.label ?? 'Online'}<Icon name="chevron-down" size={14} />
+      </button>
+      {menu && <FloatMenu anchor={menu} onClose={() => setMenu(null)} label="Status" items={statusItems(me, onCustom)} />}
+    </>
+  )
+}
+
+/** Floating glass bar at the bottom of the sidebar: avatar + status picker, bell, settings gear. */
+export function UserBar({ me, onSettings, onNotifs }: Props) {
+  const unread = useUnreadNotifs()
+  const [menu, setMenu] = useState<HTMLElement | null>(null)
+  const cs = activeCustomStatus(me)
+  const st = presenceState({ online: me.status !== 'invisible', status: me.status }) as 'online' | 'away' | 'dnd' | 'offline'
+
+  const items = statusItems(me, () => onSettings('profile'))
 
   return (
     <div className="nx-userbar ds-glass" data-testid="me-card">

@@ -11,7 +11,7 @@ for (const [name, w, h] of [['desktop', 1280, 800], ['phone', 390, 844]] as cons
     const shot = async (n: string) => { if (process.env.SHOTS) { await pg.waitForTimeout(500); await pg.screenshot({ path: `${process.env.SHOTS}/bring-${name}-${n}.png` }); } };
     await pg.route('**/api/push/key', (r) => r.fulfill({ json: { enabled: true, publicKey: 'x' } }));
     await login(pg, ADMIN_USERNAME, ADMIN_PASSWORD); await shot('home');
-    if (name === 'phone') { await pg.getByTestId('nav-open').click(); } { await pg.getByTestId('new-menu').click(); await pg.getByTestId('bring-button').click(); }
+    await pg.getByTestId('new-menu').click(); await pg.getByTestId('bring-button').click();
     const group = `Lunch ${uniq()}`;
     await pg.getByTestId('bring-name').fill(group); await pg.getByTestId('bring-create').click();
     await expect(pg.getByTestId('bring-message')).toContainText(group); await expect(pg.getByTestId('bring-message')).toContainText('?g='); await shot('link');

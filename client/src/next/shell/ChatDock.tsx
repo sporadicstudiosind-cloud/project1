@@ -23,13 +23,16 @@ export function ChatActions({ conv, meId, blocked, staff, mobile, onDialog, onPi
       <CallButton conv={conv} />
       {!mobile && isGroup && b('add-people', 'Add people', <AddPersonGlyph size={20} />, openAddPeople)}
       {pins > 0 && b('pinned-count', `Pinned messages, ${pins}`, <Icon name="pin" size={20} />, onPinned, <span className="nx-pin-badge"><Badge kind="soft">{pins}</Badge></span>)}
-      {b('chat-search', 'Search messages', <Icon name="search" size={20} />, () => onDialog({ kind: 'search' }))}
+      {!mobile && b('chat-search', 'Search messages', <Icon name="search" size={20} />, () => onDialog({ kind: 'search' }))}
       {/* Phones: tapping the chat name opens the details. */}
       {!mobile && b('panel-toggle', panel.open ? 'Hide details' : 'Chat details', <InfoGlyph size={20} />, () => togglePanel(), undefined, panel.open)}
       <IconButton label="More" data-testid="chat-menu" className="nx-act" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m ? null : el)) }}><Icon name="more" size={20} /></IconButton>
       {menu && <ConvMenuFloat anchor={menu} onClose={() => setMenu(null)} conv={conv} meId={meId} blocked={blocked} staff={staff} variant="header"
         onDetails={() => openPanel('info')} onGroupSettings={isGroup ? () => onDialog({ kind: 'group', conversationId: conv.id }) : undefined}
-        extra={mobile && isGroup ? [{ id: 'add', label: 'Add people', icon: <AddPersonGlyph size={16} />, testid: 'conv-add-people', onSelect: openAddPeople }] : undefined} />}
+        extra={mobile ? [
+          { id: 'find', label: 'Search messages', icon: <Icon name="search" size={16} />, testid: 'chat-search', onSelect: () => onDialog({ kind: 'search' }) },
+          { id: 'add', label: 'Add people', icon: <AddPersonGlyph size={16} />, testid: 'conv-add-people', hidden: !isGroup, onSelect: openAddPeople },
+        ] : undefined} />}
     </div>
   )
 }

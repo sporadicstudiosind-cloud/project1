@@ -18,7 +18,7 @@ test('items, market and send effects', async ({ browser }) => {
   const id = (await call(b, 'GET', '/auth/me')).body.user.id as number;
   const conv = (await call(a, 'POST', '/conversations', { type: 'dm', userId: id })).body.conversation;
   for (const t of ['one', 'two banana', 'three hats', 'four trains', 'five clouds']) expect((await call(b, 'POST', `/conversations/${conv.id}/messages`, { body: t })).status).toBe(201);
-  await b.reload();
+  await b.reload(); await b.getByTestId('tab-home').click();
   await expect(b.getByTestId('find-card')).toContainText('1 item to pick up'); await b.waitForTimeout(500); await shot(b, 'loot-home');
   await b.getByTestId('find-claim').click(); await expect(b.getByText(/You found/)).toBeVisible();
   await b.getByTestId('find-card').getByRole('button').first().click();
@@ -42,7 +42,7 @@ test('items, market and send effects', async ({ browser }) => {
   await a.getByTestId('fx-confetti').click();
   await expect(a.locator('.nx-msg[data-sendfx="confetti"]', { hasText: 'surprise' })).toBeVisible(); await a.waitForTimeout(250); await shot(a, 'fx-sent');
   await expect(a.getByTestId('schedule-wheel')).toHaveCount(0);
-  await b.reload(); await b.locator('.nx-feed').getByText('surprise').first().click();
+  await b.reload(); await b.getByTestId('conversation-item').getByText('surprise').first().click();
   await hold(b, 'quiet'); await b.waitForTimeout(300); await shot(b, 'fx-phone');
   await expect(b.getByTestId('fx-slam')).toHaveAttribute('data-locked', '');
   await b.getByTestId('fx-gentle').click(); await expect(a.locator('.nx-msg[data-sendfx="gentle"]', { hasText: 'quiet' })).toBeVisible();

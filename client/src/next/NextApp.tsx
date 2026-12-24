@@ -2,7 +2,6 @@ import { ResizeEdge, useWidth } from '../ds/resize'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { otherMember, type SidebarTab } from '../conv'
 import { useAppState } from '../hooks'
-import { actions } from '../actions'
 import { useFlagBadge } from '../modstate'
 import { getEffectsPref } from '../motion'
 import { SPECTATE_EVENT, startSpectate, stopSpectate, type SpectateRequest } from '../spectate'
@@ -39,10 +38,13 @@ import { CallBar, IncomingCall } from './shell/CallBar'
 import { TopBar } from './shell/TopBar'
 import { HomeFeed } from './shell/HomeFeed'
 import { UserBar } from './shell/UserBar'
+import { AlertsPage, leaveChat, PhoneTabs, YouPage, type PhoneTab } from './shell/PhoneShell'
+import { isPhone, usePhoneKeyboard } from '../backstack'
 import { useApplyTheme, storedThemeId, loadThemeState, themeGate, maxGate, storedUltra, applyUltra, applyMotion } from './themes'
 import './shell/shell.css'
 import './legacy-skin.css'
 import './glass.css'
+import './phone.css'
 
 // The admin app is another agent's file; accept a default or a named export.
 const AdminApp = lazy(() =>
@@ -75,7 +77,16 @@ export default function NextApp({ me }: { me: Me }) {
   const [tab, setTab] = useState<SidebarTab>(readStoredTab)
   const [dialog, setDialog] = useState<NextDialog | null>(null)
   const [settings, setSettings] = useState<{ tab: SettingsTab; seq: number } | null>(null)
-  const [navOpen, setNavOpen] = useState(false)
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('chats')
+  usePhoneKeyboard(mobile)
+  // Phones open on Chats. Someone with no chats of their own yet starts on Home instead: the welcome, who invited them, what to do.
+  const startSet = useRef(false)
+  useEffect(() => {
+    const all = Object.values(state.conversations)
+    if (startSet.current || !all.length) return
+    startSet.current = true
+    if (!all.some((c) => !c.isGlobal)) setPhoneTab('home')
+  }, [state.conversations])
 
   const spectateConv = state.spectate?.conversation
   const active = spectateConv ?? (state.activeId !== null ? state.conversations[state.activeId] : undefined)
@@ -103,7 +114,11 @@ export default function NextApp({ me }: { me: Me }) {
     }, () => undefined)
   }, [])
 
-  const openSettings = useCallback((t?: SettingsTab) => setSettings((p) => ({ tab: t ?? 'profile', seq: (p?.seq ?? 0) + 1 })), [])
+  const openSettings = useCallback((t?: SettingsTab) => {
+    // Phones: settings are a list on the You page; only a named section opens as a page of its own.
+    if (!t && isPhone()) { setPhoneTab('you'); leaveChat(); return }
+    setSettings((p) => ({ tab: t ?? 'profile', seq: (p?.seq ?? 0) + 1 }))
+  }, [])
   useSettingsEvents(openSettings)
 
   useEffect(() => {
@@ -123,7 +138,7 @@ export default function NextApp({ me }: { me: Me }) {
     const onSpectate = (e: Event) => {
       const d = (e as CustomEvent<SpectateRequest>).detail
       if (!d?.conversationId) return
-      setDialog(null); setNavOpen(false)
+      setDialog(null)
       startSpectate(d.conversationId, d.reason).catch((err) => toast.error(errorMessage(err)))
     }
     // View-as is started by App (always mounted); here it only closes the 1.5 dialog.
@@ -134,13 +149,10 @@ export default function NextApp({ me }: { me: Me }) {
   }, [])
 
   useEffect(() => {
-    const on = (e: Event) => { setSettings(null); setNavOpen(false); setDialog({ kind: 'credits', tab: (e as CustomEvent<CreditsTab>).detail }) }
+    const on = (e: Event) => { setSettings(null); setDialog({ kind: 'credits', tab: (e as CustomEvent<CreditsTab>).detail }) }
     window.addEventListener(CREDITS_EVENT, on)
     return () => window.removeEventListener(CREDITS_EVENT, on)
   }, [])
-
-  // A chat change closes the mobile slide-over.
-  useEffect(() => setNavOpen(false), [state.activeId])
 
   const onDialog = useCallback((d: Dialog) => {
     if (d.kind === 'settings') openSettings()
@@ -149,6 +161,7 @@ export default function NextApp({ me }: { me: Me }) {
   const close = () => setDialog(null)
 
   const other = active && active.type === 'dm' ? otherMember(active, me.id) : undefined
+  const view = !mobile ? undefined : active ? 'chat' : phoneTab
   const blocked = other ? state.blockedIds.includes(other.id) : false
   const showAdmin = hasConsoleSections(me)
 
@@ -165,19 +178,20 @@ export default function NextApp({ me }: { me: Me }) {
       <div className="nx-root ds-root" data-collapsed={collapsed ? '' : undefined} data-mobile={mobile ? '' : undefined} style={sideW && !mobile ? { ['--nx-side' as string]: `${sideW}px` } : undefined}>
         <AnnouncementBanner />
         <ViewAsBanner />
-        <div className="nx-shell">
-          {mobile && navOpen && <div className="nx-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />}
-          <div className={`nx-nav${mobile ? ' is-drawer' : ''}${navOpen ? ' is-open' : ''}`}>
+        <div className="nx-shell" data-view={view}>
+          <div className={`nx-nav${mobile ? ' is-page' : ''}`} inert={mobile && view !== 'chats'}>
             <div className="nx-sidebar" data-collapsed={collapsed ? '' : undefined} inert={collapsed}>
-              <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => setNavOpen(false)}
-                onHome={() => { void actions.openConversation(null); setNavOpen(false) }} homeActive={!active}
-                showAdmin={showAdmin} adminCount={can(me, 'review_flags') ? flags : 0} onAdmin={() => { setDialog({ kind: 'admin' }); setNavOpen(false) }} />
+              <NextSidebar me={me} tab={tab} onTab={setTab} onDialog={onDialog} onOpened={() => undefined} phone={mobile}
+                onHome={leaveChat} homeActive={!active}
+                showAdmin={showAdmin} adminCount={can(me, 'review_flags') ? flags : 0} onAdmin={() => setDialog({ kind: 'admin' })} />
               {!mobile && !collapsed && <ResizeEdge edge="right" className="nx-side-edge" label="Resize chat list" measure={() => sideW ?? 312} onWidth={setSideW} />}
-              <UserBar me={me} onSettings={(t) => openSettings(t)} onNotifs={() => setDialog({ kind: 'notifs' })} />
+              {!mobile && <UserBar me={me} onSettings={(t) => openSettings(t)} onNotifs={() => setDialog({ kind: 'notifs' })} />}
             </div>
           </div>
 
-          <main className="nx-main">
+          {view === 'alerts' && <AlertsPage />}
+          {view === 'you' && <YouPage me={me} onSettings={openSettings} onDialog={onDialog} />}
+          {(!mobile || view === 'chat' || view === 'home') && <main className="nx-main">
             <div className="nx-slide" data-slide={slide === 0 ? undefined : slide % 2 ? 'a' : 'b'} data-dir={collapsed ? 'out' : 'in'}>
               <TopBar
                 me={me}
@@ -185,7 +199,7 @@ export default function NextApp({ me }: { me: Me }) {
                 spectating={!!spectateConv}
                 collapsed={collapsed}
                 mobile={mobile}
-                onMenu={() => setNavOpen(true)}
+                onBack={() => { if (spectateConv) stopSpectate(); leaveChat() }}
                 onExpand={() => setCollapsed(false)}
                 onSearch={() => setDialog({ kind: 'search' })}
                 onPinned={() => setDialog({ kind: 'pinned' })}
@@ -199,15 +213,18 @@ export default function NextApp({ me }: { me: Me }) {
                 {active ? (
                   <ChatPane key={active.id} conversationId={active.id} />
                 ) : (
-                  <HomeFeed me={me} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
+                  <HomeFeed me={me} phone={mobile} flagCount={can(me, 'review_flags') ? flags : 0} onAction={(a) => {
                     if (a.kind === 'settings') openSettings(a.tab)
                     else if (a.kind === 'admin') setDialog({ kind: 'admin', tab: a.tab })
+                    else if (a.kind === 'notifs' && mobile) setPhoneTab('alerts')
                     else setDialog({ kind: a.kind })
                   }} />
                 )}
               </div>
             </div>
-          </main>
+          </main>}
+          {mobile && view !== 'chat' && view !== 'home' && <CallBar me={me} />}
+          {mobile && view !== 'chat' && <PhoneTabs me={me} tab={phoneTab} onTab={setPhoneTab} />}
         </div>
 
         {active && !spectateConv && (

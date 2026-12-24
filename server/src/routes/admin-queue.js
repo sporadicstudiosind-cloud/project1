@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
 import { requirePerm, HttpError } from '../middleware.js';
-import { can, canActOn, basePermissions, customRoleOutranks, isOwner } from '../permissions.js';
+import { can, canActOn, isOwner } from '../permissions.js';
 import { toPublicUser } from '../serialize.js';
 import { serializeFlag } from '../moderation.js';
 import { spectateBlock } from '../spectate.js';
@@ -61,9 +61,9 @@ function parseQuery(query) {
   return r.data;
 }
 
-/** Message actions through a custom-role-only permission reach only authors that custom role outranks (admin.js assertMessageReach). */
+/** admin.js assertMessageReach: the author ranks below you, or it is your own message (never your own report). */
 const messageReach = (actor, author, perm) =>
-  basePermissions(actor).includes(perm) || !author || author.id === actor.id || customRoleOutranks(actor, author);
+  isOwner(actor) || !author || (author.id === actor.id ? perm !== 'review_flags' : canActOn(actor, author, perm));
 
 /** What the viewer may do from the queue to this author's items. Mirrors the checks of each action endpoint. */
 export function queueActions(actor, author) {

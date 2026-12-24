@@ -12,7 +12,7 @@ test('voice call between two people', async ({ browser }) => {
     const pg = await (await browser.newContext({ viewport, permissions: ['microphone'], storageState: { cookies: [], origins: [] } })).newPage();
     pg.on('pageerror', (e) => errors.push(String(e)));
     await login(pg, name, PASSWORD);
-    await expect(pg.getByTestId('home-feed')).toBeVisible();
+    await expect(pg.getByTestId('conversation-list').or(pg.getByTestId('home-feed')).first()).toBeVisible();
     return pg;
   };
   const [n1, n2] = [usernameFor('va', uniq()), usernameFor('vb', uniq())];
@@ -24,7 +24,7 @@ test('voice call between two people', async ({ browser }) => {
   const bId = await b.evaluate(async () => (await (await fetch('/api/auth/me')).json()).user.id);
   const convId = await a.evaluate(async (id) => (await (await fetch('/api/conversations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'dm', userId: id }) })).json()).conversation?.id, bId);
   expect(convId).toBeTruthy();
-  await a.reload(); await b.reload(); await expect(b.getByTestId('home-feed')).toBeVisible();
+  await a.reload(); await b.reload(); await expect(b.getByTestId('tab-chats')).toHaveAttribute('aria-current', 'page');
   await a.locator('.nx-convs').getByText('Vic').first().click();
   await a.getByTestId('call-start').click();
   await expect(b.getByTestId('call-ring')).toContainText('Vera'); await shot(b, 'voice-ring');
@@ -35,6 +35,11 @@ test('voice call between two people', async ({ browser }) => {
   await expect(a.getByTestId('message-list')).toContainText('started a voice call');
   expect((await a.getByTestId('call-bar').boundingBox())!.height).toBeLessThan(80);
   await shot(a, 'voice-desktop'); await shot(b, 'voice-phone');
+  // Back to the tabs mid-call: the strip comes along and the call goes on.
+  await b.getByTestId('nav-back').click(); await expect(b.getByTestId('tab-chats')).toBeVisible();
+  for (const t of ['you', 'home', 'chats']) { await b.getByTestId(`tab-${t}`).click(); await expect(b.getByTestId('call-bar')).toHaveCount(1); }
+  await b.waitForTimeout(300); await shot(b, 'voice-phone-tabs'); await expect(b.locator('.nx-call-who[data-connected]')).toHaveCount(1);
+  await b.locator('.nx-call-title').click(); await expect(b.getByTestId('chat-header')).toContainText('Vera');
   await b.getByTestId('call-mute').click();
   await expect(a.locator('.nx-call-who[data-connected][data-speaking]')).toHaveCount(0);
   await a.waitForTimeout(2000); await expect(a.locator('.nx-call-who[data-connected][data-speaking]')).toHaveCount(0);

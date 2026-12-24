@@ -14,7 +14,7 @@ import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js
 import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms, resyncSpectators } from '../socket.js';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
-  mergeRolePermissions, basePermissions, customRoleOutranks, canViewStaffInfo,
+  mergeRolePermissions, canViewStaffInfo,
 } from '../permissions.js';
 import customRolesRouter from './custom-roles.js';
 import nameHoldsRouter from './name-holds.js'; // ---- name holds ----
@@ -246,13 +246,18 @@ function assertCanActOn(actor, target, perm) {
 }
 
 /**
- * Message actions (delete/hide/flag review) through a custom-role-only permission reach only messages by the actor or
- * by people that custom role outranks. Base-role holders keep their existing reach.
+ * Message actions (delete/hide/flag review) follow the same hierarchy as account actions: the author must rank below the
+ * actor (admins cannot touch each other's or the owner's messages). Your own messages are fine, but nobody except the
+ * owner reviews a report about themselves. Messages of removed accounts stay reachable.
  */
 function assertMessageReach(actor, authorId, perm) {
-  if (basePermissions(actor).includes(perm) || authorId == null || authorId === actor.id) return;
+  if (isOwner(actor) || authorId == null) return;
+  if (authorId === actor.id) {
+    if (perm === 'review_flags') throw new HttpError(403, 'Someone above you reviews reports about you');
+    return;
+  }
   const author = userRow(authorId);
-  if (author && !customRoleOutranks(actor, author)) throw new HttpError(403, 'You cannot act on this user');
+  if (author) assertCanActOn(actor, author, perm);
 }
 
 /**

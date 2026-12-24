@@ -12,7 +12,7 @@ import { setPinned } from '../../featureActions'
 import { EmojiGlyph } from '../../customEmoji'
 import { quickReactions, recordEmojiUse } from '../../lib/frecency'
 import type { Attachment, Conversation, Me, Message } from '../../types'
-import { can, isStaff } from '../../components/admin/access'
+import { canModerate, isStaff } from '../../components/admin/access'
 import { AudioPlayer } from '../../components/AudioPlayer'
 import { UserLink } from '../../components/UserLink'
 import { VerifiedTick } from '../../components/VerifiedTick'
@@ -146,7 +146,7 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   const hiddenForMe = !!msg.moderation?.hidden && !isAdmin && !mine
   const gone = !!msg.deleted || hiddenForMe
   const canChange = mine && !msg.deleted && !pending && !failed && !readOnly
-  const hasActions = (!msg.deleted || can(me, 'delete_messages')) && !pending && !failed && !editing && !ghost
+  const hasActions = (!msg.deleted || canModerate(me, msg.author, 'delete_messages')) && !pending && !failed && !editing && !ghost
   const canPin = canPinIn(conv) && !readOnly
 
   // Ghost detection: ds BubbleGroup renders children twice (goo background layer + crisp layer).
@@ -363,14 +363,14 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
   )
 
   const items: { id: MenuAction; label: string; icon?: ReactNode; danger?: boolean; hide?: boolean; more?: boolean }[] = msg.deleted
-    ? [{ id: 'purge', label: 'Delete permanently', icon: <Icon name="trash" size={16} />, danger: true, hide: !(msg.id > 0 && can(me, 'delete_messages')) }]
+    ? [{ id: 'purge', label: 'Delete permanently', icon: <Icon name="trash" size={16} />, danger: true, hide: !(msg.id > 0 && canModerate(me, msg.author, 'delete_messages')) }]
     : readOnly
       ? [
           { id: 'copy', label: 'Copy text', hide: !msg.body.trim() },
           { id: 'reactions', label: 'Who reacted', icon: <Icon name="smile" size={16} />, hide: msg.reactions.length === 0 },
-          { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: !can(me, 'hide_messages') },
-          { id: 'delete', label: 'Delete (staff)', icon: <Icon name="trash" size={16} />, danger: true, hide: !can(me, 'delete_messages') },
-          { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} />, hide: !can(me, 'delete_messages') },
+          { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: !canModerate(me, msg.author, 'hide_messages') },
+          { id: 'delete', label: 'Delete (staff)', icon: <Icon name="trash" size={16} />, danger: true, hide: !canModerate(me, msg.author, 'delete_messages') },
+          { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} />, hide: !canModerate(me, msg.author, 'delete_messages') },
         ]
       : [
           { id: 'reply', label: 'Reply', icon: <Icon name="reply" size={16} /> },
@@ -386,8 +386,8 @@ function MessageRowImpl({ msg, first, position, me, conv, onReply, quoted, live,
           { id: 'replies', label: `View ${msg.replyCount ?? 0} ${(msg.replyCount ?? 0) === 1 ? 'Reply' : 'Replies'}`, icon: <Icon name="chat" size={16} />, hide: !(msg.replyCount ?? 0), more: true },
           { id: 'reactions', label: 'Who reacted', icon: <Icon name="smile" size={16} />, hide: msg.reactions.length === 0, more: true },
           { id: 'select', label: 'Select…', icon: <Icon name="check" size={16} />, more: true },
-          { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: mine || !can(me, 'hide_messages'), more: true },
-          { id: 'delete', label: mine ? 'Delete' : 'Delete (staff)', icon: <Icon name="trash" size={16} />, danger: true, hide: !mine && !can(me, 'delete_messages') },
+          { id: 'hide', label: msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', icon: <Icon name="eye" size={16} />, hide: mine || !canModerate(me, msg.author, 'hide_messages'), more: true },
+          { id: 'delete', label: mine ? 'Delete' : 'Delete (staff)', icon: <Icon name="trash" size={16} />, danger: true, hide: !mine && !canModerate(me, msg.author, 'delete_messages') },
           { id: 'report', label: 'Report', icon: <Icon name="flag" size={16} />, danger: true, hide: mine || conv.globalKind === 'court' },
         ]
   // The menu opens on what people use daily; the rest sits behind "More".

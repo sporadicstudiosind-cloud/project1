@@ -1,3 +1,4 @@
+import { isPhone, useBackLayer } from '../backstack'
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from 'react'
 import { Portal, cx, useDismiss, useFocusTrap, useScrollLock } from './util'
 import { Button, IconButton } from './controls'
@@ -22,6 +23,7 @@ export function Popover({ trigger, children, placement = 'bottom-start', role = 
   const set = useCallback((v: boolean) => { setInner(v); onOpenChange?.(v) }, [onOpenChange])
   const wrap = useRef<HTMLDivElement>(null)
   useDismiss(wrap, open, () => set(false))
+  useBackLayer(open, () => set(false))
   const close = () => set(false)
   return (
     <div className="ds-popover-wrap" ref={wrap}>
@@ -93,6 +95,7 @@ export function Dialog({ open, onClose, title, children, actions, dismissible = 
   const tid = useId()
   useScrollLock(open)
   useFocusTrap(ref, open)
+  useBackLayer(open, () => { if (dismissible) onClose() })
   useEffect(() => {
     if (!open) return
     const k = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && dismissible) onClose() }
@@ -134,6 +137,7 @@ export function Sheet({ open, onClose, title, side = 'right', width: base = 560,
   const tid = useId()
   useScrollLock(open)
   useFocusTrap(ref, open)
+  useBackLayer(open, onClose)
   useEffect(() => {
     if (!open) return
     const k = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -147,11 +151,12 @@ export function Sheet({ open, onClose, title, side = 'right', width: base = 560,
         onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
         <div ref={ref} className={cx('ds-sheet ds-glass', `ds-sheet--${side}`)} role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1} style={side === 'bottom' ? undefined : { ['--sheet-w' as string]: `${width}px` }}>
           {side === 'bottom' && <div className="ds-sheet-grab" aria-hidden="true" />}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--ds-space-4)' }}>
+          <div className="ds-sheet-head">
             <h2 className="ds-dialog-title" id={tid} style={{ margin: 0 }}>{title}</h2>
             <div className="ds-sheet-tools">
               {side !== 'bottom' && <IconButton label={wide ? 'Make smaller' : 'Make bigger'} size="sm" className="ds-sheet-grow" data-testid="sheet-grow" onClick={() => setWidth(wide ? null : Math.max(base + 100, window.innerWidth * 0.72))}><Icon name={wide ? 'shrink' : 'expand'} size={18} /></IconButton>}
-              <IconButton label="Close" size="sm" onClick={onClose}><Icon name="close" size={18} /></IconButton>
+              {/* Phones: a side sheet is a whole page, so it closes with a back arrow on the left. */}
+              <IconButton label="Close" size="sm" className="ds-sheet-close" onClick={onClose}><Icon name={side !== 'bottom' && isPhone() ? 'chevron-left' : 'close'} size={side !== 'bottom' && isPhone() ? 24 : 18} /></IconButton>
             </div>
           </div>
           {children}

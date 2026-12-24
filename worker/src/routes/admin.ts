@@ -16,7 +16,7 @@ import {
 import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
-  customRoleOutranks, canViewStaffInfo,
+  canViewStaffInfo,
 } from '../permissions';
 import { crCol } from '../custom-roles';
 import customRoleRoutes from './custom-roles';
@@ -162,16 +162,18 @@ function actOnOrThrow(c: Ctx, actor: UserRow, target: UserRow, perm?: string) {
 }
 
 /**
- * Message actions (delete/hide/flag review) through a custom-role-only permission reach only messages by the actor or
- * by people that custom role outranks. Base-role holders keep their existing reach. One query, only in that case.
+ * Message actions (delete/hide/flag review) follow the same hierarchy as account actions: the author must rank below the
+ * actor (admins cannot touch each other's or the owner's messages). Your own messages are fine, but nobody except the
+ * owner reviews a report about themselves. Messages of removed accounts stay reachable. One query.
  */
 async function assertMessageReach(c: Ctx, authorIds: (number | null | undefined)[], perm: string) {
   const actor = c.get('user');
-  if ((c.get('basePerms') ?? []).includes(perm)) return;
+  if (actor.role === 'owner') return;
+  if (perm === 'review_flags' && authorIds.includes(actor.id)) throw new HttpError(403, 'Someone above you reviews reports about you');
   const ids = [...new Set(authorIds.filter((x): x is number => x != null && x !== actor.id))];
   if (!ids.length) return;
   const authors = await all<any>(c.env.DB, `SELECT u.id, u.role, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
-  if (authors.some((a) => !customRoleOutranks(actor, a))) throw new HttpError(403, 'You cannot act on this account');
+  if (authors.some((a) => !canActOn(actor, a, perm, c.get('basePerms')))) throw new HttpError(403, 'You cannot act on this account');
 }
 
 /** safety_require_reason: ban, suspend and delete need a reason of at least 3 characters. */

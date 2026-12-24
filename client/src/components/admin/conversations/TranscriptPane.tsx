@@ -9,6 +9,7 @@ import { fmtDateTime, Guard, Notice, useNotice } from '../shared'
 import { convApi, lacksPermission, type TranscriptFilter } from './api'
 import { DeletedContent } from '../../chat/DeletedContent' // ---- deleted retention ----
 import { store } from '../../../store' // ---- deleted retention ----
+import { canModerate } from '../access'
 
 const MSG_PAGE = 50
 /** Within this many px of the top, the transcript loads the next older page. */
@@ -194,6 +195,8 @@ function MessageCard({
 }) {
   const hidden = !!m.moderation?.hidden
   const system = m.kind === 'system'
+  const me = store.getState().me
+  const may = (key: string) => !!me && canModerate(me, m.author, key) // never on someone of your own rank or above
   return (
     <article
       className={`t-msg${hidden ? ' is-hidden' : ''}${m.deleted ? ' is-deleted' : ''}${system ? ' is-system' : ''}${target ? ' ux2-msg-focus' : ''}`}
@@ -235,14 +238,14 @@ function MessageCard({
           <>
             {/* ---- v4:CLIENT-ADMIN ---- */}
             {/* A missing permission (hide_messages / delete_messages) removes the control entirely. */}
-            {!lacksPermission(perms.hideReason) && (
+            {may('hide_messages') && !lacksPermission(perms.hideReason) && (
               <Guard allowed={!perms.hideReason} reason={perms.hideReason}>
                 <button type="button" className="btn small ghost" data-testid="admin-msg-hide" onClick={() => onHide(m)}>
                   {hidden ? 'Unhide' : 'Hide'}
                 </button>
               </Guard>
             )}
-            {!lacksPermission(perms.deleteReason) && (
+            {may('delete_messages') && !lacksPermission(perms.deleteReason) && (
               <Guard allowed={!perms.deleteReason} reason={perms.deleteReason}>
                 <button type="button" className="btn small ghost danger" data-testid="admin-msg-delete" onClick={() => onDelete(m)}>
                   Delete

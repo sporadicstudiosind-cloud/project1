@@ -1,3 +1,4 @@
+import { useBackLayer } from '../../backstack'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppState } from '../../hooks'
@@ -26,6 +27,7 @@ export function Lightbox({ conversationId, messageId, onClose }: LightboxProps) 
   const [actualSize, setActualSize] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   useFocusTrap(dialogRef, true)
+  useBackLayer(true, onClose)
 
   const index = images.findIndex((m) => m.id === currentId)
   const current = index >= 0 ? images[index] : undefined

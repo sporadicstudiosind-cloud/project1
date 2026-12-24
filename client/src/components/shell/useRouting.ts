@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { actions } from '../../actions'
 import { useAppState } from '../../hooks'
 import { store } from '../../store'
+import { isPhone, writePhoneRoute } from '../../backstack'
 import { readLastConversation, writeLastConversation } from '../../lastConversation'
 
 /** Window event SCROLL listens for: {conversationId, messageId} to scroll to and flash a message. */
@@ -68,7 +69,8 @@ export function useRouting(meId: number | null): void {
     // An explicit link wins: #c/<id> here, or a message link (#message-<id>, #/c/<id>/message-<id>) that
     // actions.bootstrap jumps to. Only a bare URL falls back to the last conversation this account had open.
     const messageLink = /^#(?:\/c\/\d+\/)?message-\d+$/.test(window.location.hash)
-    const target = route.conversationId ?? (messageLink ? null : readLastConversation(meId))
+    // Phones start on the chat list instead: it is the first screen there, not something behind the chat.
+    const target = route.conversationId ?? (messageLink || isPhone() ? null : readLastConversation(meId))
     void (async () => {
       try {
         if (target !== null) {
@@ -91,7 +93,13 @@ export function useRouting(meId: number | null): void {
   useEffect(() => {
     if (!ready || meId === null) return
     writeLastConversation(meId, activeId)
-    const current = parseRouteHash(window.location.hash).conversationId
+    const shown = () => parseRouteHash(window.location.hash).conversationId
+    if (isPhone()) {
+      replaceNext.current = false
+      writePhoneRoute(() => store.getState().activeId, shown, (id) => urlWithHash(id === null ? '' : `#c/${id}`))
+      return
+    }
+    const current = shown()
     if (current === activeId) {
       replaceNext.current = false
       return

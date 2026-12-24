@@ -65,6 +65,7 @@ test('themes on home and in a chat', async ({ browser }) => {
   // Phone: Home, the drawer, a chat, and the plus menu.
   await a.setViewportSize({ width: 390, height: 844 }); await a.reload(); await pic('phone-chat');
   await a.getByTestId('composer-more').click(); await expect(a.getByTestId('poll-create')).toBeVisible(); await pic('phone-plus'); await a.keyboard.press('Escape'); await expect(a.getByTestId('poll-create')).toHaveCount(0);
-  await a.getByTestId('nav-open').click(); await pic('phone-drawer'); await a.getByTestId('rail-home').click(); await pic('phone-home');
+  await a.getByTestId('nav-back').click(); await pic('phone-chats');
+  for (const t of ['home', 'alerts', 'you']) { await a.getByTestId(`tab-${t}`).click(); await pic(`phone-${t}`); }
   expect(errors).toEqual([]);
 });

@@ -4,7 +4,7 @@ import { useEffect, useRef, type TouchEvent } from 'react'
 import { api, errorMessage } from '../../api'
 import { store } from '../../store'
 import { Menu, confirmDialog, toast, type MenuItem as UiMenuItem } from '../../ui'
-import { can } from '../admin/access'
+import { canModerate } from '../admin/access'
 import { FIcon } from '../featureIcons'
 import type { Conversation, Me, Message } from '../../types'
 
@@ -45,14 +45,14 @@ export function messageMenuItems(
   if (msg.pending) return []
   // Deleted: staff who can delete get one more step, removing the "Message deleted" placeholder for good.
   if (msg.deleted) {
-    return msg.id > 0 && can(me, 'delete_messages')
+    return msg.id > 0 && canModerate(me, msg.author, 'delete_messages')
       ? [{ label: 'Delete permanently', icon: 'trash', testid: 'msg-action-purge', danger: true, onSelect: () => run('purge') }]
       : []
   }
   const mine = msg.userId === me.id
   const canPin = conv.type === 'dm' || conv.myRole === 'owner' || conv.myRole === 'admin'
   const hasBody = msg.body.trim().length > 0
-  const staffHide = !mine && can(me, 'hide_messages')
+  const staffHide = !mine && canModerate(me, msg.author, 'hide_messages')
   const item = (label: string, action: MessageAction, icon: MenuItem['icon'], extra: Partial<MenuItem> = {}): MenuItem => ({
     label,
     icon,
@@ -69,9 +69,9 @@ export function messageMenuItems(
       item('Copy text', 'copy', 'copy', { hidden: !hasBody }),
       item('Who reacted', 'reactions', 'smile', { hidden: msg.reactions.length === 0 }),
       sep,
-      item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !can(me, 'hide_messages') }),
-      item('Delete (staff)', 'delete', 'trash', { danger: true, hidden: !can(me, 'delete_messages') }),
-      item('Select…', 'select', 'check', { hidden: !can(me, 'delete_messages') }),
+      item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !canModerate(me, msg.author, 'hide_messages') }),
+      item('Delete (staff)', 'delete', 'trash', { danger: true, hidden: !canModerate(me, msg.author, 'delete_messages') }),
+      item('Select…', 'select', 'check', { hidden: !canModerate(me, msg.author, 'delete_messages') }),
     ]
   }
 
@@ -93,7 +93,7 @@ export function messageMenuItems(
     item('Edit', 'edit', 'edit', { hidden: !mine }),
     item(msg.moderation?.hidden ? 'Unhide (staff)' : 'Hide (staff)', 'hide', 'eye', { hidden: !staffHide }),
     item('Select…', 'select', 'check'),
-    item(mine ? 'Delete' : 'Delete (staff)', 'delete', 'trash', { danger: true, hidden: !mine && !can(me, 'delete_messages') }),
+    item(mine ? 'Delete' : 'Delete (staff)', 'delete', 'trash', { danger: true, hidden: !mine && !canModerate(me, msg.author, 'delete_messages') }),
     item('Report', 'report', 'flag', { danger: true, hidden: mine }),
   ]
 }
@@ -222,9 +222,10 @@ const MOVE_TOLERANCE_PX = 10
 
 /**
  * Long-press (450 ms) for touch: opens the message menu at the touch point. Moving more than a few
- * pixels (scrolling) cancels it; a press that fired swallows the follow-up click.
+ * pixels (scrolling) cancels it; a press that fired swallows the follow-up click. `onControls`: also when the press lands
+ * on a button (chat rows, which are one big button).
  */
-export function useLongPress(onLongPress: (x: number, y: number) => void, delayMs = 500) {
+export function useLongPress(onLongPress: (x: number, y: number) => void, delayMs = 500, onControls = false) {
   const timer = useRef<number | undefined>(undefined)
   const origin = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
@@ -243,7 +244,7 @@ export function useLongPress(onLongPress: (x: number, y: number) => void, delayM
       const target = e.target as Element
       // The image/GIF thumbnail is a button (it opens the lightbox on tap) but should still long-press into the menu.
       const hit = target.closest?.(INTERACTIVE)
-      if (e.touches.length !== 1 || (hit && !hit.classList.contains('attach-image'))) return
+      if (e.touches.length !== 1 || (hit && !onControls && !hit.classList.contains('attach-image'))) return
       const touch = e.touches[0]
       fired.current = false
       origin.current = { x: touch.clientX, y: touch.clientY }

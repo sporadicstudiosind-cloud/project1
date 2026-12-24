@@ -38,7 +38,6 @@ export function CallBar({ me }: { me: Me }) {
   const call = useCall()
   const { conversations } = useAppState()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
-  useEffect(wireCalls, [])
   const conv = call.conversationId ? conversations[call.conversationId] : undefined
   if (!call.conversationId) return null
   const member = (id: number) => conv?.members.find((m) => m.id === id)
@@ -75,6 +74,7 @@ export function CallBar({ me }: { me: Me }) {
 /** Someone is calling me (DMs only). */
 export function IncomingCall() {
   const { ring } = useCall()
+  useEffect(wireCalls, []) // here, not in the bar: this one is mounted on every screen
   const { conversations } = useAppState()
   const conv = ring ? conversations[ring.conversationId] : undefined
   const who = conv?.members.find((m) => m.id === ring?.from)

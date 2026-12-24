@@ -58,8 +58,7 @@ for (const [device, opts, scheme] of [
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/');
     await pg.waitForTimeout(2500);
     await shot(pg, `${name}-home`); await overflow(pg, `${name} home`);
-    if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
-    await pg.getByTestId('rail-home').click();
+    await pg.getByTestId(phone ? 'tab-home' : 'rail-home').click();
     await pg.getByTestId('home-feed').waitFor({ timeout: 10_000 });
     await shot(pg, `${name}-home-feed`); await overflow(pg, `${name} home feed`);
     await pg.getByTestId('home-customize').click(); await pg.waitForTimeout(500);
@@ -68,11 +67,7 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('home-saved').waitFor({ timeout: 5000 });
     console.log(`HOME ${name}: ${JSON.stringify(await pg.getByTestId('home-feed').evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, hero: (el.querySelector('.nx-home-hero') as HTMLElement).offsetHeight })))}`);
 
-    // open drawer on phone: home view of conversation list
-    if (phone) {
-      await pg.getByTestId('nav-open').click();
-      await shot(pg, `${name}-drawer`); await overflow(pg, 'drawer');
-    }
+    if (phone) { await pg.getByTestId('tab-chats').click(); await pg.waitForTimeout(300); }
     await pg.getByTestId('conversation-item').first().click();
     await pg.waitForTimeout(1500);
     await shot(pg, `${name}-chat`); await overflow(pg, 'chat');
@@ -104,15 +99,17 @@ for (const [device, opts, scheme] of [
     await pg.getByTestId('chat-header-title').click();
     await shot(pg, `${name}-chat-info`); await overflow(pg, 'chat-info'); await closeOverlay(pg);
 
-    // drawer-hosted controls
-    const openNav = async () => { if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); } };
-    await openNav();
-    await pg.getByTestId('notification-center-button').click();
-    await shot(pg, `${name}-notifications`); await overflow(pg, 'notifications'); await closeOverlay(pg);
-    if (phone && !(await pg.getByTestId('status-picker').isVisible())) await openNav();
+    if (phone) await pg.getByTestId('nav-back').click();
+    await pg.getByTestId(phone ? 'tab-alerts' : 'notification-center-button').click();
+    await shot(pg, `${name}-notifications`); await overflow(pg, 'notifications'); if (!phone) await closeOverlay(pg);
+    if (phone) { await pg.getByTestId('tab-you').click(); await shot(pg, `${name}-you`); await overflow(pg, 'you'); }
     await pg.getByTestId('status-picker').click();
     await shot(pg, `${name}-status-picker`); await closeOverlay(pg);
-    if (phone && !(await pg.getByTestId('settings-button').isVisible())) await openNav();
+    if (phone) {
+      for (const id of ['edit', 'appearance', 'notifications', 'privacy', 'account']) {
+        await pg.getByTestId(`you-${id}`).click(); await shot(pg, `${name}-settings-${id === 'edit' ? 'profile' : id}`); await overflow(pg, `settings ${id}`); await closeOverlay(pg);
+      }
+    } else {
     await pg.getByTestId('settings-button').click();
     await shot(pg, `${name}-settings-first`);
     const tabs = pg.locator('[data-testid^="settings-tab-"]');
@@ -123,7 +120,8 @@ for (const [device, opts, scheme] of [
       await shot(pg, `${name}-settings-${id}`); await overflow(pg, `settings ${id}`);
     }
     await closeOverlay(pg);
-    if (phone) { await pg.keyboard.press('Escape'); await pg.locator('.nx-scrim').click({ position: { x: 385, y: 400 } }).catch(() => {}); await pg.waitForTimeout(500); }
+    }
+    if (phone) { await pg.getByTestId('tab-chats').click(); await pg.getByTestId('conversation-item').first().click(); await pg.waitForTimeout(600); }
 
     // message action menu
     const msg = pg.getByTestId('message-item').filter({ hasText: 'did you see the cat' }).first();
@@ -156,7 +154,6 @@ for (const [device, opts, scheme] of [
     const state = await setup.storageState(); await setup.close();
     const ctx = await browser.newContext({ ...(opts as any), storageState: state });
     await dark(ctx); const pg = await ctx.newPage(); await pg.goto('/'); await pg.waitForTimeout(2000);
-    if (phone) { await pg.getByTestId('nav-open').click(); await pg.waitForTimeout(400); }
     await shot(pg, `${name}-admin-home`);
     await pg.getByTestId('more-menu').click(); await pg.waitForTimeout(300);
     await shot(pg, `${name}-sidebar-dock`); await pg.keyboard.press('Escape');

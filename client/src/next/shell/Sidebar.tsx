@@ -10,6 +10,7 @@ import { useAnnounceUnread } from '../../announce'
 import { useFlip } from '../../motion/useFlip'
 import { storeTab } from '../../components/sidebar/sidebarPrefs'
 import { UserLink } from '../../components/UserLink'
+import { useLongPress } from '../../components/chat/MessageMenu'
 import type { Conversation, Dialog, Me } from '../../types'
 import { toast } from '../../ui'
 import { Avatar, Badge, Icon, IconButton } from '../../ds'
@@ -61,6 +62,7 @@ interface RowProps {
 function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggable, dragging, onDragStart, onDragOverRow, onDrop, onDragEnd, onMove, folderItems, onOpen }: RowProps) {
   const [menu, setMenu] = useState<Anchor | null>(null)
   const mainRef = useRef<HTMLButtonElement>(null)
+  const hold = useLongPress((x, y) => setMenu({ x, y }), 420, true)
   const title = convTitle(conv, me.id)
   const avatar = convAvatar(conv, me.id)
   const other = conv.type === 'dm' ? otherMember(conv, me.id) : undefined
@@ -100,6 +102,7 @@ function Row({ conv, me, active, mentioned, typingNames, blocked, staff, draggab
         className={`nx-row${active ? ' is-active' : ''}${level === 'none' ? ' is-muted' : ''}${conv.unreadCount > 0 ? ' has-unread' : ''}`}
         data-testid="conversation-item"
         data-conversation-id={conv.id}
+        {...hold}
         onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}
       >
         {draggable && <span className="nx-grip" aria-hidden="true"><GripGlyph size={14} /></span>}
@@ -232,11 +235,13 @@ interface SidebarProps {
   showAdmin: boolean
   adminCount: number
   onAdmin: () => void
+  /** Phones: this is the whole Chats page, not a side panel. */
+  phone?: boolean
 }
 
 const coarsePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches
 
-export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeActive, showAdmin, adminCount, onAdmin }: SidebarProps) {
+export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeActive, showAdmin, adminCount, onAdmin, phone = false }: SidebarProps) {
   const state = useAppState()
   const pinOrder = usePinOrder()
   const announceUnread = useAnnounceUnread(me.id)
@@ -418,30 +423,29 @@ export function NextSidebar({ me, tab, onTab, onDialog, onOpened, onHome, homeAc
     { id: 'bring', label: 'Bring your friend group', icon: <Icon name="sparkle" size={16} />, testid: 'bring-button', onSelect: () => openBringGroup() },
     { id: 'invite', label: 'Invite friends', icon: <LinkGlyph size={16} />, testid: 'invite-button', onSelect: () => onDialog({ kind: 'invite' }) },
   ]
-  const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 767px)').matches
   const moreItems: MenuItemDef[] = [
     { id: 'search', label: 'Search messages', icon: <Icon name="search" size={16} />, testid: 'search-button', onSelect: () => onDialog({ kind: 'search' }) },
-    { id: 'saved', label: 'Saved messages', icon: <BookmarkGlyph size={16} />, testid: 'saved-button', onSelect: () => onDialog({ kind: 'saved' }) },
-    { id: 'discover', label: 'Find people', icon: <Icon name="users" size={16} />, testid: 'discover-button', onSelect: () => onDialog({ kind: 'discover' }) },
-    { id: 'news', label: 'Announcements', hint: announceUnread ? 'New' : undefined, icon: <MegaphoneGlyph size={16} />, testid: 'announcements-button', onSelect: () => onDialog({ kind: 'announcements' }) },
+    { id: 'saved', label: 'Saved messages', icon: <BookmarkGlyph size={16} />, testid: 'saved-button', hidden: phone, onSelect: () => onDialog({ kind: 'saved' }) },
+    { id: 'discover', label: 'Find people', icon: <Icon name="users" size={16} />, testid: 'discover-button', hidden: phone, onSelect: () => onDialog({ kind: 'discover' }) },
+    { id: 'news', label: 'Announcements', hint: announceUnread ? 'New' : undefined, icon: <MegaphoneGlyph size={16} />, testid: 'announcements-button', hidden: phone, onSelect: () => onDialog({ kind: 'announcements' }) },
     { id: 's', label: '', separator: true },
     { id: 'markall', label: 'Mark all as read', hint: unreadTotal > 0 ? String(unreadTotal) : undefined, icon: <Icon name="check" size={16} />, testid: 'mark-all-read', disabled: unreadTotal === 0, onSelect: markAllRead },
     { id: 'folder', label: 'New category', icon: <Icon name="plus" size={16} />, testid: 'folder-new', onSelect: () => void newFolder() },
-    { id: 'install', label: 'Install app', icon: <Icon name="home" size={16} />, testid: 'install-app', hidden: !install.canInstall, onSelect: () => void install.promptInstall() },
+    { id: 'install', label: 'Install app', icon: <Icon name="home" size={16} />, testid: 'install-app', hidden: phone || !install.canInstall, onSelect: () => void install.promptInstall() },
     { id: 'hide', label: 'Hide sidebar', icon: <Icon name="chevron-left" size={16} />, testid: 'sidebar-collapse', hidden: phone, onSelect: () => setCollapsed(true) },
   ]
 
   return (
     <aside className="nx-sidebar-inner" aria-label="Conversations">
       <div className="nx-sb-head">
-        <button type="button" className={`nx-brand${homeActive ? ' is-home' : ''}`} aria-label="Home" aria-pressed={homeActive} title="Home" data-testid="rail-home" onClick={onHome}>
+        {phone ? <h1 className="nx-chats-h">Chats</h1> : <button type="button" className={`nx-brand${homeActive ? ' is-home' : ''}`} aria-label="Home" aria-pressed={homeActive} title="Home" data-testid="rail-home" onClick={onHome}>
           <Logo size={34} />
           <span className="nx-brand-word">SillyChat</span>
-        </button>
+        </button>}
         <div className="nx-sb-tools" data-testid="sb-dock">
-          <IconButton label={announceUnread ? 'Menu (new announcement)' : 'Menu'} size="sm" className="nx-sb-menu" data-testid="more-menu" aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
+          <IconButton label={announceUnread && !phone ? 'Menu (new announcement)' : 'Menu'} size="sm" className="nx-sb-menu" data-testid="more-menu" aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'more' ? null : { kind: 'more', el })) }}>
             <Icon name="more" size={20} />
-            {announceUnread && <span className="nx-dot" data-testid="announcements-unread" aria-hidden="true" />}
+            {announceUnread && !phone && <span className="nx-dot" data-testid="announcements-unread" aria-hidden="true" />}
           </IconButton>
           <button type="button" className="nx-sb-new" data-testid="new-menu" aria-label="New chat" aria-haspopup="menu" aria-expanded={menu?.kind === 'new'} onClick={(e) => { const el = e.currentTarget; setMenu((m) => (m?.kind === 'new' ? null : { kind: 'new', el })) }}>
             <Icon name="plus" size={20} />

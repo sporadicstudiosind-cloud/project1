@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { isPhone, useBackLayer } from '../../backstack'
 
 export type Anchor = HTMLElement | { x: number; y: number }
 
@@ -22,14 +23,19 @@ export interface MenuItemDef {
 /**
  * A menu in a portal, positioned from an anchor element or a point (right click). Uses the ds menu look
  * (ds-popover / ds-menu-item), but can carry data-testids, and is never clipped by a scrolling list.
+ * Phones get the same items as a sheet at the bottom, within thumb reach.
  */
 export function FloatMenu({ anchor, onClose, label, items, children, header }: { anchor: Anchor; onClose: () => void; label: string; items?: MenuItemDef[]; children?: ReactNode; header?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [style, setStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, left: 0, visibility: 'hidden' })
 
+  const [phone] = useState(isPhone)
+  const openedAt = useRef(Date.now())
+  useBackLayer(true, onClose)
+
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || phone) return
     const w = el.offsetWidth
     const vw = window.innerWidth
     const vh = window.innerHeight
@@ -48,12 +54,12 @@ export function FloatMenu({ anchor, onClose, label, items, children, header }: {
     }
     x = Math.max(8, Math.min(x, vw - w - 8))
     setStyle({ position: 'fixed', top: y, left: x, maxHeight: vh - 16, overflowY: 'auto' })
-  }, [anchor, items?.length])
+  }, [anchor, items?.length, phone])
 
   useLayoutEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Node
-      if (ref.current?.contains(t)) return
+      if (phone || ref.current?.contains(t)) return // phones: the scrim closes it on click, so the tap cannot fall through
       if (anchor instanceof HTMLElement && anchor.contains(t)) return // the trigger toggles it
       onClose()
     }
@@ -62,7 +68,7 @@ export function FloatMenu({ anchor, onClose, label, items, children, header }: {
     document.addEventListener('keydown', key)
     ref.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus()
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
-  }, [anchor, onClose])
+  }, [anchor, onClose, phone])
 
   const onKey = (e: React.KeyboardEvent) => {
     const els = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])
@@ -77,8 +83,8 @@ export function FloatMenu({ anchor, onClose, label, items, children, header }: {
     els[n]?.focus()
   }
 
-  return createPortal(
-    <div ref={ref} className="ds-root nx-floatmenu ds-popover ds-glass" style={style} role="menu" aria-label={label} onKeyDown={onKey}>
+  const menu = (
+    <div ref={ref} className={`ds-root nx-floatmenu ds-popover ds-glass${phone ? ' is-sheet' : ''}`} style={phone ? undefined : style} role="menu" aria-label={label} onKeyDown={onKey}>
       {header}
       {items && (
         <div className="ds-menu">
@@ -106,7 +112,9 @@ export function FloatMenu({ anchor, onClose, label, items, children, header }: {
         </div>
       )}
       {children}
-    </div>,
-    document.body,
+    </div>
   )
+  return createPortal(phone
+    ? <div className="nx-menu-scrim" onClick={(e) => { if (e.target === e.currentTarget && Date.now() - openedAt.current > 350) onClose() }}>{menu}</div>
+    : menu, document.body)
 }

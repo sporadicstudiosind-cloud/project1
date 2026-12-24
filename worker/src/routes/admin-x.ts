@@ -427,7 +427,7 @@ r.get('/impersonate/:id', requirePerm('impersonate_users'), async (c) => {
   const id = idParam(c, 'id');
   const u = await userRow(db, id);
   if (!u) throw new HttpError(404, 'User not found');
-  if (u.role === 'owner' && me.id !== u.id) throw new HttpError(403, 'You cannot view the owner');
+  if (me.role !== 'owner' && me.id !== u.id && !canActOn(me, u, 'impersonate_users', c.get('basePerms'))) throw new HttpError(403, 'You cannot view this account');
   await audit(env, me.id, 'user.impersonate_view', 'user', id, {});
   const on = await online(c);
   const mine = await all<{ conversation_id: number }>(db, 'SELECT conversation_id FROM conversation_members WHERE user_id = ?', id);

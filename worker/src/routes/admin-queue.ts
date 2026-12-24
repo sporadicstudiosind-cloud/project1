@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
 import { all, first } from '../db';
 import { query, requirePerm } from '../http';
-import { canActOn, customRoleOutranks } from '../permissions';
+import { canActOn } from '../permissions';
 import { crCol } from '../custom-roles';
 import { serializeFlags, type FlagRow } from '../moderation';
 import { toPublicUser } from '../serialize';
@@ -54,10 +54,10 @@ type Person = UserRow & { id: number; role: string };
 function queueActions(actor: Person, author: Person | null, perms: string[], basePerms: string[]) {
   const can = (p: string) => perms.includes(p);
   const self = !!author && author.id === actor.id;
-  // assertMessageReach: a custom-role-only power reaches only authors that custom role outranks
-  const reach = (p: string) => basePerms.includes(p) || !author || author.id === actor.id || customRoleOutranks(actor, author);
-  const reachUser = (p: string) => !!author && !self && can(p) && canActOn(actor, author, p, basePerms);
   const owner = actor.role === 'owner';
+  // assertMessageReach (admin.ts): the author ranks below you, or it is your own message (never your own report)
+  const reach = (p: string) => owner || !author || (self ? p !== 'review_flags' : canActOn(actor, author, p, basePerms));
+  const reachUser = (p: string) => !!author && !self && can(p) && canActOn(actor, author, p, basePerms);
   return {
     review: can('review_flags') && reach('review_flags'),
     hide: can('hide_messages') && reach('hide_messages'),

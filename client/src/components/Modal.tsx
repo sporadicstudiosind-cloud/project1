@@ -2,6 +2,7 @@ import { useId, useRef, type ReactNode } from 'react'
 import { Icon, IconButton } from './Icon'
 import { useFocusTrap } from '../ui/focus'
 import { useEscape } from '../ui/overlays'
+import { useBackLayer } from '../backstack'
 
 interface ModalProps {
   title: string
@@ -20,6 +21,7 @@ export function Modal({ title, onClose, children, layer }: ModalProps) {
   const titleId = useId()
   useFocusTrap(ref, true)
   useEscape(onClose)
+  useBackLayer(true, onClose)
 
   return (
     <div

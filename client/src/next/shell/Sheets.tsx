@@ -10,6 +10,7 @@ import { SETTINGS_TABS, type SettingsTab } from '../../components/settings/tabs'
 import type { Conversation, Me } from '../../types'
 import { Button, Sheet } from '../../ds'
 import { ThemePicker } from '../themes'
+import { useIsMobile } from './hooks'
 import { useServerMeta } from '../../components/shell/meta'
 import '../../components/settings/settings.css'
 import '../../notifcenter.css'
@@ -23,10 +24,9 @@ function ago(t: number) {
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-/** The 1.4 notification centre data (per-device history) in a ds Sheet. */
-export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** The notification history of this device. */
+export function NotifList({ onClose = () => undefined }: { onClose?: () => void }) {
   const items = useNotifs()
-  const unread = useUnreadNotifs()
   const openItem = (n: Notif) => {
     markRead(n.id)
     onClose()
@@ -35,6 +35,27 @@ export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: 
       if (n.messageId) window.dispatchEvent(new CustomEvent('sillychat:jump', { detail: { conversationId: n.conversationId, messageId: n.messageId } }))
     }
   }
+  return (
+    <ul className="nx-notifs">
+      {items.map((n) => (
+        <li key={n.id}>
+          <button type="button" className={`nx-notif${n.read ? '' : ' is-unread'}`} onClick={() => openItem(n)}>
+            <span className="nx-notif-icon" aria-hidden="true">{EMOJI[n.kind]}</span>
+            <span className="nx-notif-text">
+              <span className="nx-notif-title">{n.title}{(n.count ?? 1) > 1 ? ` (${n.count})` : ''}</span>
+              <span className="nx-notif-body">{n.body}</span>
+            </span>
+            <span className="nx-notif-time">{ago(n.at)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const items = useNotifs()
+  const unread = useUnreadNotifs()
   return (
     <Sheet open={open} onClose={onClose} title="Notifications">
       <div className="nx-sheet-body" data-testid="notification-center">
@@ -45,20 +66,7 @@ export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: 
         {items.length === 0 ? (
           <p className="nx-muted-text">You're all caught up. New messages, mentions and announcements show up here.</p>
         ) : (
-          <ul className="nx-notifs">
-            {items.map((n) => (
-              <li key={n.id}>
-                <button type="button" className={`nx-notif${n.read ? '' : ' is-unread'}`} onClick={() => openItem(n)}>
-                  <span className="nx-notif-icon" aria-hidden="true">{EMOJI[n.kind]}</span>
-                  <span className="nx-notif-text">
-                    <span className="nx-notif-title">{n.title}{(n.count ?? 1) > 1 ? ` (${n.count})` : ''}</span>
-                    <span className="nx-notif-body">{n.body}</span>
-                  </span>
-                  <span className="nx-notif-time">{ago(n.at)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <NotifList onClose={onClose} />
         )}
       </div>
     </Sheet>
@@ -68,18 +76,19 @@ export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: 
 /** Settings: the five 1.4 tabs and their sections, in a ds Sheet. Sections stay mounted so edits survive tab switches. */
 export function SettingsSheet({ me, tab: initial, onClose }: { me: Me; tab: SettingsTab; onClose: () => void }) {
   const [tab, setTab] = useState<SettingsTab>(initial)
+  const phone = useIsMobile() // phones pick the section from the You page, so each one is its own page
   const meta = useServerMeta()
   useEffect(() => setTab(initial), [initial])
   return (
-    <Sheet open onClose={onClose} title="Settings">
+    <Sheet open onClose={onClose} title={phone ? SETTINGS_TABS.find((t) => t.id === tab)!.label : 'Settings'}>
       <div className="nx-settings">
-        <div className="nx-settings-tabs" role="tablist" aria-label="Settings sections">
+        {!phone && <div className="nx-settings-tabs" role="tablist" aria-label="Settings sections">
           {SETTINGS_TABS.map((t) => (
             <button key={t.id} type="button" role="tab" id={`settings-${t.id}-tab`} aria-selected={tab === t.id} aria-controls={`settings-${t.id}-panel`} data-testid={`settings-tab-${t.id}`} className={`nx-settings-tab${tab === t.id ? ' is-on' : ''}`} onClick={() => setTab(t.id)}>
               <span aria-hidden="true">{t.icon}</span> {t.label}
             </button>
           ))}
-        </div>
+        </div>}
         <div className="settings-content nx-settings-content">
           <div role="tabpanel" id="settings-profile-panel" aria-labelledby="settings-profile-tab" hidden={tab !== 'profile'}><ProfileSection me={me} /></div>
           <div role="tabpanel" id="settings-account-panel" aria-labelledby="settings-account-tab" hidden={tab !== 'account'}><AccountSection me={me} onClose={onClose} /></div>
