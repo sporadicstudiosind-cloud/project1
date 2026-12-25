@@ -223,9 +223,10 @@ export async function flagMessage(env: Env, opts: FlagOpts) {
 export async function queueModeration(env: Env, messageId: number): Promise<void> {
   try {
     const s = await getAllSettings(env);
-    const row =await first<{ body: string; deleted_at: number | null }>(env.DB, 'SELECT body, deleted_at FROM messages WHERE id = ?', messageId);
+    const row = await first<{ body: string; deleted_at: number | null; ai_exempt: number | null }>(env.DB,
+      'SELECT m.body, m.deleted_at, u.ai_exempt FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?', messageId);
     if (!row) return;
-    if (!isActive(env, s) || row.deleted_at != null || !row.body.trim() || isTrivial(row.body)) {
+    if (!isActive(env, s) || row.ai_exempt || row.deleted_at != null || !row.body.trim() || isTrivial(row.body)) {
       await run(env.DB, "UPDATE messages SET moderation_status = 'skipped' WHERE id = ?", messageId);
       return;
     }

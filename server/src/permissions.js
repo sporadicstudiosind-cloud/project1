@@ -116,6 +116,12 @@ export function canActOn(actor, target, perm) {
   return byRank || customRoleOutranks(actor, target);
 }
 
+/** Dismissing an open flag: admins may also clear flags about themselves and other admins, but not a report someone made about them. Mirrored in worker/src/permissions.ts. */
+export function canDismissFlag(actor, author, isReport) {
+  if (isOwner(actor) || canActOn(actor, author, 'review_flags')) return true;
+  return actor.role === 'admin' && author.role === 'admin' && !(isReport && actor.id === author.id);
+}
+
 /**
  * Who may VIEW a person's staff-only profile data (moderation notes and flags, the profile card's Staff section).
  * The owner sees everyone. Otherwise the viewer needs console access (a staff role or any custom-role permission) and

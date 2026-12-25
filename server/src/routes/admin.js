@@ -13,7 +13,7 @@ import { toPublicUser, toMe, serializeConversation, serializeMessage, serializeM
 import { getSetting, setSetting, getPublicSettings, audit } from '../settings.js';
 import { emitToUser, emitToConversation, isOnline, syncStaffRoom, syncStaffRooms, resyncSpectators } from '../socket.js';
 import {
-  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
+  ALL_KEYS, OWNER_ONLY, ROLES, rankOf, canActOn, canDismissFlag, assignableRoles, isOwner, isSiteAdmin, permissionForSetting, rolePermissions, can,
   mergeRolePermissions, canViewStaffInfo,
 } from '../permissions.js';
 import customRolesRouter from './custom-roles.js';
@@ -258,6 +258,18 @@ function assertMessageReach(actor, authorId, perm) {
   }
   const author = userRow(authorId);
   if (author) assertCanActOn(actor, author, perm);
+}
+
+/** The flags among `rows` the actor may dismiss; 403 when none (canDismissFlag). Reports about yourself are left out. */
+function dismissable(actor, rows) {
+  const out = rows.filter((f) => {
+    const author = userRow(f.user_id);
+    if (!author || (f.status === 'open' ? canDismissFlag(actor, author, f.source === 'report') : isOwner(actor) || canActOn(actor, author, 'review_flags'))) return true;
+    if (author.id === actor.id && actor.role === 'admin' && f.source === 'report') return false;
+    throw new HttpError(403, 'You cannot act on this account');
+  });
+  if (!out.length) throw new HttpError(403, 'Another admin or the owner has to clear a report about you');
+  return out;
 }
 
 /**
@@ -1416,8 +1428,9 @@ router.post('/flags/:id/review', requirePerm('review_flags'), validate(reviewSch
   const id = parseId(req.params.id);
   const row = db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id);
   if (!row) throw new HttpError(404, 'Flag not found');
-  assertMessageReach(req.user, row.user_id, 'review_flags');
   const { action } = req.body;
+  if (action === 'dismiss') dismissable(req.user, [row]);
+  else assertMessageReach(req.user, row.user_id, 'review_flags');
   tx(() => {
     if (action === 'uphold') upholdFlag(row, req.user.id);
     else if (action === 'dismiss') dismissFlag(row, req.user.id);
@@ -1435,11 +1448,12 @@ router.post('/flags/:id/review', requirePerm('review_flags'), validate(reviewSch
 // POST /flags/bulk-review {ids (<=100), action: 'uphold'|'dismiss'} -> {flags}. All or nothing.
 router.post('/flags/bulk-review', requirePerm('review_flags'), validate(bulkReviewSchema), (req, res) => {
   const ids = [...new Set(req.body.ids)];
-  const rows = ids.map((id) => db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id));
+  let rows = ids.map((id) => db.prepare('SELECT * FROM moderation_flags WHERE id = ?').get(id));
   const missing = ids.filter((_, i) => !rows[i]);
   if (missing.length) throw new HttpError(404, `Flag not found: ${missing.join(', ')}`);
-  for (const row of rows) assertMessageReach(req.user, row.user_id, 'review_flags');
   const { action } = req.body;
+  if (action === 'dismiss') rows = dismissable(req.user, rows);
+  else for (const row of rows) assertMessageReach(req.user, row.user_id, 'review_flags');
   tx(() => {
     for (const row of rows) {
       if (action === 'uphold') upholdFlag(row, req.user.id);

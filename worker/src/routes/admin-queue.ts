@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AppEnv, UserRow } from '../env';
 import { all, first } from '../db';
 import { query, requirePerm } from '../http';
-import { canActOn } from '../permissions';
+import { canActOn, canDismissFlag } from '../permissions';
 import { crCol } from '../custom-roles';
 import { serializeFlags, type FlagRow } from '../moderation';
 import { toPublicUser } from '../serialize';
@@ -60,6 +60,7 @@ function queueActions(actor: Person, author: Person | null, perms: string[], bas
   const reachUser = (p: string) => !!author && !self && can(p) && canActOn(actor, author, p, basePerms);
   return {
     review: can('review_flags') && reach('review_flags'),
+    dismiss: can('review_flags') && (!author || canDismissFlag(actor, author, false, basePerms)), // not reports about yourself
     hide: can('hide_messages') && reach('hide_messages'),
     delete: can('delete_messages') && reach('delete_messages'),
     warn: reachUser('suspend_users'),

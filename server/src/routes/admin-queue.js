@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db.js';
 import { requirePerm, HttpError } from '../middleware.js';
-import { can, canActOn, isOwner } from '../permissions.js';
+import { can, canActOn, canDismissFlag, isOwner } from '../permissions.js';
 import { toPublicUser } from '../serialize.js';
 import { serializeFlag } from '../moderation.js';
 import { spectateBlock } from '../spectate.js';
@@ -71,6 +71,7 @@ export function queueActions(actor, author) {
   const reachUser = (perm) => !!author && !self && can(actor, perm) && canActOn(actor, author, perm);
   return {
     review: can(actor, 'review_flags') && messageReach(actor, author, 'review_flags'),
+    dismiss: can(actor, 'review_flags') && (!author || canDismissFlag(actor, author, false)),
     hide: can(actor, 'hide_messages') && messageReach(actor, author, 'hide_messages'),
     delete: can(actor, 'delete_messages') && messageReach(actor, author, 'delete_messages'),
     warn: reachUser('suspend_users'),

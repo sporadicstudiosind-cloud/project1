@@ -54,12 +54,13 @@ const requestOut = (x: any) => ({ id: x.id, kind: x.kind, label: x.label, reason
 // ---------- everything the page needs, in four queries ----------
 r.get('/', async (c) => {
   const db = c.env.DB; const t = now();
-  const [s, staff, reqs, chats, on] = await Promise.all([
+  const [s, staff, reqs, chats, exempt, on] = await Promise.all([
     getAllSettings(c.env),
     people(db, "u.role IN ('admin', 'mod', 'trial') OR u.lent_json IS NOT NULL OR u.powers_frozen_at IS NOT NULL OR u.id IN (SELECT user_id FROM user_custom_roles)"),
     all<any>(db, `SELECT q.*, u.display_name, u.username, u.avatar_url, u.avatar_color FROM staff_requests q JOIN users u ON u.id = q.actor_id
       WHERE (q.status = 'waiting' AND q.created_at > ?) OR q.decided_at > ? ORDER BY q.id DESC LIMIT 60`, t - REQUEST_TTL_MS, t - DAY),
     all<any>(db, 'SELECT id, name, type FROM conversations WHERE read_only = 1 LIMIT 100'),
+    people(db, 'u.ai_exempt = 1'),
     online(c),
   ]);
   const rank: Record<string, number> = { admin: 0, mod: 1, trial: 2 };
@@ -69,6 +70,7 @@ r.get('/', async (c) => {
     waiting: reqs.filter((x) => x.status === 'waiting').map(requestOut),
     decided: reqs.filter((x) => x.status !== 'waiting').slice(0, 10).map(requestOut),
     readOnly: chats.map((x) => ({ id: x.id, name: x.name ?? `Direct message #${x.id}` })),
+    aiExempt: exempt.map((u) => card(u, on)),
     onlineCount: on.size,
   });
 });
@@ -97,6 +99,19 @@ r.post('/freeze-all', async (c) => {
     await pushPowers(c, ids);
   }
   return c.json({ ok: true, changed: ids.length });
+});
+
+// ---------- skip the AI check ----------
+r.post('/users/:id/ai-exempt', async (c) => {
+  const { on } = await body(c, z.strictObject({ on: z.boolean() }));
+  const u = await one(c);
+  await batch(c.env.DB, [
+    stmt(c.env.DB, 'UPDATE users SET ai_exempt = ? WHERE id = ?', on ? 1 : 0, u.id),
+    // What they already sent leaves the queue too; flags they already have stay for someone to dismiss.
+    ...(on ? [stmt(c.env.DB, "UPDATE messages SET moderation_status = 'skipped' WHERE moderation_status = 'pending' AND user_id = ?", u.id)] : []),
+    stmt(c.env.DB, 'INSERT INTO audit_log(admin_id, action, target_type, target_id, details, created_at) VALUES (?,?,?,?,?,?)', c.get('user').id, on ? 'user.ai_exempt_on' : 'user.ai_exempt_off', 'user', u.id, '{}', now()),
+  ]);
+  return c.json({ ok: true, on });
 });
 
 // ---------- lend a power ----------

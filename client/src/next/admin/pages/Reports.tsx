@@ -3,7 +3,7 @@ import { Avatar, Button, Input } from '../../../ds'
 import { adminApi, adminUx2Api } from '../../../adminApi'
 import { errorMessage } from '../../../api'
 import { can, useSafety } from '../../../components/admin/access'
-import { queueApi, TYPE_LABEL, type QueueFlag, type QueueGroup, type QueuePage, type QueueQuery, type QueueType } from '../../../components/admin/queue/api'
+import { anyDismiss, canDismiss, queueApi, TYPE_LABEL, type QueueFlag, type QueueGroup, type QueuePage, type QueueQuery, type QueueType } from '../../../components/admin/queue/api'
 import { NameFlagExtras } from '../../../components/admin/NameHolds'
 import { requestTranscriptFocus } from '../../../components/admin/ux2/transcriptFocus'
 import { onFlagEvent } from '../../../modstate'
@@ -91,7 +91,7 @@ export function Reports({ me, onOpenUser, onOpenChat }: { me: Me; onOpenUser?: (
   }
   const openIds = (g: QueueGroup) => (reviewOpen ? g.flagIds : g.flags.filter((f) => f.status === 'open').map((f) => f.id))
 
-  const dismissGroup = (g: QueueGroup) => void guarded(async () => { const ids = openIds(g); if (!ids.length || !g.can.review) return; await review(ids, 'dismiss'); drop([g.key]) })
+  const dismissGroup = (g: QueueGroup) => void guarded(async () => { const ids = openIds(g); if (!ids.length || !anyDismiss(g, me.id)) return; await review(ids, 'dismiss'); drop([g.key]) })
   const hideGroup = (g: QueueGroup) => void guarded(async () => { const ids = openIds(g); if (!ids.length || !g.can.review) return; await review(ids, 'uphold'); drop([g.key]) })
   const deleteGroup = (g: QueueGroup) => void guarded(async () => {
     if (!g.can.delete) return
@@ -129,12 +129,14 @@ export function Reports({ me, onOpenUser, onOpenChat }: { me: Me; onOpenUser?: (
 
   const pickedGroups = groups.filter((g) => picked.has(g.key))
   const pickedIds = pickedGroups.filter((g) => g.can.review).flatMap(openIds)
+  const pickedDismiss = pickedGroups.filter((g) => anyDismiss(g, me.id)).flatMap(openIds)
   const toggle = (k: string) => setPicked((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const allPicked = groups.length > 0 && groups.every((g) => picked.has(g.key))
   const bulk = (action: 'dismiss' | 'uphold') => void guarded(async () => {
-    if (!pickedIds.length) return
+    const ids = action === 'dismiss' ? pickedDismiss : pickedIds
+    if (!ids.length) return
     if (action === 'uphold') { const a = await ask({ title: `Uphold ${plural(pickedIds.length, 'flag')}?`, body: 'Each flagged message is hidden and its author gets a strike.', confirmLabel: 'Uphold and hide', danger: true }); if (!a) return }
-    await review(pickedIds, action)
+    await review(ids, action)
     drop(pickedGroups.map((g) => g.key)); setPicked(new Set())
   })
 
@@ -148,7 +150,7 @@ export function Reports({ me, onOpenUser, onOpenChat }: { me: Me; onOpenUser?: (
       const g = groups[cursor]
       if (e.key === 'j') { e.preventDefault(); setCursor((c) => Math.min(c + 1, Math.max(0, groups.length - 1))) }
       else if (e.key === 'k') { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)) }
-      else if (e.key === 'd' && g?.can.review && reviewOpen) { e.preventDefault(); dismissGroup(g) }
+      else if (e.key === 'd' && g && anyDismiss(g, me.id) && reviewOpen) { e.preventDefault(); dismissGroup(g) }
       else if ((e.key === 'h' || e.key === 'u') && g?.can.review && reviewOpen) { e.preventDefault(); hideGroup(g) }
       else if (e.key === 'x' && g?.can.delete) { e.preventDefault(); deleteGroup(g) }
     }
@@ -193,7 +195,7 @@ export function Reports({ me, onOpenUser, onOpenChat }: { me: Me; onOpenUser?: (
 
       <div className="adm-stack">
         {groups.map((g, i) => (
-          <Item key={g.key} g={g} index={i} active={i === cursor} selected={picked.has(g.key)} grouped={query.group === 'author'} reviewOpen={reviewOpen} busy={busy}
+          <Item key={g.key} meId={me.id} g={g} index={i} active={i === cursor} selected={picked.has(g.key)} grouped={query.group === 'author'} reviewOpen={reviewOpen} busy={busy}
             canChat={!!onOpenChat} canSpectate={canSpectate} canContext={can(me, 'view_conversations')} requireReason={policy.requireReason} transcriptReason={policy.transcriptReason}
             panel={panel?.key === g.key ? panel.kind : null}
             onFocus={() => setCursor(i)} onPick={() => toggle(g.key)} onDismiss={() => dismissGroup(g)} onHide={() => hideGroup(g)} onDelete={() => deleteGroup(g)}
@@ -213,10 +215,8 @@ export function Reports({ me, onOpenUser, onOpenChat }: { me: Me; onOpenUser?: (
       {pickedGroups.length > 0 && (
         <div className="adm-bulkbar" role="region" aria-label="Bulk actions" data-testid="admin-flag-bulk-bar">
           <strong data-testid="admin-flag-bulk-count">{plural(pickedGroups.length, 'item')} selected</strong>
-          {pickedIds.length > 0 && (<>
-            <Button size="sm" variant="secondary" disabled={busy} data-testid="admin-bulk-dismiss" onClick={() => bulk('dismiss')}>Dismiss all</Button>
-            <Button size="sm" variant="danger" disabled={busy} data-testid="admin-bulk-uphold" onClick={() => bulk('uphold')}>Uphold and hide all</Button>
-          </>)}
+          {pickedDismiss.length > 0 && <Button size="sm" variant="secondary" disabled={busy} data-testid="admin-bulk-dismiss" onClick={() => bulk('dismiss')}>Dismiss all</Button>}
+          {pickedIds.length > 0 && <Button size="sm" variant="danger" disabled={busy} data-testid="admin-bulk-uphold" onClick={() => bulk('uphold')}>Uphold and hide all</Button>}
           <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
         </div>
       )}
@@ -225,7 +225,7 @@ export function Reports({ me, onOpenUser, onOpenChat }: { me: Me; onOpenUser?: (
 }
 
 interface ItemProps {
-  g: QueueGroup; index: number; active: boolean; selected: boolean; grouped: boolean; reviewOpen: boolean; busy: boolean
+  meId: number; g: QueueGroup; index: number; active: boolean; selected: boolean; grouped: boolean; reviewOpen: boolean; busy: boolean
   canChat: boolean; canSpectate: boolean; canContext: boolean; requireReason: boolean; transcriptReason: boolean; panel: Panel | null
   onFocus: () => void; onPick: () => void; onDismiss: () => void; onHide: () => void; onDelete: () => void
   onFlag: (f: QueueFlag, a: 'dismiss' | 'uphold' | 'delete' | 'reopen') => void; onChat: (f: QueueFlag) => void; onSpectate: (f: QueueFlag) => void
@@ -262,10 +262,12 @@ function Item(p: ItemProps) {
       {more > 0 && <p className="adm-sub">+ {plural(more, 'more flag')} from this author</p>}
 
       <div className="adm-row">
-        {multi && p.reviewOpen && g.can.review && openCount > 0 && (<>
-          <Button size="sm" variant="secondary" data-testid="admin-queue-group-dismiss" disabled={p.busy} onClick={p.onDismiss}>Dismiss all {openCount}</Button>
+        {multi && p.reviewOpen && anyDismiss(g, p.meId) && openCount > 0 && (
+          <Button size="sm" variant="secondary" data-testid="admin-queue-group-dismiss" disabled={p.busy} onClick={p.onDismiss}>{!g.can.review && g.user?.id === p.meId ? 'Dismiss all but reports' : `Dismiss all ${openCount}`}</Button>
+        )}
+        {multi && p.reviewOpen && g.can.review && openCount > 0 && (
           <Button size="sm" variant="secondary" data-testid="admin-queue-group-hide" disabled={p.busy} onClick={p.onHide}>Uphold and hide all {openCount}</Button>
-        </>)}
+        )}
         {multi && canDeleteAny && <Button size="sm" variant="danger" data-testid="admin-queue-group-delete" disabled={p.busy} onClick={p.onDelete}>Delete shown messages</Button>}
         {u && g.can.warn && <Button size="sm" variant="secondary" data-testid="admin-queue-warn" disabled={p.busy} aria-expanded={p.panel === 'warn'} onClick={() => p.onPanel(p.panel === 'warn' ? null : 'warn')}>Warn</Button>}
         {u && g.can.suspend && <Button size="sm" variant="secondary" data-testid="admin-queue-suspend" disabled={p.busy} aria-expanded={p.panel === 'suspend'} onClick={() => p.onPanel(p.panel === 'suspend' ? null : 'suspend')}>{suspended ? 'Extend suspension' : 'Suspend'}</Button>}
@@ -300,10 +302,13 @@ function FlagRow(p: ItemProps & { flag: QueueFlag; showContext: boolean }) {
       {p.showContext ? <Context flag={f} transcriptReason={p.transcriptReason} enabled={p.canContext} ask={p.ask} /> : <blockquote className="adm-quote">{f.body || <em>(no text captured)</em>}</blockquote>}
       {f.attachment && <Attachment a={f.attachment} sensitive={f.type === 'image'} />}
       <div className="adm-row">
-        {open && p.reviewOpen && g.can.review && (<>
+        {open && p.reviewOpen && canDismiss(g, f, p.meId) && (
           <Button size="sm" variant="secondary" data-testid="admin-flag-dismiss" disabled={p.busy} onClick={() => p.onFlag(f, 'dismiss')}>Dismiss</Button>
+        )}
+        {open && p.reviewOpen && g.can.review && (
           <Button size="sm" variant="secondary" data-testid="admin-flag-uphold" disabled={p.busy} onClick={() => p.onFlag(f, 'uphold')}>Uphold and hide</Button>
-        </>)}
+        )}
+        {open && p.reviewOpen && !canDismiss(g, f, p.meId) && f.type === 'report' && g.user?.id === p.meId && <span className="adm-sub">Someone reported you, so another admin or the owner has to clear this one.</span>}
         {open && g.can.delete && f.messageId && !f.messageDeleted && <Button size="sm" variant="danger" data-testid="admin-flag-delete" disabled={p.busy} onClick={() => p.onFlag(f, 'delete')}>Delete message</Button>}
         {!open && g.can.review && <Button size="sm" variant="secondary" data-testid="admin-flag-reopen" disabled={p.busy} onClick={() => p.onFlag(f, 'reopen')}>Reopen</Button>}
         {p.canChat && f.conversationId && <Button size="sm" variant="ghost" data-testid="admin-flag-open-conversation" onClick={() => p.onChat(f)}>Open chat</Button>}

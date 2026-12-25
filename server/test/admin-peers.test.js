@@ -7,8 +7,8 @@ import { db, now, globalConversationId } from '../src/db.js';
 const app = createApp();
 let owner; let adminA; let adminB; let mod; let plain; let general;
 const post = async (u, body) => (await u.agent.post(`/api/conversations/${general}/messages`).send({ body })).body.message.id;
-const flag = (userId, messageId) => Number(db.prepare(`INSERT INTO moderation_flags (message_id, user_id, conversation_id, message_body, categories, severity, reason, source, status, created_at)
-  VALUES (?, ?, ?, 'placeholder', '[]', 'medium', '', 'report', 'open', ?)`).run(messageId, userId, general, now()).lastInsertRowid);
+const flag = (userId, messageId, source = 'report') => Number(db.prepare(`INSERT INTO moderation_flags (message_id, user_id, conversation_id, message_body, categories, severity, reason, source, status, created_at)
+  VALUES (?, ?, ?, 'placeholder', '[]', 'medium', '', ?, 'open', ?)`).run(messageId, userId, general, source, now()).lastInsertRowid);
 
 beforeAll(async () => {
   owner = await makeUser(app, { prefix: 'apo' });
@@ -57,12 +57,26 @@ describe('admins and their peers', () => {
       expect((await actor.agent.post(`/api/admin/messages/${id}/hide`).send({ hidden: true })).status).toBe(403);
       expect((await actor.agent.delete(`/api/admin/messages/${id}`)).status).toBe(403);
       expect((await actor.agent.post(`/api/admin/flags/${f}/review`).send({ action: 'uphold' })).status).toBe(403);
-      expect((await actor.agent.post('/api/admin/flags/bulk-review').send({ ids: [f], action: 'dismiss' })).status).toBe(403);
+      if (target === owner || actor === mod) expect((await actor.agent.post('/api/admin/flags/bulk-review').send({ ids: [f], action: 'dismiss' })).status).toBe(403);
       expect(db.prepare('SELECT deleted_at, hidden_at FROM messages WHERE id = ?').get(id)).toEqual({ deleted_at: null, hidden_at: null });
     }
   });
 
-  it('nobody but the owner clears a report about themselves', async () => {
+  it('an admin dismisses flags about themselves and other admins, but not upheld ones', async () => {
+    const status = (id) => db.prepare('SELECT status FROM moderation_flags WHERE id = ?').get(id).status;
+    const own = flag(adminA.user.id, await post(adminA, 'mine'), 'ai');
+    const report = flag(adminA.user.id, await post(adminA, 'mine too'));
+    const peer = flag(adminB.user.id, await post(adminB, 'theirs'));
+    const upheld = flag(adminA.user.id, await post(adminA, 'ruled'), 'ai');
+    expect((await owner.agent.post(`/api/admin/flags/${upheld}/review`).send({ action: 'uphold' })).status).toBe(200);
+    expect((await adminA.agent.post(`/api/admin/flags/${upheld}/review`).send({ action: 'dismiss' })).status).toBe(403);
+    expect((await adminA.agent.post(`/api/admin/flags/${own}/review`).send({ action: 'uphold' })).status).toBe(403);
+    expect((await adminA.agent.post('/api/admin/flags/bulk-review').send({ ids: [own, report], action: 'dismiss' })).status).toBe(200);
+    expect((await adminA.agent.post(`/api/admin/flags/${peer}/review`).send({ action: 'dismiss' })).status).toBe(200);
+    expect([own, report, peer].map(status)).toEqual(['dismissed', 'open', 'dismissed']);
+  });
+
+  it('a report about yourself is cleared by someone else', async () => {
     const f = flag(adminA.user.id, await post(adminA, 'my own'));
     expect((await adminA.agent.post(`/api/admin/flags/${f}/review`).send({ action: 'dismiss' })).status).toBe(403);
     expect((await owner.agent.post(`/api/admin/flags/${f}/review`).send({ action: 'dismiss' })).status).toBe(200);

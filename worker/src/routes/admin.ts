@@ -16,6 +16,7 @@ import {
   type BlocklistEntry, type Settings, invalidateSettings } from '../settings';
 import { matchBlocklist, isSafeRegex } from '../blocklist';
 import {
+  canDismissFlag,
   ALL_KEYS, OWNER_ONLY, ROLES, canActOn, isSiteAdmin, assignableRoles, effectivePermissions, isKnownPermission, normalizeRolePermissions, rankOf,
   canViewStaffInfo,
   loansOf,
@@ -126,6 +127,7 @@ function adminUser(u: any, on: Set<number>) {
     messageCount: u.message_count ?? 0,
     lastSeen: u.last_seen ?? null,
     grantedThemes: parseGranted(u.granted_themes),
+    aiExempt: !!u.ai_exempt,
     frozenAt: u.powers_frozen_at ?? null, loans: loansOf(u),
   };
 }
@@ -176,6 +178,25 @@ async function assertMessageReach(c: Ctx, authorIds: (number | null | undefined)
   if (!ids.length) return;
   const authors = await all<any>(c.env.DB, `SELECT u.id, u.role, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
   if (authors.some((a) => !canActOn(actor, a, perm, c.get('basePerms')))) throw new HttpError(403, 'You cannot act on this account');
+}
+
+/** Which of these flags the actor may dismiss (canDismissFlag); 403 when none. Only open flags get the lighter rule. */
+async function dismissable<T extends { user_id: number; source: string; status: string }>(c: Ctx, flags: T[]): Promise<T[]> {
+  const actor = c.get('user');
+  if (actor.role === 'owner') return flags;
+  const authors = new Map((await all<any>(c.env.DB, `SELECT u.id, u.role, ${crCol('u')} FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`,
+    JSON.stringify([...new Set(flags.map((f) => f.user_id))]))).map((u) => [u.id, u]));
+  const base = c.get('basePerms');
+  const verdict = flags.map((f) => {
+    const a = authors.get(f.user_id);
+    if (!a) return 'ok';
+    if (f.status === 'open' ? canDismissFlag(actor, a, f.source === 'report', base) : canActOn(actor, a, 'review_flags', base)) return 'ok';
+    return a.id === actor.id && actor.role === 'admin' && f.source === 'report' ? 'own-report' : 'no';
+  });
+  if (verdict.includes('no')) throw new HttpError(403, 'You cannot act on this account');
+  const out = flags.filter((_, i) => verdict[i] === 'ok'); // reports about yourself are left for someone else
+  if (!out.length) throw new HttpError(403, 'Another admin or the owner has to clear a report about you');
+  return out;
 }
 
 /** safety_require_reason: ban, suspend and delete need a reason of at least 3 characters. */
@@ -1431,7 +1452,8 @@ r.post('/flags/:id/review', requirePerm('review_flags'), async (c) => {
   const row = await first<any>(db, 'SELECT * FROM moderation_flags WHERE id = ?', id);
   if (!row) throw new HttpError(404, 'Flag not found');
   const user = c.get('user');
-  await assertMessageReach(c, [row.user_id], 'review_flags');
+  if (b.action === 'dismiss') await dismissable(c, [row]);
+  else await assertMessageReach(c, [row.user_id], 'review_flags');
   const t = now();
   const writes: D1PreparedStatement[] = [];
   if (b.action === 'uphold') {
@@ -1485,9 +1507,10 @@ r.post('/flags/bulk-review', requirePerm('review_flags'), async (c) => {
   const b = await body(c, bulkReviewSchema);
   const admin = c.get('user');
   const ids = [...new Set(b.ids)];
-  const found = await all<any>(db, 'SELECT * FROM moderation_flags WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
+  let found = await all<any>(db, 'SELECT * FROM moderation_flags WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
   if (!found.length) return c.json({ flags: [] });
-  await assertMessageReach(c, found.map((f) => f.user_id), 'review_flags');
+  if (b.action === 'dismiss') found = await dismissable(c, found);
+  else await assertMessageReach(c, found.map((f) => f.user_id), 'review_flags');
   const flagJson = JSON.stringify(found.map((f) => f.id));
   const msgIds = [...new Set(found.map((f) => f.message_id).filter((x): x is number => x != null))];
   const userIds = [...new Set(found.map((f) => f.user_id))];

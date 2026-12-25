@@ -12,7 +12,7 @@ import { NameFlagExtras } from '../NameHolds'
 import { askReason, fmtDateTime, MIN_REASON, Pager, relativeTime, SeverityChip } from '../shared'
 import { isTypingOrModified } from '../ux2/keyboard'
 import { requestTranscriptFocus } from '../ux2/transcriptFocus'
-import { queueApi, TYPE_LABEL, type QueueFlag, type QueueGroup, type QueuePage, type QueueQuery, type QueueType } from './api'
+import { anyDismiss, canDismiss, queueApi, TYPE_LABEL, type QueueFlag, type QueueGroup, type QueuePage, type QueueQuery, type QueueType } from './api'
 import '../ux2/ux2.css'
 import './queue.css'
 
@@ -221,7 +221,7 @@ export function ModQueue({
   const dismissGroup = (g: QueueGroup) =>
     void guarded(async () => {
       const ids = openIds(g)
-      if (!ids.length || !g.can.review) return
+      if (!ids.length || !anyDismiss(g, me.id)) return
       await reviewIds(ids, 'dismiss')
       toast.success(ids.length === 1 ? 'Dismissed' : `Dismissed ${plural(ids.length, 'flag')}`)
       dropAndReload([g.key])
@@ -368,7 +368,7 @@ export function ModQueue({
           if (g && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') run(() => togglePick(g.key))
           break
         case 'd':
-          if (g?.can.review && reviewOpen) run(() => dismissGroup(g))
+          if (g && anyDismiss(g, me.id) && reviewOpen) run(() => dismissGroup(g))
           break
         case 'h':
         case 'u':
@@ -649,14 +649,14 @@ function QueueItem(p: ItemProps) {
       </div>
 
       <footer className="mq-actions">
-        {multi && p.reviewOpen && g.can.review && openCount > 0 && (
+        {multi && p.reviewOpen && anyDismiss(g, p.me.id) && openCount > 0 && (
           <>
             <button type="button" className="btn small" data-testid={multi ? 'admin-queue-group-dismiss' : 'admin-flag-dismiss'} disabled={p.busy} onClick={p.onDismiss} title="D">
               {multi ? `Dismiss all ${openCount}` : 'Dismiss'}
             </button>
-            <button type="button" className="btn small" data-testid={multi ? 'admin-queue-group-hide' : 'admin-flag-uphold'} disabled={p.busy} onClick={p.onHide} title="H: the flag is upheld, the message hidden and the author gets a strike">
+            {g.can.review && <button type="button" className="btn small" data-testid={multi ? 'admin-queue-group-hide' : 'admin-flag-uphold'} disabled={p.busy} onClick={p.onHide} title="H: the flag is upheld, the message hidden and the author gets a strike">
               {multi ? `Uphold & hide all ${openCount}` : 'Uphold & hide'}
-            </button>
+            </button>}
           </>
         )}
         {multi && canDeleteAny && (
@@ -733,10 +733,10 @@ function FlagRow(p: ItemProps & { flag: QueueFlag; compact: boolean; showContext
       )}
       {f.attachment && <AttachmentPreview attachment={f.attachment} sensitive={f.type === 'image'} />}
       <div className="mq-flag-actions">
-        {open && p.reviewOpen && g.can.review && (
+        {open && p.reviewOpen && canDismiss(g, f, p.me.id) && (
           <>
             <button type="button" className="btn tiny" data-testid="admin-flag-dismiss" disabled={p.busy} onClick={() => p.onFlag(f, 'dismiss')}>Dismiss</button>
-            <button type="button" className="btn tiny" data-testid="admin-flag-uphold" disabled={p.busy} onClick={() => p.onFlag(f, 'uphold')}>Uphold &amp; hide</button>
+            {g.can.review && <button type="button" className="btn tiny" data-testid="admin-flag-uphold" disabled={p.busy} onClick={() => p.onFlag(f, 'uphold')}>Uphold &amp; hide</button>}
           </>
         )}
         {open && g.can.delete && f.messageId && !f.messageDeleted && (

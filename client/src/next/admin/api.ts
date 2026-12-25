@@ -77,11 +77,12 @@ export interface Loan { perm: string; until: number }
 export interface PowerPerson { id: number; username: string; displayName: string; avatarUrl?: string | null; avatarColor: string; role?: UserRole; frozenAt: number | null; loans: Loan[] }
 export interface StaffRequest { id: number; kind: ApprovalKind; label: string; reason: string; status: 'waiting' | 'approved' | 'refused' | 'failed'; result: string | null; createdAt: number; by: { id: number; displayName: string; username: string; avatarUrl: string | null; avatarColor: string } }
 export interface DayEntry { id: number; action: string; details: Record<string, unknown>; target: string | null; createdAt: number; undoable: boolean; undone: boolean }
-export interface OwnerState { approval: ApprovalKind[]; staff: PowerPerson[]; waiting: StaffRequest[]; decided: StaffRequest[]; readOnly: { id: number; name: string }[]; onlineCount: number }
+export interface OwnerState { approval: ApprovalKind[]; staff: PowerPerson[]; waiting: StaffRequest[]; decided: StaffRequest[]; readOnly: { id: number; name: string }[]; onlineCount: number; aiExempt?: PowerPerson[] }
 const O = '/admin/x/owner'
 export const ownerApi = {
   get: () => req<OwnerState>('GET', O),
   freeze: (id: number, on: boolean) => req<unknown>('POST', `${O}/users/${id}/freeze`, { on }),
+  aiExempt: (id: number, on: boolean) => req<unknown>('POST', `${O}/users/${id}/ai-exempt`, { on }),
   freezeAll: (on: boolean) => req<{ changed: number }>('POST', `${O}/freeze-all`, { on }),
   lend: (id: number, perm: string, minutes: number) => req<{ loans: Loan[] }>('POST', `${O}/users/${id}/lend`, { perm, minutes }),
   day: (id: number) => req<{ entries: DayEntry[] }>('GET', `${O}/users/${id}/day`),

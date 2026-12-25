@@ -103,7 +103,7 @@ function emitReplyCount(c: Ctx, convId: number, parentId: number, memberIds?: nu
 
 // 'block' = classify before delivery, 'async' = deliver then classify, null = moderation not applied.
 async function moderationPlan(c: Ctx, text: string, conv?: { global_kind?: string | null }) {
-  if (!text || conv?.global_kind === 'court' || c.get('user')?.role === 'owner' || !(await isModerationActive(c.env))) return null; // the owner is exempt
+  if (!text || conv?.global_kind === 'court' || c.get('user')?.role === 'owner' || c.get('user')?.ai_exempt || !(await isModerationActive(c.env))) return null; // the owner, and people the owner exempted
   return (await getSetting(c.env, 'moderation_mode')) === 'block' ? 'block' : 'async';
 }
 /** Shape of a moderation verdict (moderation.ts types classifyNow loosely). */
@@ -362,7 +362,7 @@ export async function sendMessage(c: Ctx, p: { user: any; convId: number; conv: 
   if (mode === 'async') after(c, () => queueModeration(c.env, mid));
   // ---- image scan ---- uploaded photos get an AI check after the response (waitUntil); sending never waits for it.
   if (scannableKey(attachment)) {
-    if (user.role !== 'owner') after(c, () => scanMessageImage(c.env, { messageId: Number(mid), userId: me, conversationId: convId, body: text, attachment }));
+    if (user.role !== 'owner' && !user.ai_exempt) after(c, () => scanMessageImage(c.env, { messageId: Number(mid), userId: me, conversationId: convId, body: text, attachment }));
   }
 
   return { status: 201 as const, json: { message: mine } };

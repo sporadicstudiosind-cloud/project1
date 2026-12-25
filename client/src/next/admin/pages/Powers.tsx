@@ -111,6 +111,18 @@ export function PowersPage({ openUser }: { openUser: (id: number) => void }) {
           <p className="adm-sub">For a chat you are not in, open it under All chats and use its settings.</p>
         </Card>
 
+        <Card title="No AI check" hint="The AI never looks at what these people send. The word filter and reports still work on them.">
+          {(data.aiExempt ?? []).map((p) => (
+            <div key={p.id} className="adm-row" data-testid="power-ai-exempt">
+              <button type="button" className="pw-who adm-grow" onClick={() => openUser(p.id)}>
+                <Avatar size="sm" name={p.displayName} src={p.avatarUrl ?? undefined} color={p.avatarColor} /><span className="adm-item-main"><strong>{p.displayName}</strong><span className="adm-sub">@{p.username}</span></span>
+              </button>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => ownerApi.aiExempt(p.id, false), `The AI checks ${p.displayName} again`).then((x) => { if (x !== undefined) d.reload() })}>Check again</Button>
+            </div>
+          ))}
+          <p className="adm-sub">{data.aiExempt?.length ? 'To add someone else, open them' : 'Nobody yet, only you. To add someone, open them'} in Find people and turn on "Skip the AI check".</p>
+        </Card>
+
         <Card title="Treat everyone" hint={`${Math.max(0, data.onlineCount - 1)} ${data.onlineCount === 2 ? 'person is' : 'people are'} online besides you.`}>
           <form className="adm-row" style={{ alignItems: 'flex-end' }} onSubmit={(e) => { e.preventDefault(); if (rainOk) void run(() => ownerApi.rain(Number(rain))).then((r) => { if (r) setRain('10') }) }}>
             <Input label="Credits each" type="number" min={1} max={1000} value={rain} onChange={(e) => setRain(e.target.value)} />

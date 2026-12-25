@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Avatar, Button, Icon, Input, Sheet, TextArea } from '../../../ds'
+import { Avatar, Button, Icon, Input, Sheet, Switch, TextArea } from '../../../ds'
 import { adminApi, adminUx2Api, type AdminUserPatch } from '../../../adminApi'
 import { ApiError, req } from '../../../api'
 import { assignableRoles, can, hierarchyReason, ROLE_LABEL, useSafety } from '../../../components/admin/access'
@@ -29,7 +29,7 @@ const ROLE_COPY: Record<UserRole, string> = {
   user: 'They lose access to the admin console at once.',
 }
 const HANDLE_RE = /^[a-zA-Z0-9_]{3,24}$/
-type Detail = AdminUser & { nextAccess?: boolean; pfpEffect?: string | null; frozenAt?: number | null; loans?: Loan[] }
+type Detail = AdminUser & { nextAccess?: boolean; pfpEffect?: string | null; frozenAt?: number | null; loans?: Loan[]; aiExempt?: boolean }
 const PFP_FX = ['glow', 'pulse', 'ocean', 'ice', 'toxic', 'fire', 'neon', 'rainbow', 'gold', 'galaxy'] as const
 
 /** Wealth tags in the shop (worker: src/cosmetics.ts). */
@@ -204,6 +204,13 @@ export function UserDrawer({ me, userId, onClose }: { me: Me; userId: number; on
         <div className="adm-section" data-testid="admin-owner-powers">
           <h4>Powers</h4>
           <PowerButtons person={user} onChanged={refresh} />
+          {user.aiExempt !== undefined && (
+            <label className="adm-item" style={{ cursor: 'pointer' }}>
+              <span className="adm-item-main"><strong>Skip the AI check</strong><span className="adm-sub">The AI stops flagging their messages and pictures. The word filter and reports still work.</span></span>
+              <Switch checked={user.aiExempt} disabled={busy} data-testid="admin-ai-exempt" aria-label="Skip the AI check"
+                onChange={(on) => void run(() => ownerApi.aiExempt(userId, on), on ? `The AI skips ${user.displayName} now` : `The AI checks ${user.displayName} again`).then((x) => { if (x !== undefined) refresh() })} />
+            </label>
+          )}
           <div className="adm-row">
             <Button size="sm" variant="secondary" disabled={busy} data-testid="admin-hide-day" onClick={() => void hideDay()}>Hide everything they sent today</Button>
           </div>

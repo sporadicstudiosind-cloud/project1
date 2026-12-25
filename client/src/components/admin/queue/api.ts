@@ -14,9 +14,15 @@ export interface QueueFlag extends Flag {
   conversation: { id: number; type: string; name: string | null } | null
 }
 
+/** May this viewer dismiss this flag? A report someone made about you needs another admin or the owner. */
+export const canDismiss = (g: QueueGroup, f: Pick<QueueFlag, 'type'>, meId: number) => g.can.review || (!!g.can.dismiss && !(f.type === 'report' && g.user?.id === meId))
+export const anyDismiss = (g: QueueGroup, meId: number) => g.can.review || g.flags.some((f) => canDismiss(g, f, meId))
+
 /** Which one-click actions the viewer may use on this author (the server applies the permission and rank rules). */
 export interface QueueCan {
   review: boolean
+  /** Admins may dismiss (not uphold) flags about themselves and other admins. Absent on the older server: same as review. */
+  dismiss?: boolean
   hide: boolean
   delete: boolean
   warn: boolean

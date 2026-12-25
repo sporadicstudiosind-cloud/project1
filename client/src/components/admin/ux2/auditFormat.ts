@@ -141,6 +141,8 @@ const SAY: Record<string, string> = {
   'site.party': 'filled every screen with a party',
   'site.rain': 'made it rain credits',
   'audit.undo': 'undid a staff action',
+  'user.ai_exempt_on': 'let % skip the AI check',
+  'user.ai_exempt_off': 'turned the AI check back on for %',
   'staff.freeze': 'paused the powers of %',
   'staff.unfreeze': 'gave % their powers back',
   'staff.freeze_all': 'paused every staff member',

@@ -156,6 +156,16 @@ export function canActOn(actor: Person, target: Person, perm?: string, basePerms
 }
 
 /**
+ * Dismissing an open flag is lighter than ruling against someone: admins may also clear flags about themselves and about
+ * other admins (not the owner). A report somebody else made about you still needs another admin or the owner. Upholding,
+ * reopening and every other action keep the strict rank rule (canActOn).
+ */
+export function canDismissFlag(actor: Person, author: Person, isReport: boolean, basePerms?: string[]) {
+  if (actor.role === 'owner' || canActOn(actor, author, 'review_flags', basePerms)) return true;
+  return actor.role === 'admin' && !isFrozen(actor) && author.role === 'admin' && !(isReport && actor.id === author.id);
+}
+
+/**
  * Who may VIEW a person's staff-only profile data (moderation notes and flags, the profile card's Staff section).
  * The owner sees everyone. Otherwise the viewer needs console access (a staff role or any custom-role permission) and
  * either strictly outranks the target (admins see mods and users) or the target's base role is plain 'user' (mods and
